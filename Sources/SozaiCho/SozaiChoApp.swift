@@ -35,6 +35,10 @@ extension Library {
 @MainActor
 final class LibraryModel: ObservableObject {
     let preview = PreviewPlayer()
+    private let watch = FolderWatch()
+    private var rescan: Task<Void, Never>?
+    @Published private(set) var watchUnavailable = false
+    @Published private(set) var intakeNotice: String?
     @Published var draft = LibraryFolders()
     @Published private(set) var folders = LibraryFolders()
     @Published private(set) var errorMessage: String?
@@ -116,9 +120,10 @@ final class LibraryModel: ObservableObject {
     func switchTo(_ next: Library) async {
         guard !busy else { return }
         library = next
+        intakeNotice = nil
         selection = AssetSelection()
         query = LibraryQuery()
-        if results[next] == nil { await reload() }
+        if results[next] == nil || next == .materials { await reload() }
     }
 
     func reload() async {
@@ -135,7 +140,12 @@ final class LibraryModel: ObservableObject {
     }
 
     func open() async {
-        guard catalog == nil, !busy else { return }
+        if catalog != nil {
+            observe()
+            await reload()
+            return
+        }
+        guard !busy else { return }
         busy = true
         defer { busy = false }
         do {
@@ -143,12 +153,90 @@ final class LibraryModel: ObservableObject {
             folders = try await database.folders()
             draft = folders
             catalog = database
+            observe()
             errorMessage = nil
             results[.materials] = try await database.scan(.materials)
         } catch {
             errorMessage = "台帳またはフォルダ設定を読み込めませんでした。保存先を確認してください。"
         }
     }
+
+    private func observe() {
+        rescan?.cancel()
+        watchUnavailable = !watch.observe(folders) { [weak self] in self?.scheduleRescan() }
+    }
+
+    func stopObserving() {
+        rescan?.cancel()
+        _ = watch.observe(LibraryFolders()) {}
+    }
+
+    private func scheduleRescan() {
+        rescan?.cancel()
+        rescan = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(550))
+            guard !Task.isCancelled, let self, self.library == .materials else { return }
+            if self.busy { self.scheduleRescan(); return }
+            await self.reload()
+        }
+    }
+
+    func openIntake() {
+        guard !busy else { return }
+        guard let path = folders.paths[.materials] else { setup = true; return }
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: path, isDirectory: true)
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = "追加"
+        panel.message = "素材フォルダの外からはコピーします。元のファイルは残ります。"
+        if panel.runModal() == .OK { receive(panel.urls) }
+    }
+
+    func receive(_ files: [URL]) {
+        guard !busy, library == .materials, let catalog else { return }
+        guard folders.paths[.materials] != nil else { setup = true; return }
+        busy = true
+        preview.stop()
+        intakeNotice = nil
+        Task {
+            var copied = 0, existing = 0
+            batch: for file in files {
+                do {
+                    switch try await catalog.accept(file) {
+                    case .existing: existing += 1
+                    case .copied: copied += 1
+                    case .collision:
+                        if !skip(file, reason: "同じ名前の項目があります。上書きはしません。") { break batch }
+                    }
+                } catch {
+                    let message: String
+                    switch error {
+                    case IntakeError.separateLibrary: message = "撮影映像や作品のファイルは素材にコピーしません。"
+                    case IntakeError.recursiveCopy: message = "登録先を含むフォルダは追加できません。"
+                    case IntakeError.unsupported: message = "この種類のファイルやリンクは対象外です。"
+                    default: message = "コピーできません。接続と空き容量を確認してください。"
+                    }
+                    if !skip(file, reason: message) { break batch }
+                }
+            }
+            busy = false
+            intakeNotice = "コピー \(copied) 件 ・ 登録先にあり \(existing) 件"
+            await reload()
+        }
+    }
+
+    private func skip(_ file: URL, reason: String) -> Bool {
+        let panel = NSAlert()
+        panel.messageText = file.lastPathComponent
+        panel.informativeText = reason + "\n完了済みの項目はそのまま残ります。"
+        panel.addButton(withTitle: "この項目をスキップ")
+        panel.addButton(withTitle: "ここで中止")
+        return panel.runModal() == .alertFirstButtonReturn
+    }
+
+    func dismissIntakeNotice() { intakeNotice = nil }
 
     func choose(_ library: Library) {
         let panel = NSOpenPanel()
@@ -174,6 +262,7 @@ final class LibraryModel: ObservableObject {
         do {
             try await catalog.save(draft)
             folders = draft
+            observe()
             revision += 1
             results = [:]
             errorMessage = nil

@@ -67,7 +67,10 @@ struct LibraryView: View {
         .task { await model.open() }
         .onChange(of: model.selected?.file) { _, file in model.preview.keepOnly(file) }
         .onChange(of: model.setup) { _, open in if open { model.preview.stop() } }
-        .onDisappear { model.preview.stop() }
+        .onDisappear {
+            model.preview.stop()
+            model.stopObserving()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willHideNotification)) { _ in
             model.preview.stop()
         }
@@ -146,6 +149,13 @@ struct LibraryView: View {
             }
             .padding(3).background(colors.raised, in: RoundedRectangle(cornerRadius: 10))
             Spacer(minLength: 0)
+            if model.library == .materials {
+                Button { model.openIntake() } label: {
+                    Image(systemName: "plus").frame(width: 28, height: 30)
+                }
+                .accessibilityLabel("素材を追加").help("ファイル・フォルダを追加")
+                .disabled(model.busy)
+            }
             Button { Task { await model.reload() } } label: {
                 Image(systemName: "arrow.clockwise").frame(width: 30, height: 30)
             }
@@ -179,6 +189,7 @@ struct LibraryView: View {
                     Button(group.title) { Task { await model.switchTo(group) } }
                 }
                 Divider()
+                if model.library == .materials { Button("素材を追加") { model.openIntake() } }
                 Button("再読み込み") { Task { await model.reload() } }
                 Button("フォルダ設定") { model.setup = true }
                 Button("キー設定") { keys.editing = true }
@@ -369,6 +380,15 @@ struct LibraryView: View {
                 }
                     .foregroundStyle(colors.warning).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
+            if let notice = model.intakeNotice {
+                Button { model.dismissIntakeNotice() } label: {
+                    Label(notice, systemImage: "xmark.circle").font(.callout)
+                }.foregroundStyle(colors.blue)
+            }
+            if model.library == .materials && model.watchUnavailable {
+                Text("自動検出を開始できません。手動で再読み込みしてください。")
+                    .font(.callout).foregroundStyle(colors.warning)
+            }
             if let warning {
                 Label(warning, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(colors.warning).font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -440,6 +460,13 @@ struct LibraryView: View {
             }
         }
         .padding(.horizontal, panel.compact ? 12 : 18).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .dropDestination(for: URL.self) { urls, _ in
+            guard !model.busy, model.library == .materials, !urls.isEmpty,
+                  model.folders.paths[.materials] != nil, urls.allSatisfy(\.isFileURL) else { return false }
+            model.receive(urls)
+            return true
+        }
     }
 
     private var warning: String? {
