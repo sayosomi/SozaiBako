@@ -155,9 +155,19 @@ struct LibraryView: View {
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
-    private func select(_ item: Asset) {
+    private func select(_ item: Asset, flags: NSEvent.ModifierFlags = []) {
         searchFocused = false
-        model.selectedID = item.id
+        model.selection.select(item.id, in: model.visible, extend: flags.contains(.shift),
+                               toggle: flags.contains(.command))
+    }
+
+    private func drag(_ item: Asset? = nil) -> DragSource {
+        DragSource(files: {
+            model.dragFailed = false
+            return model.selection.files(from: item, in: model.visible)
+        }, failure: { model.dragFailed = true }, click: { flags in
+            if let item { select(item, flags: flags) }
+        })
     }
 
     private var searchBar: some View {
@@ -199,12 +209,13 @@ struct LibraryView: View {
     private var collection: some View {
         let items = model.visible
         let selected = model.selected?.id
+        let chosenIDs = Set(model.chosen.map(\.id))
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(model.query.type?.name ?? model.library.title).font(.title2.bold())
                 Text("\(items.count) 件").foregroundStyle(colors.secondary)
                 Spacer()
-                if let chosen = model.selected {
+                if model.chosen.count == 1, let chosen = model.selected {
                     Button { Task { await model.toggleFavorite() } } label: {
                         Image(systemName: chosen.favorite ? "star.fill" : "star")
                             .foregroundStyle(chosen.favorite ? colors.accent : colors.secondary)
@@ -251,7 +262,7 @@ struct LibraryView: View {
                         if model.query.type == .image {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 14) {
                                 ForEach(items) { item in
-                                    tile(item, active: selected == item.id)
+                                    tile(item, active: chosenIDs.contains(item.id))
                                 }
                             }
                             .padding(.bottom, 14)
@@ -259,17 +270,17 @@ struct LibraryView: View {
                             LazyVStack(spacing: 7) {
                                 ForEach(items) { item in
                                     if MediaType(item.file) == .audio {
-                                        SoundRow(item: item, active: selected == item.id, colors: colors,
-                                                 preview: model.preview, revision: model.revision) {
+                                        SoundRow(item: item, active: chosenIDs.contains(item.id), colors: colors,
+                                                 preview: model.preview, revision: model.revision, drag: drag(item)) {
                                             select(item)
                                         }
                                     } else if MediaType(item.file) == .video {
-                                        VideoRow(item: item, active: selected == item.id, colors: colors,
-                                                 preview: model.preview, revision: model.revision) {
+                                        VideoRow(item: item, active: chosenIDs.contains(item.id), colors: colors,
+                                                 preview: model.preview, revision: model.revision, drag: drag(item)) {
                                             select(item)
                                         }
                                     } else {
-                                        row(item, active: selected == item.id)
+                                        row(item, active: chosenIDs.contains(item.id))
                                     }
                                 }
                             }
@@ -295,6 +306,7 @@ struct LibraryView: View {
     }
 
     private var warning: String? {
+        if model.dragFailed { return "渡せない原本があります。接続と保存場所を確認してください。" }
         if let message = model.errorMessage { return message }
         switch model.results[model.library]?.state {
         case .unavailable: return "未接続または場所が不明です。台帳の記録を表示しています。"
@@ -326,6 +338,7 @@ struct LibraryView: View {
         }
         .accessibilityAddTraits(active ? .isSelected : [])
         .help(item.file.lastPathComponent)
+        .overlay { drag(item) }
     }
 
     private func row(_ item: Asset, active: Bool) -> some View {
@@ -353,13 +366,20 @@ struct LibraryView: View {
             .contentShape(Rectangle())
         }
         .accessibilityAddTraits(active ? .isSelected : [])
+        .overlay { drag(item) }
     }
 
     private var details: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 Text(model.library.title + "の詳細").font(.headline)
-                if let item = model.selected {
+                if model.chosen.count > 1 {
+                    Text("\(model.chosen.count) 件を選択中").font(.title3.bold())
+                    ForEach(model.chosen) { item in
+                        Label(item.file.lastPathComponent, systemImage: MediaType(item.file).icon)
+                            .lineLimit(1).truncationMode(.middle).help(item.file.path)
+                    }
+                } else if let item = model.selected {
                     let type = MediaType(item.file)
                     if type == .image {
                         Button { model.enlargeSelection() } label: {
@@ -402,7 +422,16 @@ struct LibraryView: View {
             }
             Text(appearance.title).font(.caption)
             Spacer()
-            Text(model.selected == nil ? "選択なし" : "1 件選択中")
+            if model.chosen.isEmpty {
+                Text("選択なし")
+            } else {
+                Label("\(model.chosen.count) 件をドラッグ", systemImage: "square.and.arrow.up")
+                    .fontWeight(.semibold).foregroundStyle(colors.base)
+                    .padding(.horizontal, 14).frame(height: 28)
+                    .background(colors.purple, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay { drag() }
+                    .help("選んだ原本をまとめて渡す")
+            }
             Spacer()
             Text("⌘ I　詳細の切り替え")
         }

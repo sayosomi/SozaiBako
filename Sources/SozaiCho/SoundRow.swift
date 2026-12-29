@@ -24,6 +24,7 @@ struct SoundRow: View {
     let colors: Palette
     @ObservedObject var preview: PreviewPlayer
     let revision: Int
+    let drag: DragSource
     let select: () -> Void
     @StateObject private var state = WaveState()
 
@@ -69,6 +70,7 @@ struct SoundRow: View {
                 .contentShape(Rectangle())
             }
             .accessibilityAddTraits(active ? .isSelected : [])
+            .overlay { drag }
         }
         .padding(10).background(colors.surface, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? colors.accent : colors.border,

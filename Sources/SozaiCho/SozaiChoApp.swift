@@ -47,7 +47,11 @@ final class LibraryModel: ObservableObject {
         didSet { updateList() }
     }
     private(set) var visible: [Asset] = []
-    @Published var selectedID: Int64?
+    @Published var selection = AssetSelection() {
+        didSet { updateSelection() }
+    }
+    private(set) var chosen: [Asset] = []
+    @Published var dragFailed = false
     @Published var enlarged: Asset?
     @Published var showsDetails = true
     @Published private(set) var setupError: String?
@@ -63,6 +67,12 @@ final class LibraryModel: ObservableObject {
     var items: [Asset] { results[library]?.items ?? [] }
     private func updateList() {
         visible = query.results(in: items)
+        updateSelection()
+    }
+
+    private func updateSelection() {
+        chosen = selection.items(in: visible)
+        dragFailed = false
     }
 
     func toggleFavorite() async {
@@ -77,10 +87,7 @@ final class LibraryModel: ObservableObject {
             errorMessage = "お気に入りの変更を保存できませんでした"
         }
     }
-    var selected: Asset? {
-        let rows = visible
-        return rows.first { $0.id == selectedID } ?? rows.first
-    }
+    var selected: Asset? { selection.primary(in: chosen) }
 
     func togglePlayback() {
         guard let selected, [.audio, .video].contains(MediaType(selected.file)) else { return }
@@ -96,7 +103,7 @@ final class LibraryModel: ObservableObject {
     func switchTo(_ next: Library) async {
         guard !busy else { return }
         library = next
-        selectedID = nil
+        selection = AssetSelection()
         query = LibraryQuery()
         if results[next] == nil { await reload() }
     }
