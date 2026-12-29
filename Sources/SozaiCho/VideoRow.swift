@@ -46,6 +46,7 @@ struct VideoRow: View {
     let colors: Palette
     @ObservedObject var preview: PreviewPlayer
     let revision: Int
+    let drag: DragSource
     let select: () -> Void
     @StateObject private var state = PosterState()
 
@@ -96,6 +97,7 @@ struct VideoRow: View {
                     }.contentShape(Rectangle())
                 }
                 .accessibilityAddTraits(active ? .isSelected : [])
+                .overlay { drag }
                 Button {
                     select()
                     preview.toggle(item.file)
