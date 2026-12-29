@@ -32,6 +32,7 @@ extension Library {
 
 @MainActor
 final class LibraryModel: ObservableObject {
+    let preview = PreviewPlayer()
     @Published var draft = LibraryFolders()
     @Published private(set) var folders = LibraryFolders()
     @Published private(set) var errorMessage: String?
@@ -64,6 +65,11 @@ final class LibraryModel: ObservableObject {
     var selected: Asset? {
         let rows = visible
         return rows.first { $0.id == selectedID } ?? rows.first
+    }
+
+    func toggleSound() {
+        guard let selected, MediaType(selected.file) == .audio else { return }
+        preview.toggle(selected.file)
     }
 
     func enlargeSelection() {

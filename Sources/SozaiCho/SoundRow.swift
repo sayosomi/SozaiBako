@@ -1,0 +1,111 @@
+import SozaiCore
+import SwiftUI
+
+@MainActor
+private final class WaveState: ObservableObject {
+    @Published var wave: Waveform?
+    @Published var failed = false
+
+    func load(_ file: URL) async {
+        wave = nil
+        failed = false
+        do {
+            let result = try await WaveformReader.shared.load(file)
+            if !Task.isCancelled { wave = result }
+        } catch {
+            if !Task.isCancelled { failed = true }
+        }
+    }
+}
+
+struct SoundRow: View {
+    let item: Asset
+    let active: Bool
+    let colors: Palette
+    @ObservedObject var preview: PreviewPlayer
+    let revision: Int
+    let select: () -> Void
+    @StateObject private var state = WaveState()
+
+    private var playing: Bool { preview.file == item.file && preview.playing }
+    private var position: Double { preview.file == item.file ? preview.position : 0 }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button {
+                select()
+                preview.toggle(item.file)
+            } label: {
+                Image(systemName: playing ? "pause.fill" : "play.fill")
+                    .foregroundStyle(playing ? colors.surface : colors.blue)
+                    .frame(width: 34, height: 34)
+                    .background(playing ? colors.blue : colors.blue.opacity(0.13), in: Circle())
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel((playing ? "一時停止 " : "試聴 ") + item.file.lastPathComponent)
+            Button(action: select) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(item.file.lastPathComponent).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 4)
+                        if let wave = state.wave {
+                            let time = MediaTime.label(wave.duration)
+                            let current = MediaTime.label(position, precisionFor: wave.duration)
+                            Text(active ? current + " / " + time : time)
+                                .font(.caption).monospacedDigit().foregroundStyle(colors.secondary).fixedSize()
+                        }
+                    }
+                    if preview.failed == item.file {
+                        Text("再生できません").foregroundStyle(colors.warning)
+                    } else if let wave = state.wave {
+                        graph(wave)
+                    } else {
+                        Text(state.failed ? "波形を読み込めません" : "波形を読み込み中…")
+                            .font(.caption).foregroundStyle(colors.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 45, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityAddTraits(active ? .isSelected : [])
+        }
+        .padding(10).background(colors.surface, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? colors.accent : colors.border,
+                                                                  lineWidth: active ? 2 : 1))
+        .task(id: revision) { await state.load(item.file) }
+    }
+
+    private func graph(_ wave: Waveform) -> some View {
+        let peak = max(0.00001, wave.peaks.max() ?? 0)
+        let fraction = min(1, position / wave.duration)
+        return Canvas { context, size in
+            let n = min(wave.peaks.count, max(1, Int(size.width / 3)))
+            let step = size.width / CGFloat(n)
+            for i in 0..<n {
+                let range = i * wave.peaks.count / n..<(i + 1) * wave.peaks.count / n
+                let value = wave.peaks[range].max() ?? 0
+                let height = max(1.5, CGFloat(value / peak) * size.height)
+                let box = CGRect(x: CGFloat(i) * step, y: (size.height - height) / 2,
+                                 width: max(1, step - 1), height: height)
+                let ink = Double(i) / Double(n) < fraction ? colors.accent : colors.blue.opacity(0.65)
+                context.fill(Path(roundedRect: box, cornerRadius: 1), with: .color(ink))
+            }
+        }.frame(height: 24)
+    }
+}
+
+struct SoundControls: View {
+    @ObservedObject var preview: PreviewPlayer
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            Label(preview.playing ? "一時停止" : "試聴", systemImage: preview.playing ? "pause.fill" : "play.fill")
+        }
+        .keyboardShortcut(.space, modifiers: []).help("試聴・一時停止（Space）")
+        if preview.file != nil {
+            Button { preview.stop() } label: { Image(systemName: "stop.fill") }
+                .accessibilityLabel("停止").help("停止")
+        }
+    }
+}
