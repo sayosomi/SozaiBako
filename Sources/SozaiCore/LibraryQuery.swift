@@ -12,7 +12,7 @@ public extension MediaType {
     }
 }
 
-public struct LibraryQuery: Equatable, Sendable {
+public struct LibraryQuery: Equatable, Codable, Sendable {
     public var text = ""
     public var type: MediaType?
     public var favoritesOnly = false

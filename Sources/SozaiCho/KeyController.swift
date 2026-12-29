@@ -68,7 +68,10 @@ final class KeyController: NSObject, ObservableObject {
     override init() {
         super.init()
         if let data = UserDefaults.standard.data(forKey: store),
-           let saved = try? JSONDecoder().decode(Shortcuts.self, from: data) { config = saved }
+           var saved = try? JSONDecoder().decode(Shortcuts.self, from: data) {
+            saved.upgrade(layout: layout)
+            config = saved
+        }
     }
 
     func attach(_ window: NSWindow, panel: PanelController) {
