@@ -42,7 +42,15 @@ final class LibraryModel: ObservableObject {
     @Published var filter: MediaType?
     @Published var selectedID: Int64?
     @Published var showsDetails = true
-    @Published var setup = false
+    @Published private(set) var setupError: String?
+    @Published var setup = false {
+        didSet {
+            if !setup {
+                setupError = nil
+                draft = folders
+            }
+        }
+    }
 
     var items: [Asset] { results[library]?.items ?? [] }
     var visible: [Asset] {
@@ -99,11 +107,11 @@ final class LibraryModel: ObservableObject {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try draft.choose(url, for: library)
-            errorMessage = nil
+            setupError = nil
         } catch FolderError.duplicateDirectory {
-            errorMessage = "別の種類に設定したフォルダです。種類ごとに別の場所を選んでください。"
+            setupError = "別の種類に設定したフォルダです。種類ごとに別の場所を選んでください。"
         } catch {
-            errorMessage = "選択したフォルダを開けませんでした。"
+            setupError = "選択したフォルダを開けませんでした。"
         }
     }
 
@@ -116,11 +124,12 @@ final class LibraryModel: ObservableObject {
             folders = draft
             results = [:]
             errorMessage = nil
+            setupError = nil
             for library in Library.allCases where folders.paths[library] != nil {
                 results[library] = try await catalog.scan(library)
             }
         } catch {
-            errorMessage = "登録または読み込みに失敗しました。保存先とフォルダの状態を確認してください。"
+            setupError = "登録または読み込みに失敗しました。保存先とフォルダの状態を確認してください。"
         }
     }
 }

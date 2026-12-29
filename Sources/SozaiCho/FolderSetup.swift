@@ -16,12 +16,11 @@ struct FolderSetup: View {
                 }
             }
             .background(.background, in: RoundedRectangle(cornerRadius: 12))
-            if let message = model.errorMessage {
+            if let message = model.setupError {
                 Text(message).foregroundStyle(.red)
             }
             HStack {
                 Button(model.draft == model.folders ? "閉じる" : "キャンセル") {
-                    model.draft = model.folders
                     model.setup = false
                 }
                 .keyboardShortcut(.cancelAction)
