@@ -162,7 +162,7 @@ struct TagEditor: View {
         }
         .padding(20).frame(width: 468).background(colors.surface).buttonStyle(.automatic)
         .disabled(model.busy).interactiveDismissDisabled(model.busy)
-        .task { session.recent = (try? await model.catalog?.recentTags()) ?? [] }
+        .task { session.recent = (try? await model.catalog?.recentTags(for: session.assets)) ?? [] }
     }
 
     @ViewBuilder private func existing(common: Bool) -> some View {

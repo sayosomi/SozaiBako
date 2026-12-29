@@ -89,17 +89,25 @@ public struct AssetChange: Sendable {
 }
 
 extension Catalog {
-    public func recentTags() throws -> [String] {
-        try db.query("SELECT tag FROM tag_history ORDER BY rowid DESC LIMIT 80") {
-            String(cString: sqlite3_column_text($0, 0))
+    public func recentTags(for assets: [Asset]) throws -> [String] {
+        let kinds = Set(assets.map { $0.media.rawValue })
+        var seen = Set<String>()
+        let entries = try db.query("SELECT kind, tag FROM tag_history ORDER BY rowid DESC") {
+            (String(cString: sqlite3_column_text($0, 0)), String(cString: sqlite3_column_text($0, 1)))
+        }
+        return entries.compactMap { kind, tag in
+            kinds.contains(kind) && seen.insert(tag).inserted ? tag : nil
         }
     }
 
-    func rememberTags(_ tags: [String]) throws {
+    func rememberTags(_ tags: [String], kind: MediaType) throws {
         for tag in tags {
-            _ = try db.query("INSERT OR REPLACE INTO tag_history(tag) VALUES (?)", [tag]) { _ in () }
+            _ = try db.query("INSERT OR REPLACE INTO tag_history(kind,tag) VALUES (?,?)", [kind.rawValue, tag]) { _ in () }
         }
-        try db.execute("DELETE FROM tag_history WHERE rowid NOT IN (SELECT rowid FROM tag_history ORDER BY rowid DESC LIMIT 80)")
+        _ = try db.query("""
+            DELETE FROM tag_history WHERE kind=? AND rowid NOT IN
+            (SELECT rowid FROM tag_history WHERE kind=? ORDER BY rowid DESC LIMIT 80)
+            """, [kind.rawValue, kind.rawValue]) { _ in () }
     }
 
     func atomicEdit(_ operation: () throws -> Void) throws {
@@ -137,7 +145,10 @@ extension Catalog {
         guard !changes.isEmpty else { return }
         try atomicEdit {
             try writeChanges(changes)
-            try rememberTags(edit.adding)
+            for (kind, items) in Dictionary(grouping: changes, by: { $0.asset.media }) {
+                let added = edit.adding.filter { tag in items.contains { !$0.asset.tagList.contains(tag) } }
+                try rememberTags(added, kind: kind)
+            }
         }
     }
 }
