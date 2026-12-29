@@ -7,7 +7,7 @@ struct FolderSetup: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("素材のある場所").font(.largeTitle.bold())
-            Text("原本は移動しません。素材の中に撮影映像がある場合は、両方を選んでから登録してください。")
+            Text("「素材」が新しい素材の置き場です。外から追加するとここにコピーします。撮影映像が中にある場合は、両方を選んでから登録してください。")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 0) {
                 ForEach(Library.allCases, id: \.self) { library in
