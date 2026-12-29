@@ -84,6 +84,9 @@ struct LibraryView: View {
         .sheet(isPresented: $sidebarSettings.editing) {
             SidebarEditor(settings: sidebarSettings)
         }
+        .sheet(item: $model.groupSession) { session in
+            GroupEditor(session: session, model: model)
+        }
         .sheet(item: $model.info) { session in
             InfoEditor(session: session, model: model)
         }
@@ -98,7 +101,7 @@ struct LibraryView: View {
     }
 
     private func perform(_ action: KeyAction) {
-        guard !model.setup, !keys.editing, model.info == nil, !sidebarSettings.editing, !sidebarSettings.searching else { return }
+        guard !model.setup, !keys.editing, model.info == nil, model.groupSession == nil, !sidebarSettings.editing, !sidebarSettings.searching else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
             return
@@ -485,6 +488,9 @@ struct LibraryView: View {
                         } else {
                             LazyVStack(spacing: 7) {
                                 ForEach(items) { item in
+                                    if let group = model.takeHeaders[item.id] {
+                                        TakeHeader(group: group, model: model, colors: colors)
+                                    }
                                     if MediaType(item.file) == .audio {
                                         SoundRow(item: item, active: chosenIDs.contains(item.id), colors: colors,
                                                  preview: model.preview, revision: model.revision, drag: drag(item)) {
@@ -602,6 +608,14 @@ struct LibraryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 Text(model.library.title + "の詳細").font(.headline)
+                if model.library == .footage && model.chosen.count == 1 {
+                    Button {
+                        panel.details = false
+                        model.editInfo()
+                    } label: {
+                        Label("個別メモを編集", systemImage: "square.and.pencil").foregroundStyle(colors.accent)
+                    }.disabled(model.busy)
+                }
                 if model.library == .materials && !model.chosen.isEmpty {
                     Button {
                         panel.details = false
@@ -637,6 +651,11 @@ struct LibraryView: View {
                         if !item.author.isEmpty { field("作者・配布者", item.author) }
                         if !item.acquired.isEmpty { field("入手日", item.acquired) }
                         field("配布元", item.source.isEmpty ? "未登録" : item.source)
+                    }
+                    if let take = item.take {
+                        field("撮影日時", take.recorded?.formatted(date: .numeric, time: .standard) ?? "不明")
+                        if !take.label.name.isEmpty { field("撮影グループ", take.label.name) }
+                        if !take.label.note.isEmpty { field("共通メモ", take.label.note) }
                     }
                     field("メモ", item.note.isEmpty ? "未登録" : item.note)
                 } else { Text("選択なし").foregroundStyle(colors.secondary) }

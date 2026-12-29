@@ -43,7 +43,10 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var folders = LibraryFolders()
     @Published private(set) var errorMessage: String?
     @Published private(set) var results: [Library: ScanResult] = [:] {
-        didSet { updateList() }
+        didSet {
+            takeGroups = library == .footage ? TakeGroup.organize(items) : []
+            updateList()
+        }
     }
     private(set) var revision = 0
     @Published private(set) var busy = false
@@ -71,6 +74,25 @@ final class LibraryModel: ObservableObject {
     @Published var dragFailed = false
     @Published var enlarged: Asset?
     @Published var info: InfoSession?
+    @Published var groupSession: GroupSession?
+    private(set) var takeGroups: [TakeGroup] = []
+    private(set) var takeHeaders: [Int64: TakeGroup] = [:]
+
+    func saveGroup(_ session: GroupSession) async {
+        guard session === groupSession, !busy, let catalog else { return }
+        busy = true
+        session.saving = true
+        defer { busy = false; session.saving = false }
+        do {
+            try await catalog.updateGroup(session.group.items.map(\.id), label: session.label)
+        } catch {
+            session.error = "グループを保存できませんでした"
+            return
+        }
+        groupSession = nil
+        busy = false
+        await reload()
+    }
 
     func editInfo() {
         guard !busy, !chosen.isEmpty else { return }
@@ -113,6 +135,13 @@ final class LibraryModel: ObservableObject {
     var items: [Asset] { results[library]?.items ?? [] }
     private func updateList() {
         visible = query.results(in: items)
+        takeHeaders.removeAll(keepingCapacity: true)
+        if library == .footage {
+            let ids = Set(visible.map(\.id))
+            for group in takeGroups {
+                if let first = group.items.first(where: { ids.contains($0.id) }) { takeHeaders[first.id] = group }
+            }
+        }
         updateSelection()
     }
 
@@ -152,7 +181,7 @@ final class LibraryModel: ObservableObject {
         intakeNotice = nil
         selection = AssetSelection()
         query = LibraryQuery()
-        if results[next] == nil || next == .materials { await reload() }
+        if results[next] == nil || next != .works { await reload() }
     }
 
     func reload() async {
@@ -297,7 +326,7 @@ final class LibraryModel: ObservableObject {
             errorMessage = nil
             setupError = nil
             for library in Library.allCases where folders.paths[library] != nil {
-                results[library] = try await catalog.scan(library)
+                results[library] = try await catalog.scan(library, analyzeFootage: self.library == .footage)
             }
         } catch {
             setupError = "登録または読み込みに失敗しました。保存先とフォルダの状態を確認してください。"
