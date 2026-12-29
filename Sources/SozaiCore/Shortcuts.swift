@@ -66,7 +66,7 @@ public enum KeyAction: String, Codable, CaseIterable, Sendable {
         case .materialInfo: return .edit(.title)
         case .materialLicense: return .license
         case .materialSource where count == 1: return .edit(.source)
-        case .materialTags where count == 1: return .edit(.tags)
+        case .materialTags: return .edit(.tags)
         case .materialNote where count == 1: return .edit(.note)
         case .materialWorks where count == 1: return .works
         default: return nil

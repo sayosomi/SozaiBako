@@ -137,6 +137,7 @@ public actor Catalog {
         default: throw CatalogError.unsupportedVersion
         }
         try connection.execute("""
+            CREATE TABLE IF NOT EXISTS tag_history (kind TEXT NOT NULL, tag TEXT NOT NULL, UNIQUE(kind, tag));
             CREATE TABLE IF NOT EXISTS takes (
                 id INTEGER PRIMARY KEY REFERENCES assets(id), metadata TEXT NOT NULL,
                 label TEXT NOT NULL DEFAULT '{"name":"","note":""}'
@@ -237,6 +238,17 @@ public actor Catalog {
                 let rows = try db.query("UPDATE assets SET \(columns) WHERE id=? RETURNING id",
                                         values + [String(id)]) { sqlite3_column_int64($0, 0) }
                 guard rows.first == id else { throw CatalogError.unknownRecord }
+            }
+            if let tags = changes[.tags] {
+                let names = try AssetField.tags.normalized(tags).components(separatedBy: ", ").filter { !$0.isEmpty }
+                var kinds = Set<MediaType>()
+                for id in ids {
+                    let kind = try db.query("SELECT path FROM assets WHERE id=? AND area='materials'", [String(id)]) {
+                        MediaType(URL(fileURLWithPath: String(cString: sqlite3_column_text($0, 0))))
+                    }
+                    kinds.formUnion(kind)
+                }
+                for kind in kinds { try rememberTags(names, kind: kind) }
             }
             try db.execute("COMMIT")
         } catch {

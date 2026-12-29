@@ -130,6 +130,7 @@ final class LibraryModel: ObservableObject {
     private(set) var chosen: [Asset] = []
     @Published var dragFailed = false
     @Published var enlarged: Asset?
+    @Published var tags: TagSession?
     @Published var info: InfoSession?
     @Published var appearances: AppearanceSession?
     @Published var groupSession: GroupSession?
@@ -285,7 +286,25 @@ final class LibraryModel: ObservableObject {
     func editInfo(focus: AssetField = .title) {
         guard !busy, !chosen.isEmpty else { return }
         preview.stop()
-        info = InfoSession(chosen, focus: focus)
+        if focus == .tags {
+            tags = TagSession(chosen, among: items)
+        } else {
+            info = InfoSession(chosen, focus: focus)
+        }
+    }
+
+    func saveTags(_ session: TagSession) async {
+        guard session === tags, let catalog, !busy else { return }
+        busy = true
+        do {
+            try await catalog.applyTags(session.edit, to: session.assets)
+            tags = nil
+            busy = false
+            await reload()
+        } catch {
+            busy = false
+            session.error = "保存できませんでした。最新の一覧からやり直してください。"
+        }
     }
 
     func saveInfo(_ session: InfoSession) async {

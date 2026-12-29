@@ -115,6 +115,7 @@ struct LibraryView: View {
         .sheet(item: $model.appearances) { session in
             AppearancePicker(session: session, model: model, colors: colors, open: openAppearance)
         }
+        .sheet(item: $model.tags) { TagEditor(session: $0, model: model) }
         .sheet(item: $model.info) { session in
             InfoEditor(session: session, model: model)
         }
@@ -161,7 +162,7 @@ struct LibraryView: View {
 
     private func perform(_ action: KeyAction) {
         guard model.appearances == nil, model.licenseTarget == nil, model.historyWork == nil,
-              model.info == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil,
+              model.info == nil, model.tags == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil,
               !model.setup, !keys.editing, !sidebarSettings.editing else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
@@ -923,6 +924,7 @@ struct LibraryView: View {
                 }
                 if model.library == .materials && !model.chosen.isEmpty {
                     let single = model.chosen.count == 1
+                    if !single { detailAction(.materialTags, "タグをまとめて編集", "tag") }
                     detailAction(.materialInfo, single ? "素材情報を編集" : "一括編集", "square.and.pencil")
                     let state = model.selected?.reviewState.rawValue ?? ""
                     detailAction(.materialLicense, single ? "利用条件 · " + state : "配布セットの利用条件", "checklist")
