@@ -32,9 +32,12 @@ final class InfoSession: ObservableObject, Identifiable {
     let heading: String
     let shoot: Bool
 
-    init(_ assets: [Asset]) {
+    let focus: AssetField?
+
+    init(_ assets: [Asset], focus: AssetField) {
         draft = InfoDraft(assets)
         shoot = assets.first?.library == .footage
+        self.focus = assets.count == 1 ? (shoot ? .note : focus) : nil
         heading = assets.count == 1 ? assets[0].file.lastPathComponent : "\(assets.count) 件の素材を一括編集"
     }
 }
@@ -42,7 +45,15 @@ final class InfoSession: ObservableObject, Identifiable {
 struct InfoEditor: View {
     @ObservedObject var session: InfoSession
     @ObservedObject var model: LibraryModel
+    @FocusState private var focused: AssetField?
     private var bulk: Bool { session.draft.ids.count > 1 }
+
+    private var canSave: Bool { !model.busy && !session.saving && !session.draft.changes.isEmpty }
+
+    private func save() {
+        guard canSave else { return }
+        Task { await model.saveInfo(session) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -61,10 +72,16 @@ struct InfoEditor: View {
             HStack {
                 Spacer()
                 Button("キャンセル") { model.info = nil }.keyboardShortcut(.cancelAction)
-                Button("保存") { Task { await model.saveInfo(session) } }
+                Button("保存", action: save)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(model.busy || session.draft.changes.isEmpty)
+                    .disabled(!canSave)
             }
+        }
+        .onAppear { focused = session.focus }
+        .onKeyPress(keys: [.return], phases: .down) { press in
+            guard !bulk, !session.shoot, press.modifiers == .command else { return .ignored }
+            save()
+            return .handled
         }
         .disabled(session.saving).interactiveDismissDisabled(session.saving)
         .padding(24).frame(width: 508).buttonStyle(.automatic)
@@ -86,6 +103,7 @@ struct InfoEditor: View {
                       text: content, axis: key == .note ? .vertical : .horizontal)
                 .lineLimit(key == .note ? 3...5 : 1...1)
                 .textFieldStyle(.roundedBorder).accessibilityLabel(key.label)
+                .focused($focused, equals: key)
                 .disabled(bulk && !enabled.wrappedValue)
         }
     }

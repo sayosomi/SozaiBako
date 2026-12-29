@@ -64,6 +64,7 @@ struct LibraryView: View {
         .frame(minWidth: PanelGeometry.minimum(compact: panel.compact).width,
                minHeight: PanelGeometry.minimum(compact: panel.compact).height)
         .background(WindowReader(panel: panel, keys: keys))
+        .onChange(of: disabledDetails, initial: true) { _, value in keys.disabledDetails = value }
         .onReceive(keys.actions) { perform($0) }
         .sheet(isPresented: $keys.editing) {
             ShortcutEditor(keys: keys)
@@ -111,6 +112,9 @@ struct LibraryView: View {
         .sheet(item: $model.groupSession) { session in
             GroupEditor(session: session, model: model)
         }
+        .sheet(item: $model.appearances) { session in
+            AppearancePicker(session: session, model: model, colors: colors, open: openAppearance)
+        }
         .sheet(item: $model.info) { session in
             InfoEditor(session: session, model: model)
         }
@@ -148,8 +152,17 @@ struct LibraryView: View {
         if panel.compact { panel.details.toggle() } else { model.showsDetails.toggle() }
     }
 
+    private var disabledDetails: Set<KeyAction> {
+        let covered = panel.compact && sidebarSettings.searching
+        return Set(KeyAction.materialActions.filter {
+            covered || model.busy || $0.materialDetail(in: model.library, count: model.chosen.count) == nil
+        })
+    }
+
     private func perform(_ action: KeyAction) {
-        guard model.licenseTarget == nil, model.historyWork == nil, !model.setup, !keys.editing, model.info == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, !sidebarSettings.editing else { return }
+        guard model.appearances == nil, model.licenseTarget == nil, model.historyWork == nil,
+              model.info == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil,
+              !model.setup, !keys.editing, !sidebarSettings.editing else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
             return
@@ -159,6 +172,18 @@ struct LibraryView: View {
             case .search, .call, .conditions, .details, .back, .mode: break
             default: return
             }
+        }
+        if let detail = action.materialDetail(in: model.library, count: model.chosen.count) {
+            guard !model.busy, let item = model.selected else { return }
+            panel.details = false
+            switch detail {
+            case .edit(let field): model.editInfo(focus: field)
+            case .license: editLicense()
+            case .works:
+                model.preview.stop()
+                model.appearances = AppearanceSession(item)
+            }
+            return
         }
         switch action {
         case .call: panel.call()
@@ -292,6 +317,7 @@ struct LibraryView: View {
             .accessibilityLabel("詳細を表示").help(keys.help("詳細を表示", .details))
             .popover(isPresented: $panel.details) {
                 details.frame(width: 250, height: 380).background(colors.surface)
+                    .background(DetailReference(keys: keys))
                     .foregroundStyle(colors.text).buttonStyle(.plain)
             }
             modeButton
@@ -855,6 +881,34 @@ struct LibraryView: View {
         .overlay { drag(item) }
     }
 
+    private func editLicense() {
+        panel.details = false
+        model.preview.stop()
+        model.licenseTarget = LicenseTarget(model.chosen)
+    }
+
+    private func openAppearance(_ link: AppearanceInWork) {
+        panel.details = false
+        sidebarSettings.searching = false
+        Task { await model.follow(.works, id: link.work, version: link.id) }
+    }
+
+    private func detailAction(_ action: KeyAction, _ title: String, _ icon: String) -> some View {
+        let shortcut = keys.label(action)
+        return Button { perform(action) } label: {
+            HStack(spacing: 6) {
+                Label(title, systemImage: icon).foregroundStyle(colors.accent)
+                Spacer(minLength: 0)
+                if !shortcut.isEmpty {
+                    Text(shortcut).font(.caption.monospaced().bold()).foregroundStyle(colors.text)
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(colors.base, in: RoundedRectangle(cornerRadius: 5))
+                }
+            }.contentShape(Rectangle())
+        }
+        .help(keys.help(title, action)).disabled(model.busy)
+    }
+
     private var details: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
@@ -868,20 +922,12 @@ struct LibraryView: View {
                     }.disabled(model.busy)
                 }
                 if model.library == .materials && !model.chosen.isEmpty {
-                    Button {
-                        panel.details = false
-                        model.editInfo()
-                    } label: {
-                        Label(model.chosen.count > 1 ? "一括編集" : "素材情報を編集", systemImage: "square.and.pencil")
-                            .foregroundStyle(colors.accent)
-                    }.disabled(model.busy)
-                }
-                if model.library != .works && !model.chosen.isEmpty {
-                    Button {
-                        panel.details = false
-                        model.preview.stop()
-                        model.licenseTarget = LicenseTarget(model.chosen)
-                    } label: {
+                    let single = model.chosen.count == 1
+                    detailAction(.materialInfo, single ? "素材情報を編集" : "一括編集", "square.and.pencil")
+                    let state = model.selected?.reviewState.rawValue ?? ""
+                    detailAction(.materialLicense, single ? "利用条件 · " + state : "配布セットの利用条件", "checklist")
+                } else if model.library == .footage && !model.chosen.isEmpty {
+                    Button(action: editLicense) {
                         Label(model.chosen.count == 1 ? "利用条件 · " + (model.selected?.reviewState.rawValue ?? "") : "配布セットの利用条件",
                               systemImage: "checklist").foregroundStyle(colors.accent)
                     }.disabled(model.busy)
@@ -932,10 +978,11 @@ struct LibraryView: View {
                         .help(item.file.deletingLastPathComponent().path)
                     rule
                     if model.library == .materials {
-                        if !item.tags.isEmpty { field("タグ", item.tags) }
+                        materialField(.materialSource, "配布元 URL", "link", item.source)
+                        materialField(.materialTags, "タグ", "tag", item.tags)
+                        materialField(.materialNote, "メモ", "note.text", item.note)
                         if !item.author.isEmpty { field("作者・配布者", item.author) }
                         if !item.acquired.isEmpty { field("入手日", item.acquired) }
-                        field("配布元", item.source.isEmpty ? "未登録" : item.source)
                     }
                     if let take = item.take {
                         field("解像度", take.resolution?.label ?? "不明")
@@ -943,21 +990,30 @@ struct LibraryView: View {
                         if !take.label.name.isEmpty { field("撮影グループ", take.label.name) }
                         if !take.label.note.isEmpty { field("共通メモ", take.label.note) }
                     }
-                    field("メモ", item.note.isEmpty ? "未登録" : item.note)
-                    if !item.appearances.isEmpty {
-                        Text("使用作品").font(.caption.bold()).foregroundStyle(colors.secondary)
-                        ForEach(item.appearances) { link in
-                            Button {
-                                panel.details = false
-                                Task { await model.follow(.works, id: link.work, version: link.id) }
-                            } label: {
-                                WorkLink(link: link, colors: colors)
-                            }.disabled(model.busy)
+                    if model.library == .materials {
+                        detailAction(.materialWorks, "使用作品 · \(item.appearances.count) 件", "film")
+                    } else {
+                        field("メモ", item.note.isEmpty ? "未登録" : item.note)
+                        if !item.appearances.isEmpty {
+                            Text("使用作品").font(.caption.bold()).foregroundStyle(colors.secondary)
                         }
+                    }
+                    ForEach(item.appearances) { link in
+                        Button { openAppearance(link) } label: {
+                            WorkLink(link: link, colors: colors)
+                        }.disabled(model.busy)
                     }
                 } else { Text("選択なし").foregroundStyle(colors.secondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(18)
+        }
+    }
+
+    private func materialField(_ action: KeyAction, _ title: String, _ icon: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            detailAction(action, title, icon)
+            Text(value.isEmpty ? "未登録" : value)
+                .foregroundStyle(value.isEmpty ? colors.secondary : colors.text).textSelection(.enabled)
         }
     }
 

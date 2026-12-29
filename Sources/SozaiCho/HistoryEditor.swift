@@ -5,6 +5,7 @@ struct WorkLink: View {
     let link: AppearanceInWork
     let colors: Palette
     @StateObject private var poster = PosterState()
+    var highlighted = false
 
     var body: some View {
         HStack {
@@ -15,8 +16,9 @@ struct WorkLink: View {
                 } else { Image(systemName: "film") }
             }.frame(width: 68, height: 40).background(colors.base, in: RoundedRectangle(cornerRadius: 5))
             VStack(alignment: .leading) {
-                Text(link.title).foregroundStyle(colors.blue)
-                Text(link.version).font(.caption).foregroundStyle(colors.secondary)
+                let highlight = Color(nsColor: .alternateSelectedControlTextColor)
+                Text(link.title).foregroundStyle(highlighted ? highlight : colors.blue)
+                Text(link.version).font(.caption).foregroundStyle(highlighted ? highlight : colors.secondary)
             }.lineLimit(2)
         }.task(id: link.video) { if link.cover == nil { await poster.load(link.video) } }
     }

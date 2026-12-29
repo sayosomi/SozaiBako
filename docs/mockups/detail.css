@@ -1,0 +1,503 @@
+#panel {
+  width: 312px;
+  display: flex;
+}
+#heading {
+  font-size: 19px;
+}
+#only {
+  color: var(--hint);
+  font-size: 12px;
+}
+#only.marked {
+  color: var(--star);
+}
+#detailToggle.on {
+  color: var(--cyan);
+  background: var(--tint);
+  border-color: color-mix(in srgb, var(--cyan) 35%, var(--surface));
+}
+button kbd,
+footer kbd {
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 11px;
+  padding: 2px 5px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 5px;
+  min-width: 21px;
+  text-align: center;
+  font-weight: 500;
+  line-height: 1.15;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  box-shadow: 0 1px color-mix(in srgb, currentColor 18%, transparent);
+}
+#config {
+  font-size: 12px;
+}
+#config svg {
+  width: 20px;
+  height: 20px;
+}
+.media {
+  display: block;
+  border-radius: 8px;
+  text-align: start;
+  width: 100%;
+  padding: 0;
+}
+.media .caption {
+  margin: 10px 2px 0;
+}
+.media:hover {
+  background: none;
+}
+.sound {
+  display: grid;
+  width: 100%;
+  text-align: left;
+}
+.sound .item > div {
+  overflow: hidden;
+}
+.tiles {
+  gap: 20px 15px;
+  padding: 4px;
+}
+#results {
+  margin-top: 10px;
+  padding: 0 18px 20px;
+}
+#results:focus {
+  outline: none;
+}
+#results:focus-visible .picked > .poster {
+  outline-color: var(--acc);
+}
+.poster .fav {
+  display: grid;
+}
+.ptop {
+  height: 53px;
+  padding: 0 11px 0 20px;
+}
+#fields {
+  padding: 0 18px 10px;
+}
+.large {
+  display: block;
+  width: 100%;
+  position: relative;
+  padding: 0;
+}
+.large > span {
+  display: grid;
+  place-items: center;
+  background: #191724d0;
+  color: #faf4ed;
+  border-radius: 5px;
+  padding: 5px;
+  right: 8px;
+  top: 8px;
+  position: absolute;
+}
+.large svg.waveform,
+dialog svg.waveform {
+  padding: 0 9%;
+  height: 100%;
+  stroke: currentColor;
+}
+.name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 15px 0 16px;
+}
+.name > div {
+  min-width: 0;
+}
+.name strong {
+  display: block;
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.name small {
+  display: block;
+  color: var(--hint);
+  margin-top: 3px;
+}
+.name button {
+  padding: 5px 2px;
+  color: var(--hint);
+}
+.name .marked {
+  color: var(--star);
+}
+.name button svg {
+  width: 17px;
+  height: 17px;
+}
+.primary,
+.license {
+  width: 100%;
+  justify-content: flex-start;
+  margin-bottom: 8px;
+  gap: 9px;
+  padding: 9px 11px;
+  border: 1px solid var(--med);
+  background: var(--base);
+}
+.primary {
+  color: var(--acc);
+  background: var(--select);
+  border-color: color-mix(in srgb, var(--acc) 32%, var(--surface));
+  font-weight: 600;
+}
+.license small {
+  color: var(--hint);
+  font-size: 11px;
+}
+.primary kbd,
+.license kbd,
+.flabel kbd,
+.wrow svg:last-child {
+  margin-left: auto;
+}
+.license svg,
+.flabel svg {
+  color: var(--cyan);
+}
+.metadata {
+  padding-top: 5px;
+}
+.field {
+  display: block;
+  text-align: left;
+  width: calc(100% + 12px);
+  padding: 8px 6px;
+  margin: 0 -6px;
+  border-radius: 8px;
+  white-space: normal;
+}
+.flabel,
+.history {
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  gap: 7px;
+  font-weight: 500;
+  color: var(--hint);
+}
+.flabel svg {
+  width: 14px;
+  height: 14px;
+}
+.flabel kbd {
+  color: var(--text);
+}
+.value {
+  margin: 5px 3px 0 21px;
+  line-height: 1.6;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+[data-do="source"] .value {
+  color: var(--cyan);
+}
+.muted {
+  color: var(--subtle);
+}
+.pill {
+  display: inline-block;
+  color: var(--cyan);
+  background: var(--tint);
+  padding: 1px 8px;
+  border-radius: 5px;
+  margin: 1px 4px 1px 0;
+  font-size: 11.8px;
+}
+.works {
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
+  margin-top: 7px;
+  border-radius: 0;
+}
+.history {
+  justify-content: space-between;
+  color: var(--text);
+  margin: 10px 0 0 21px;
+}
+.history svg {
+  height: 12px;
+  color: var(--subtle);
+}
+#move {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--hint);
+  padding: 6px 10px;
+  font-size: 12px;
+  border-top: 1px solid var(--line);
+}
+#move svg {
+  width: 13px;
+}
+#prev svg {
+  transform: rotate(180deg);
+}
+#toast {
+  position: absolute;
+  bottom: 57px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--text);
+  background: var(--overlay);
+  border: 1px solid var(--high);
+  box-shadow: 0 5px 24px var(--shadow);
+  border-radius: 9px;
+  padding: 10px 20px;
+  z-index: 4;
+  white-space: nowrap;
+}
+dialog {
+  padding: 0;
+  width: min(518px, 96vw);
+  max-height: 96dvh;
+  border-radius: 16px;
+}
+dialog::backdrop {
+  background: #19172478;
+  backdrop-filter: blur(2px);
+}
+dialog div {
+  display: block;
+}
+.dhead,
+.dfoot,
+.krow,
+.editrow,
+.wrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dhead h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.dhead,
+.dfoot {
+  padding: 15px 19px;
+  justify-content: space-between;
+}
+.dhead {
+  border-bottom: 1px solid var(--line);
+}
+.dfoot {
+  border-top: 1px solid var(--line);
+}
+article {
+  padding: 16px 21px;
+}
+article p {
+  margin: 2px 0 12px;
+  font-size: 12px;
+}
+article p:last-child {
+  margin: 12px 0 0;
+}
+article p:empty {
+  display: none;
+}
+#conflict,
+#warn {
+  color: var(--acc);
+}
+.editrow {
+  margin-top: 13px;
+  align-items: baseline;
+}
+.editrow span {
+  width: 101px;
+  text-align: right;
+  color: var(--hint);
+  font-size: 12.5px;
+}
+input,
+textarea,
+select {
+  color: var(--text);
+  background: var(--overlay);
+  border: 1px solid var(--med);
+  font: inherit;
+  padding: 9px 10px;
+  border-radius: 7px;
+}
+textarea {
+  resize: vertical;
+  min-height: 58px;
+}
+.editrow :is(input, textarea, select) {
+  flex: 1;
+  min-width: 0;
+}
+.editrow:focus-within span {
+  color: var(--acc);
+  font-weight: 600;
+}
+.editrow :focus {
+  outline: 2px solid var(--acc);
+  outline-offset: 1px;
+}
+#term {
+  background: none;
+}
+.commit,
+.commit:hover {
+  background: var(--pink);
+  color: var(--btn-text);
+  padding: 8px 16px;
+  font-weight: 600;
+}
+.wrow,
+.krow {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 5px;
+  background: transparent;
+}
+.wrow:focus {
+  outline: 2px solid var(--acc);
+  background: var(--select);
+}
+.krow {
+  padding: 8px 2px;
+  gap: 9px;
+}
+.krow span {
+  margin-right: auto;
+}
+.krow button[data-key] {
+  min-width: 70px;
+  border: 1px solid var(--med);
+  background: var(--overlay);
+  color: var(--cyan);
+}
+.pos {
+  color: var(--hint);
+  font-size: 12px;
+}
+#footer {
+  justify-content: space-between;
+  gap: 8px;
+}
+#footer span {
+  white-space: nowrap;
+}
+#state {
+  margin-right: 0;
+}
+@container (max-width:1100px) {
+  #footer span:last-child {
+    display: none;
+  }
+}
+@container (max-width:805px) {
+  #panel {
+    width: min(330px, 100%);
+    box-shadow: -14px 2px 30px var(--shadow);
+  }
+  .tools span {
+    display: none;
+  }
+}
+@container (max-width:600px) {
+  #panel {
+    width: 100%;
+  }
+  #fields {
+    padding: 0 15px 12px;
+  }
+  .ptop {
+    height: 44px;
+  }
+  .tools button {
+    padding: 5px;
+  }
+  nav button {
+    font-size: 12px;
+    width: auto;
+    padding: 5px 8px;
+  }
+  .large {
+    max-width: 270px;
+    margin: auto;
+  }
+  #footer span:nth-child(3) {
+    display: flex;
+  }
+  #footer span:last-child,
+  #footer span:nth-child(5) {
+    display: none;
+  }
+  .name {
+    margin: 10px 0;
+  }
+  .primary,
+  .license {
+    padding: 7px 12px;
+  }
+  .field {
+    padding: 5px 6px;
+  }
+  .sound {
+    grid-template-columns: minmax(90px, 1.6fr) 1fr 45px 19px;
+  }
+  .meta small {
+    display: none;
+  }
+}
+@media (max-width: 460px) {
+  .editrow {
+    display: block;
+    margin-top: 8px;
+  }
+  .editrow :is(input, textarea, select) {
+    display: block;
+    width: 100%;
+    margin-top: 3px;
+  }
+  article {
+    padding: 12px 16px;
+  }
+  .dhead,
+  .dfoot {
+    padding: 10px 15px;
+  }
+}
+
+@container (max-width:380px) {
+  nav button {
+    padding: 5px 7px;
+    gap: 4px;
+    font-size: 11.5px;
+  }
+  .tools button {
+    padding: 4px;
+  }
+  #footer span:nth-child(4) {
+    display: none;
+  }
+}
+dialog[open] {
+  overflow: auto;
+}
+#config:focus-visible,
+.krow button:focus-visible {
+  outline-offset: 2px;
+}

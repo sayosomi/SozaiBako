@@ -56,11 +56,13 @@ final class KeyController: NSObject, ObservableObject {
     @Published private(set) var layout = KeyboardLayout.current()
     @Published private(set) var keyUnavailable = false
     @Published var editing = false
+    @Published var disabledDetails = Set(KeyAction.materialActions)
     @Published var recording: KeyAction?
     @Published var message: String?
     let actions = PassthroughSubject<KeyAction, Never>()
     var showingImage = false
     private var monitor: Any?
+    weak var detailView: NSView?
     private weak var window: NSWindow?
     private weak var panel: PanelController?
     private let store = "keyboard.bindings.v1"
@@ -194,11 +196,17 @@ final class KeyController: NSObject, ObservableObject {
             }
             return false
         }
-        guard event.window == window, window?.attachedSheet == nil else { return false }
-        let field = window?.firstResponder as? NSTextView
+        guard let target = event.window, let window, window.attachedSheet == nil else { return false }
+        let inDetails = target !== window && panel?.details == true && target === detailView?.window
+        guard target === window || inDetails else { return false }
+        let field = target.firstResponder as? NSTextView
         guard let action = config.localAction(code: code, modifiers: flags, layout: layout,
                                               editing: field?.isEditable == true,
                                               composing: field?.hasMarkedText() == true) else { return false }
+        guard !disabledDetails.contains(action) else { return false }
+        if inDetails && action != .back && action != .details && !KeyAction.materialActions.contains(action) {
+            return false
+        }
         if !event.isARepeat || action.delta(columns: 1) != nil { actions.send(action) }
         return true
     }
