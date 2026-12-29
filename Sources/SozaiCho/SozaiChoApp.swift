@@ -346,7 +346,11 @@ final class LibraryModel: ObservableObject {
         busy = true
         defer { busy = false; session.saving = false }
         do {
-            try await catalog.edit(session.draft.ids, changes: session.draft.changes)
+            let changes = session.changes
+            if let receipt = try await catalog.applyInfo(changes), !session.shoot {
+                remember(receipt, "\(receipt.count) 件の素材情報を変更")
+                if changes.contains(where: { $0.fields[.tags] != nil }) { repeated = TagEdit() }
+            }
             info = nil
         } catch InfoError.source {
             session.error = "認証情報を含まない公開ページの URL を入力してください。"
