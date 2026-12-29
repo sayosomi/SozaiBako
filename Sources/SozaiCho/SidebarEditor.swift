@@ -2,10 +2,12 @@ import SozaiCore
 import SwiftUI
 
 extension SideItem {
-    func label(in screen: Library) -> String {
+    func label(in screen: Library, book: SearchBook) -> String {
         switch self {
         case .library: "ライブラリ"
         case .kinds: "種類"
+        case .searches: "保存した検索"
+        case .saved(let id): book.entry(id)?.name ?? ""
         case .all: "すべての" + screen.title
         case .favorites: "お気に入り"
         case .missing: "配布元未登録"
@@ -18,6 +20,17 @@ extension SideItem {
 final class SidebarSettings: ObservableObject {
     private let key = "sidebar.layout"
     @Published var editing = false
+    @Published var searching = false
+    @Published private(set) var book = SearchBook()
+    private let bookKey = "library.searches"
+    private(set) var readFailed = false
+
+    func store(_ changed: SearchBook) throws {
+        if readFailed { throw CocoaError(.fileReadCorruptFile) }
+        let data = try JSONEncoder().encode(changed)
+        UserDefaults.standard.set(data, forKey: bookKey)
+        book = changed
+    }
     var frames = [SideItem: CGRect]()
     @Published var layout: SidebarLayout {
         didSet {
@@ -29,18 +42,24 @@ final class SidebarSettings: ObservableObject {
         layout = UserDefaults.standard.data(forKey: key).flatMap {
             try? JSONDecoder().decode(SidebarLayout.self, from: $0)
         } ?? SidebarLayout()
+        if let data = UserDefaults.standard.data(forKey: bookKey) {
+            do { book = try JSONDecoder().decode(SearchBook.self, from: data) }
+            catch { readFailed = true }
+        }
     }
 
     func entries(_ group: SideItem? = nil, in screen: Library, all: Bool = false) -> [SideItem] {
         let list: [SideItem]
         switch group {
-        case nil: list = [.library, .kinds]
+        case nil: list = [.library, .kinds, .searches]
+        case .searches: list = book.entries.map { .saved($0.id) }
         case .library: list = [.all, .favorites, .missing]
         case .kinds: list = [MediaType.image, .audio, .video, .timeline].map(SideItem.kind)
         default: list = []
         }
-        return layout.arranged(list, visibleOnly: !all).filter {
-            screen == .materials || [.library, .all, .favorites].contains($0)
+        return layout.arranged(list, visibleOnly: !all).filter { entry in
+            if case .saved(let id) = entry { return all || book.entry(id)?.library == screen }
+            return screen == .materials || [.library, .all, .favorites, .searches].contains(entry)
         }
     }
 }
@@ -89,7 +108,10 @@ struct SidebarEditor: View {
     }
 
     private func row(_ item: SideItem, in list: [SideItem]) -> some View {
-        let label = item.label(in: .materials)
+        let label: String
+        if case .saved(let id) = item, let search = settings.book.entry(id) {
+            label = search.library.title + " · " + search.name
+        } else { label = item.label(in: .materials, book: settings.book) }
         let visible = Binding(get: { !settings.layout.hidden.contains(item) }, set: { visible in
             if visible { settings.layout.hidden.remove(item) } else { settings.layout.hidden.insert(item) }
         })
@@ -98,7 +120,7 @@ struct SidebarEditor: View {
             Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
                 .frame(width: 25, height: 28).contentShape(Rectangle())
                 .gesture(drag(item, in: list))
-            Toggle(label, isOn: visible).toggleStyle(.checkbox)
+            Toggle(label, isOn: visible).toggleStyle(.checkbox).lineLimit(1).help(label)
                 .fontWeight(item.parent == nil ? .bold : .regular)
             Spacer()
             ForEach([-1, 1], id: \.self) { delta in

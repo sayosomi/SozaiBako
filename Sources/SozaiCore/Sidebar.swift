@@ -1,12 +1,14 @@
 import Foundation
 
 public enum SideItem: Hashable, Codable, Sendable {
-    case library, kinds
+    case library, kinds, searches
+    case saved(UUID)
     case all, favorites, missing, kind(MediaType)
 
     public var parent: SideItem? {
         switch self {
-        case .library, .kinds: nil
+        case .library, .kinds, .searches: nil
+        case .saved: .searches
         case .all, .favorites, .missing: .library
         case .kind: .kinds
         }

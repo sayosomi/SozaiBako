@@ -78,6 +78,9 @@ struct LibraryView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willMiniaturizeNotification)) { _ in
             model.preview.stop()
         }
+        .sheet(isPresented: $sidebarSettings.searching) {
+            SearchEditor(settings: sidebarSettings, model: model).onAppear { model.preview.stop() }
+        }
         .sheet(isPresented: $sidebarSettings.editing) {
             SidebarEditor(settings: sidebarSettings)
         }
@@ -95,13 +98,14 @@ struct LibraryView: View {
     }
 
     private func perform(_ action: KeyAction) {
-        guard !model.setup, !keys.editing, model.info == nil, !sidebarSettings.editing else { return }
+        guard !model.setup, !keys.editing, model.info == nil, !sidebarSettings.editing, !sidebarSettings.searching else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
             return
         }
         switch action {
         case .call: panel.call()
+        case .conditions: sidebarSettings.searching = true
         case .search: searchFocused = true
         case .details:
             if panel.compact { panel.details.toggle() } else { model.showsDetails.toggle() }
@@ -254,7 +258,7 @@ struct LibraryView: View {
                     ForEach(sidebarSettings.entries(in: model.library), id: \.self) { group in
                         let rows = sidebarSettings.entries(group, in: model.library)
                         if !rows.isEmpty {
-                            Text(group.label(in: model.library)).font(.caption.bold()).foregroundStyle(colors.secondary)
+                            Text(group.label(in: model.library, book: sidebarSettings.book)).font(.caption.bold()).foregroundStyle(colors.secondary)
                                 .padding(.leading, 10).padding(.top, 10).padding(.bottom, 4)
                             ForEach(rows, id: \.self) { item in sideButton(item) }
                         }
@@ -284,6 +288,12 @@ struct LibraryView: View {
     @ViewBuilder
     private func sideButton(_ item: SideItem) -> some View {
         switch item {
+        case .saved(let id):
+            if let saved = sidebarSettings.book.entry(id) {
+                sideRow(item, "bookmark", model.query == saved.query, saved.query.results(in: model.items).count) {
+                    model.query = saved.query
+                }.help(saved.name)
+            }
         case .favorites:
             sideRow(item, "star", model.query.favoritesOnly, model.items.filter(\.favorite).count) {
                 model.query.favoritesOnly.toggle()
@@ -312,7 +322,7 @@ struct LibraryView: View {
         } label: {
             HStack {
                 Image(systemName: icon).frame(width: 17)
-                Text(item.label(in: model.library)).fontWeight(active ? .semibold : .regular).lineLimit(1)
+                Text(item.label(in: model.library, book: sidebarSettings.book)).fontWeight(active ? .semibold : .regular).lineLimit(1)
                 Spacer(minLength: 1)
                 Text("\(total)").font(.caption).monospacedDigit()
             }
@@ -360,6 +370,11 @@ struct LibraryView: View {
             .background(colors.surface, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(searchFocused ? colors.accent : colors.border))
+            Button { sidebarSettings.searching = true } label: {
+                Image(systemName: "line.3.horizontal.decrease.circle").font(.title3)
+                    .foregroundStyle(colors.blue).frame(width: 27, height: 31).contentShape(Rectangle())
+            }
+            .accessibilityLabel("検索条件").help(keys.help("検索条件と保存", .conditions))
             Button {
                 searchFocused = false
                 model.query.favoritesOnly.toggle()
