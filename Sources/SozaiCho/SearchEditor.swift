@@ -45,6 +45,10 @@ struct SearchEditor: View {
                 VStack(alignment: .leading, spacing: 13) {
                     lengthControls
                     Divider()
+                    if model.library == .footage {
+                        resolutionControls
+                        Divider()
+                    }
                     sortControls
                     Divider()
                     filters
@@ -134,10 +138,45 @@ struct SearchEditor: View {
         }.accessibilityAddTraits(selected ? .isSelected : [])
     }
 
+    private var resolutionControls: some View {
+        let choices = model.query.sizeOptions(in: model.items)
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Label("解像度", systemImage: "display").font(.headline)
+                Spacer()
+                Button("解除") { model.query.resolutions = nil }
+                    .foregroundStyle(colors.blue).disabled(model.query.resolutions == nil)
+                    .accessibilityLabel("解像度を解除")
+            }
+            if choices.isEmpty { Text("撮影映像がありません").foregroundStyle(colors.secondary) }
+            ForEach(choices, id: \.size) { option in
+                let size = option.size
+                let checked = model.query.resolutions?.contains(size) == true
+                Toggle(isOn: Binding(get: { checked }, set: { enabled in
+                    if enabled != (model.query.resolutions?.contains(size) == true) { model.query.toggleSize(size) }
+                })) {
+                    HStack {
+                        Image(systemName: size == .unknown ? "questionmark" :
+                              (size.portrait ? "rectangle.portrait" : "rectangle")).frame(width: 16)
+                        Text(size.label)
+                        if let name = size.standardName {
+                            Text(name).font(.caption).foregroundStyle(colors.secondary)
+                        }
+                        Spacer()
+                        Text("\(option.count)本").font(.caption).foregroundStyle(colors.secondary)
+                    }
+                    .monospacedDigit().foregroundStyle(checked ? colors.blue : colors.text)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel(size.label + "、\(option.count)本")
+            }
+        }
+    }
+
     private var sortControls: some View {
         Picker("並べ替え", selection: $model.query.sort) {
             Text("標準順").tag(nil as LibrarySort?)
-            ForEach(LibrarySort.allCases, id: \.self) { sort in
+            ForEach(LibrarySort.options(in: model.library), id: \.self) { sort in
                 Text(sort.rawValue).tag(Optional(sort))
             }
         }

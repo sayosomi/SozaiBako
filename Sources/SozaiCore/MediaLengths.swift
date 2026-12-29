@@ -4,7 +4,14 @@ public enum LibrarySort: String, Codable, CaseIterable, Sendable {
     case shortest = "短い順"
     case longest = "長い順"
 
-    public var ascending: Bool { self == .shortest }
+    case highest = "解像度が高い順"
+    case lowest = "解像度が低い順"
+
+    public var ascending: Bool { self == .shortest || self == .lowest }
+    public var byLength: Bool { self == .shortest || self == .longest }
+    public static func options(in library: Library) -> [Self] {
+        library == .footage ? allCases : [.shortest, .longest]
+    }
 }
 
 /// 長さの条件・並べ替えで必要になった時だけ使う。波形やポスターは作らない。

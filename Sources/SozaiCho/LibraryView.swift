@@ -468,7 +468,7 @@ struct LibraryView: View {
             Menu {
                 Picker("並べ替え", selection: $model.query.sort) {
                     Text("標準順").tag(nil as LibrarySort?)
-                    ForEach(LibrarySort.allCases, id: \.self) { sort in
+                    ForEach(LibrarySort.options(in: model.library), id: \.self) { sort in
                         Text(sort.rawValue).tag(Optional(sort))
                     }
                 }.pickerStyle(.inline)
@@ -524,22 +524,39 @@ struct LibraryView: View {
                  preview: model.preview, revision: model.revision, drag: drag(item)) { select(item) }
     }
 
+    private var filters: some View {
+        HStack(spacing: 10) {
+            if let mark = model.query.takeMark {
+                Button { model.query.takeMark = nil } label: { Label(mark.rawValue, systemImage: "xmark.circle") }
+            }
+            if model.query.hasLengthFilter {
+                Button { model.query.lengthRange = LengthRange() } label: {
+                    Label(model.query.lengthRange.label, systemImage: "xmark.circle")
+                }
+            }
+            ForEach(model.query.selectedSizes, id: \.self) { size in
+                Button { model.query.toggleSize(size) } label: {
+                    Label(size.label, systemImage: "xmark.circle")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var sortLabel: some View {
+        if let sort = model.query.sort {
+            Button { model.query.sort = nil } label: { Label(sort.rawValue, systemImage: "xmark.circle") }
+        }
+    }
+
     private var criteria: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                if let mark = model.query.takeMark {
-                    Button { model.query.takeMark = nil } label: { Label(mark.rawValue, systemImage: "xmark.circle") }
-                }
-                if model.query.hasLengthFilter {
-                    Button { model.query.lengthRange = LengthRange() } label: {
-                        Label(model.query.lengthRange.label, systemImage: "xmark.circle")
-                    }
-                }
-                if let sort = model.query.sort {
-                    Button { model.query.sort = nil } label: { Label(sort.rawValue, systemImage: "xmark.circle") }
-                }
-            }.font(.callout).foregroundStyle(colors.blue)
-        }.fixedSize(horizontal: false, vertical: true)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { filters; sortLabel }.fixedSize()
+            VStack(alignment: .leading, spacing: 6) {
+                ScrollView(.horizontal, showsIndicators: false) { filters }
+                    .fixedSize(horizontal: false, vertical: true)
+                sortLabel
+            }
+        }.font(.callout).foregroundStyle(colors.blue)
     }
 
     private var collection: some View {
@@ -641,7 +658,8 @@ struct LibraryView: View {
                     Label(filter.rawValue, systemImage: "xmark.circle").foregroundStyle(colors.accent)
                 }
             }
-            if model.query.takeMark != nil || model.query.needsDuration { criteria }
+            if model.query.takeMark != nil || model.query.hasLengthFilter ||
+                model.query.resolutions != nil || model.query.sort != nil { criteria }
             if model.query.missingSource {
                 Button { model.query.missingSource = false } label: {
                     Label("配布元未登録", systemImage: "xmark.circle").foregroundStyle(colors.accent)
@@ -920,6 +938,7 @@ struct LibraryView: View {
                         field("配布元", item.source.isEmpty ? "未登録" : item.source)
                     }
                     if let take = item.take {
+                        field("解像度", take.resolution?.label ?? "不明")
                         field("撮影日時", take.recorded?.formatted(date: .numeric, time: .standard) ?? "不明")
                         if !take.label.name.isEmpty { field("撮影グループ", take.label.name) }
                         if !take.label.note.isEmpty { field("共通メモ", take.label.note) }

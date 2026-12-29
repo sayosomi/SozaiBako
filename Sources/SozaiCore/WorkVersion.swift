@@ -21,13 +21,11 @@ public struct VideoInfo: Equatable, Sendable {
         let source = AVURLAsset(url: video)
         guard let track = try await source.loadTracks(withMediaType: .video).first
         else { throw CocoaError(.fileReadCorruptFile) }
-        let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
-        let rect = CGRect(origin: .zero, size: size).applying(transform)
+        let size = try await VideoResolution.read(track)
         let duration = try await source.load(.duration).seconds
-        guard rect.width > 0, rect.height > 0, rect.width < 1_000_000, rect.height < 1_000_000,
-              duration.isFinite, duration > 0 else { throw CocoaError(.fileReadCorruptFile) }
+        guard duration.isFinite, duration > 0 else { throw CocoaError(.fileReadCorruptFile) }
         let rate = try? await track.load(.nominalFrameRate)
-        return Self(width: Int(rect.width.rounded()), height: Int(rect.height.rounded()),
+        return Self(width: size.width, height: size.height,
                     seconds: duration, frames: duration * Double(rate ?? 0))
     }
 }
