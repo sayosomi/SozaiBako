@@ -129,7 +129,11 @@ public actor Catalog {
     public func register(_ file: URL, in library: Library) throws -> Int64 {
         guard file.isFileURL, file.host == nil || file.host == "" || file.host == "localhost",
               !file.hasDirectoryPath, !file.path.contains("\0") else { throw CatalogError.invalidFile }
-        let path = file.standardizedFileURL.path
+        // 大小文字の異なる名前が同一か別かは保存先のファイルシステムに従う。
+        let normalized = file.standardizedFileURL
+        let values = try normalized.resourceValues(forKeys: [.canonicalPathKey, .isRegularFileKey])
+        guard values.isRegularFile == true else { throw CatalogError.invalidFile }
+        let path = values.canonicalPath ?? normalized.path
         let ids = try db.query("""
             INSERT INTO assets(area, path) VALUES(?, ?)
             ON CONFLICT(path) DO UPDATE SET area=excluded.area

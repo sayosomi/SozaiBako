@@ -47,7 +47,15 @@ func persistedMetadata() async throws {
     let again = try await reopened.register(a, in: .materials)
     #expect(again == firstID)
     let rows = try await reopened.assets(in: .materials)
-    #expect(rows.map(\.file) == [a, b])
+    // macOS では一時フォルダの /var と /private/var が同じ場所を指す。
+    func fileNumber(_ url: URL) throws -> UInt64 {
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        return try #require(attrs[.systemFileNumber] as? NSNumber).uint64Value
+    }
+    let originalFiles = try [a, b].map(fileNumber)
+    let registeredFiles = try rows.map { try fileNumber($0.file) }
+    #expect(registeredFiles == originalFiles)
+    #expect(rows.map(\.file.lastPathComponent) == [a.lastPathComponent, b.lastPathComponent])
     #expect(rows.map(\.note) == [note, ""])
     #expect(rows.map(\.source) == [source, ""])
     let restored = try await reopened.folders()
@@ -79,4 +87,23 @@ func badRecord() async throws {
     await #expect(throws: CatalogError.unknownRecord) { try await db.update(id: 7, source: "", note: "") }
     let result = try await db.assets(in: .materials)
     #expect(result.isEmpty)
+}
+
+@Test("大小文字の扱いをファイルシステムに合わせ、同一実体ならメモを維持")
+func filesystemSpelling() async throws {
+    let storage = TestStorage()
+    defer { try? storage.remove() }
+    let first = try storage.file("素材/ボイス A.png")
+    let other = first.deletingPathExtension().appendingPathExtension("PNG")
+    let same = FileManager.default.fileExists(atPath: other.path)
+    if !same { _ = try storage.file("素材/ボイス A.PNG") }
+
+    let db = try Catalog(locations: storage.locations)
+    let id = try await db.register(first, in: .materials)
+    try await db.update(id: id, source: "", note: "元のメモ")
+    let detected = try await db.register(other, in: .materials)
+    let rows = try await db.assets(in: .materials)
+    #expect((id == detected) == same)
+    #expect(rows.count == (same ? 1 : 2))
+    #expect(rows.first?.note == "元のメモ")
 }
