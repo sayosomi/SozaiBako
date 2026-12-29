@@ -30,9 +30,11 @@ final class InfoSession: ObservableObject, Identifiable {
     @Published var error: String?
     @Published var saving = false
     let heading: String
+    let shoot: Bool
 
     init(_ assets: [Asset]) {
         draft = InfoDraft(assets)
+        shoot = assets.first?.library == .footage
         heading = assets.count == 1 ? assets[0].file.lastPathComponent : "\(assets.count) 件の素材を一括編集"
     }
 }
@@ -48,11 +50,13 @@ struct InfoEditor: View {
             Text(bulk ? "チェックした項目だけ、全件を同じ内容に置き換えます。空欄で保存すると消去します。"
                  : "ファイル名や保存場所は変わりません。未入力のままでも構いません。")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
-            ForEach(AssetField.allCases, id: \.self) { key in
+            ForEach(session.shoot ? [.note] : AssetField.allCases, id: \.self) { key in
                 row(key)
             }
-            Text("タグは読点かカンマで区切ります。配布元には公開ページの URL を使い、認証情報や期限付きリンクは含めないでください。")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !session.shoot {
+                Text("タグは読点かカンマで区切ります。配布元には公開ページの URL を使い、認証情報や期限付きリンクは含めないでください。")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if let error = session.error { Text(error).foregroundStyle(.red) }
             HStack {
                 Spacer()

@@ -29,8 +29,9 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
             let media = MediaType(item.file)
             if let type, type != media { return false }
             if terms.isEmpty { return true }
-            let words = [item.file.lastPathComponent, media.name, item.title, item.tags,
+            var words = [item.file.lastPathComponent, media.name, item.title, item.tags,
                          item.author, item.source, item.acquired, item.note]
+            if let take = item.take { words += [take.label.name, take.label.note] }
             return terms.allSatisfy { term in
                 words.contains { $0.range(of: term, options: [.caseInsensitive, .widthInsensitive]) != nil }
             }

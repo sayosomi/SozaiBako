@@ -26,6 +26,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public let tags: String
     public let author: String
     public let acquired: String
+    public internal(set) var take: TakeInfo? = nil
     public var displayName: String { title.isEmpty ? file.deletingPathExtension().lastPathComponent : title }
     public var rowTitle: String { title.isEmpty ? file.lastPathComponent : title }
 }
@@ -128,6 +129,12 @@ public actor Catalog {
         case 3: break
         default: throw CatalogError.unsupportedVersion
         }
+        try connection.execute("""
+            CREATE TABLE IF NOT EXISTS takes (
+                id INTEGER PRIMARY KEY REFERENCES assets(id), metadata TEXT NOT NULL,
+                label TEXT NOT NULL DEFAULT '{"name":"","note":""}'
+            )
+            """)
         db = connection
     }
 
@@ -220,7 +227,13 @@ public actor Catalog {
 
 extension Catalog {
     /// 1 画面の参照先だけを再確認する。途中で読めなくなっても以前の台帳を保持する。
-    public func scan(_ library: Library) throws -> ScanResult {
+    public func scan(_ library: Library, analyzeFootage: Bool = true) async throws -> ScanResult {
+        let snapshot = try inventory(library)
+        if library == .footage && analyzeFootage { return try await prepareTakes(snapshot) }
+        return snapshot
+    }
+
+    private func inventory(_ library: Library) throws -> ScanResult {
         let scope = try folders()
         let inventory = Inventory.read(library, folders: scope)
         func cached(_ state: FolderState) throws -> ScanResult {
@@ -244,5 +257,42 @@ extension Catalog {
         }
         let items = try assets(in: library).filter { current.contains($0.id) }
         return ScanResult(state: .ready, items: items)
+    }
+}
+
+extension Catalog {
+    // 撮影日時の再解析と手入力のメモは独立して更新する。
+    func takeRecords() throws -> [Int64: TakeInfo] {
+        let rows = try db.query("SELECT id, metadata, label FROM takes") { row -> (Int64, TakeInfo) in
+            guard let bytes = sqlite3_column_text(row, 1), let label = sqlite3_column_text(row, 2)
+            else { throw CatalogError.invalidRow }
+            let decoder = JSONDecoder()
+            var record = try decoder.decode(TakeInfo.self, from: Data(String(cString: bytes).utf8))
+            record.label = try decoder.decode(TakeLabel.self, from: Data(String(cString: label).utf8))
+            return (sqlite3_column_int64(row, 0), record)
+        }
+        return Dictionary(uniqueKeysWithValues: rows)
+    }
+
+    func saveTakes(_ changes: [Int64: TakeInfo], metadataOnly: Bool) throws {
+        let encoder = JSONEncoder()
+        try db.execute("BEGIN IMMEDIATE")
+        do {
+            for (id, value) in changes {
+                try Task.checkCancellation()
+                let sql = metadataOnly
+                    ? "INSERT INTO takes(metadata,id) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata"
+                    : "UPDATE takes SET label=? WHERE id=?"
+                let data = metadataOnly ? try encoder.encode(value) : try encoder.encode(value.label)
+                let result = try db.query(sql + " RETURNING id", [String(decoding: data, as: UTF8.self), String(id)]) {
+                    sqlite3_column_int64($0, 0)
+                }
+                guard result.first == id else { throw CatalogError.unknownRecord }
+            }
+            try db.execute("COMMIT")
+        } catch {
+            try db.execute("ROLLBACK")
+            throw error
+        }
     }
 }
