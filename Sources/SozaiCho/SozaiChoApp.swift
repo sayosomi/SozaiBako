@@ -82,6 +82,34 @@ final class LibraryModel: ObservableObject {
     @Published var info: InfoSession?
     @Published var groupSession: GroupSession?
     @Published var workSession: WorkSession?
+    @Published var versionSession: VersionSession?
+    @Published var activeVersions: [Int64: Int64] = [:]
+
+    func version(for item: Asset) -> WorkVersion? {
+        item.versions.first { $0.id == activeVersions[item.id] } ?? item.versions.first
+    }
+
+    func original(_ item: Asset) -> URL { version(for: item)?.video ?? item.file }
+
+    func saveVersion(_ session: VersionSession) async {
+        guard versionSession === session, !busy, let catalog, let file = session.file else { return }
+        busy = true
+        session.saving = true
+        defer { busy = false; session.saving = false }
+        do {
+            let id = try await catalog.saveVersion(work: session.work.id, video: file, name: session.name,
+                                                   drt: session.timeline, editing: session.version?.id)
+            activeVersions[session.work.id] = id
+            versionSession = nil
+            busy = false
+            await reload()
+        } catch WorkError.duplicate { session.error = "登録済みの動画です。別の動画を選んでください。" }
+        catch WorkError.invalidName { session.error = "版の名前を入力してください。" }
+        catch WorkError.otherLibrary { session.error = "素材・撮影映像にある動画は選べません。" }
+        catch VersionError.invalidTimeline { session.error = "素材・撮影映像の外にある完成版 DRT を選んでください。" }
+        catch VersionError.duplicateTimeline { session.error = "ほかの版が同じ DRT を使っています。" }
+        catch { session.error = "版を保存できません。ファイルの種類と場所を確認してください。" }
+    }
 
     func editWork(_ item: Asset? = nil) {
         guard library == .works, !busy else { return }
@@ -109,6 +137,7 @@ final class LibraryModel: ObservableObject {
             }
         } catch WorkError.duplicate { session.error = "この動画は登録済みです。" }
         catch WorkError.invalidName { session.error = "作品名を入力してください。" }
+        catch WorkError.invalidProject { session.error = "DRT は版の画面で指定してください。" }
         catch WorkError.otherLibrary { session.error = "素材と撮影映像は別の画面で管理しています。" }
         catch { session.error = "保存できません。動画の場所と接続を確認してください。" }
     }
@@ -216,7 +245,7 @@ final class LibraryModel: ObservableObject {
 
     func togglePlayback() {
         guard let selected, [.audio, .video].contains(MediaType(selected.file)) else { return }
-        preview.toggle(selected.file)
+        preview.toggle(original(selected))
     }
 
     func enlargeSelection() {

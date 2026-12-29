@@ -67,7 +67,7 @@ struct LibraryView: View {
         }
         .preferredColorScheme(appearance.scheme)
         .task { await model.open() }
-        .onChange(of: model.selected?.file) { _, file in model.preview.keepOnly(file) }
+        .onChange(of: model.selected.map(model.original)) { _, file in model.preview.keepOnly(file) }
         .onChange(of: model.setup) { _, open in if open { model.preview.stop() } }
         .onDisappear {
             model.preview.stop()
@@ -84,6 +84,9 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $sidebarSettings.editing) {
             SidebarEditor(settings: sidebarSettings)
+        }
+        .sheet(item: $model.versionSession) { session in
+            VersionEditor(model: model, session: session)
         }
         .sheet(item: $model.workSession) { session in
             WorkEditor(model: model, session: session)
@@ -105,7 +108,7 @@ struct LibraryView: View {
     }
 
     private func perform(_ action: KeyAction) {
-        guard !model.setup, !keys.editing, model.info == nil, model.groupSession == nil, model.workSession == nil, !sidebarSettings.editing, !sidebarSettings.searching else { return }
+        guard !model.setup, !keys.editing, model.info == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, !sidebarSettings.editing, !sidebarSettings.searching else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
             return
@@ -368,6 +371,10 @@ struct LibraryView: View {
     private func drag(_ item: Asset? = nil) -> DragSource {
         DragSource(files: {
             model.dragFailed = false
+            if model.library == .works {
+                if let item, !model.chosen.contains(where: { $0.id == item.id }) { return [model.original(item)] }
+                return model.chosen.map(model.original)
+            }
             return model.selection.files(from: item, in: model.visible)
         }, failure: { model.dragFailed = true }, click: { flags in
             if let item { select(item, flags: flags) }
@@ -574,7 +581,8 @@ struct LibraryView: View {
                         } else if model.library == .works {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: takeWidth), spacing: 12)], spacing: 14) {
                                 ForEach(items) { item in
-                                    WorkCard(item: item, revision: model.revision, colors: colors, active: chosenIDs.contains(item.id),
+                                    WorkCard(item: item, revision: model.revision, video: model.original(item),
+                                             colors: colors, active: chosenIDs.contains(item.id),
                                              preview: model.preview, drag: drag(item)) { select(item) }
                                         .id(item.id)
                                 }
@@ -629,7 +637,7 @@ struct LibraryView: View {
                     }
                     .onReceive(model.preview.$file) { file in
                         guard let file, MediaType(file) == .video,
-                              let video = items.first(where: { $0.file == file }) else { return }
+                              let video = items.first(where: { model.original($0) == file }) else { return }
                         // 再生行の高さが変わった後で、映像とボタンを一緒に表示する。
                         DispatchQueue.main.async {
                             if model.preview.file == file { proxy.scrollTo(video.id, anchor: .center) }
@@ -743,7 +751,7 @@ struct LibraryView: View {
                     ForEach(model.chosen) { item in
                         HStack {
                             Label(item.rowTitle, systemImage: MediaType(item.file).icon)
-                                .lineLimit(1).truncationMode(.middle).help(item.file.path)
+                                .lineLimit(1).truncationMode(.middle).help(model.original(item).path)
                             if model.library == .footage {
                                 Spacer(minLength: 1)
                                 Button { select(item, flags: .command) } label: {
@@ -753,7 +761,11 @@ struct LibraryView: View {
                         }
                     }
                 } else if let item = model.selected, model.library == .works {
-                    WorkDetails(item: item, colors: colors) {
+                    WorkDetails(model: model, editVersion: { version in
+                        panel.details = false
+                        model.preview.stop()
+                        model.versionSession = VersionSession(item, version: version, items: model.items)
+                    }, item: item, colors: colors) {
                         panel.details = false
                         model.editWork(item)
                     }

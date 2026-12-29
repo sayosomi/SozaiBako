@@ -103,6 +103,7 @@ struct WorkCard: View {
 
     let item: Asset
     let revision: Int
+    let video: URL
     let colors: Palette
     let active: Bool
     @ObservedObject var preview: PreviewPlayer
@@ -115,7 +116,7 @@ struct WorkCard: View {
             VStack(alignment: .leading, spacing: 7) {
                 colors.raised.aspectRatio(16/9, contentMode: .fit)
                     .overlay {
-                        if preview.file == item.file {
+                        if preview.file == video {
                             PlaybackSurface(player: preview.player).background(.black)
                         } else if let cover = item.work?.cover {
                             Picture(file: cover, colors: colors).id(revision)
@@ -129,7 +130,8 @@ struct WorkCard: View {
                     if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
                     Text(item.rowTitle).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                 }
-                Text(item.work == nil ? "未登録 · " + item.file.deletingLastPathComponent().lastPathComponent : "履歴未登録")
+                Text(item.work == nil ? "未登録 · " + item.file.deletingLastPathComponent().lastPathComponent
+                     : "\(item.versions.count) 版  ·  履歴未登録")
                     .lineLimit(1)
                     .foregroundStyle(colors.secondary).font(.caption)
             }
@@ -138,17 +140,19 @@ struct WorkCard: View {
                 .strokeBorder(active ? colors.accent : colors.border, lineWidth: active ? 2 : 1))
             .contentShape(Rectangle())
         }
-        .task(id: PosterRequest(file: item.file, cover: item.work?.cover, revision: revision)) {
-            if item.work?.cover == nil { await poster.load(item.file) }
+        .task(id: PosterRequest(file: video, cover: item.work?.cover, revision: revision)) {
+            if item.work?.cover == nil { await poster.load(video) }
             else { poster.poster = nil }
         }
-        .help(item.file.path)
+        .help(video.path)
         .accessibilityAddTraits(active ? .isSelected : [])
         .overlay { drag }
     }
 }
 
 struct WorkDetails: View {
+    @ObservedObject var model: LibraryModel
+    let editVersion: (WorkVersion?) -> Void
     let item: Asset
     let colors: Palette
     let edit: () -> Void
@@ -160,8 +164,11 @@ struct WorkDetails: View {
                 Label(item.work == nil ? "作品として登録" : "作品を編集", systemImage: "square.and.pencil")
                     .foregroundStyle(colors.accent)
             }
-            attachment("完成動画 · " + item.file.deletingLastPathComponent().lastPathComponent, item.file)
+            if item.work == nil {
+                attachment("完成動画 · " + item.file.deletingLastPathComponent().lastPathComponent, item.file)
+            }
             if let work = item.work {
+                VersionControls(model: model, item: item, colors: colors, edit: editVersion).disabled(model.busy)
                 Label("履歴未登録", systemImage: "clock").foregroundStyle(colors.secondary)
                 Text("編集プロジェクト").font(.caption.bold()).foregroundStyle(colors.secondary)
                 Text(work.hasProject ? work.project : "保管先未登録").textSelection(.enabled)

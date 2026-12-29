@@ -28,6 +28,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public let acquired: String
     public internal(set) var take: TakeInfo? = nil
     public internal(set) var work: WorkInfo? = nil
+    public internal(set) var versions: [WorkVersion] = []
     public var displayName: String { work?.name ?? (title.isEmpty ? file.deletingPathExtension().lastPathComponent : title) }
     public var rowTitle: String { work?.name ?? (title.isEmpty ? file.lastPathComponent : title) }
 }
@@ -41,7 +42,7 @@ public enum CatalogError: Error, Equatable {
 }
 
 /// SQLite の接続は Catalog が所有し、actor の外には渡さない。
-private final class Database {
+final class Database {
     let handle: OpaquePointer
 
     init(file: URL) throws {
@@ -87,7 +88,7 @@ private final class Database {
 
 public actor Catalog {
     public nonisolated let locations: StorageLocations
-    private let db: Database
+    let db: Database
 
     public init(locations: StorageLocations = .standard) throws {
         self.locations = locations
@@ -140,7 +141,12 @@ public actor Catalog {
             );
             CREATE TABLE IF NOT EXISTS works (
                 id INTEGER PRIMARY KEY REFERENCES assets(id), info TEXT NOT NULL
-            )
+            );
+            CREATE TABLE IF NOT EXISTS versions (
+                id INTEGER PRIMARY KEY REFERENCES assets(id), work INTEGER NOT NULL REFERENCES works(id),
+                name TEXT NOT NULL DEFAULT '完成版', drt TEXT NOT NULL DEFAULT ''
+            );
+            INSERT OR IGNORE INTO versions(id,work) SELECT id,id FROM works
             """)
         db = connection
     }
@@ -177,7 +183,7 @@ public actor Catalog {
         let ids = try db.query("""
             INSERT INTO assets(area, path) VALUES(?, ?)
             ON CONFLICT(path) DO UPDATE SET area=CASE
-                WHEN assets.area='works' AND EXISTS(SELECT 1 FROM works WHERE id=assets.id) THEN assets.area
+                WHEN assets.area='works' AND EXISTS(SELECT 1 FROM versions WHERE id=assets.id) THEN assets.area
                 ELSE excluded.area END
             RETURNING id
             """, [library.rawValue, path]) { sqlite3_column_int64($0, 0) }
@@ -252,10 +258,11 @@ extension Catalog {
         }
         guard inventory.state == .ready else { return try cached(inventory.state) }
 
+        let completed = library == .materials ? Set(try versionList().compactMap { $0.drt?.path }) : []
         var current = Set<Int64>()
         try db.execute("BEGIN IMMEDIATE")
         do {
-            for file in inventory.files {
+            for file in inventory.files where !completed.contains(file.path) {
                 try Task.checkCancellation()
                 current.insert(try register(file, in: library))
             }
@@ -345,6 +352,7 @@ extension Catalog {
         do {
             let id = try register(video, in: .works)
             try writeWork(detail, id: id, inserting: true)
+            try insertVersion(id, work: id, name: "完成版", drt: nil)
             try db.execute("COMMIT")
             return id
         } catch {
