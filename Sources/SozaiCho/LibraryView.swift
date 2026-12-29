@@ -29,6 +29,7 @@ struct LibraryView: View {
     @StateObject private var sidebarSettings = SidebarSettings()
     @StateObject private var model = LibraryModel()
     @Environment(\.colorScheme) private var system
+    @AppStorage("takeLayout") private var takeLayout: TakeLayout = .grid
     @AppStorage("appearance") private var appearance: Appearance = .automatic
     private var colors: Palette { Palette(scheme: appearance.scheme ?? system) }
 
@@ -126,8 +127,9 @@ struct LibraryView: View {
             else { model.showsDetails = false }
         default:
             let width = panel.scroller?.contentView.bounds.width ?? 0
-            let cell: CGFloat = panel.compact ? 92 : 140
-            let columns = model.query.type == .image ? max(1, Int((width + 12) / (cell + 12))) : 1
+            let takes = model.library == .footage && takeLayout == .grid
+            let cell: CGFloat = takes ? takeWidth : (panel.compact ? 92 : 140)
+            let columns = model.query.type == .image || takes ? max(1, Int((width + 12) / (cell + 12))) : 1
             model.move(action, columns: columns)
         }
     }
@@ -393,6 +395,28 @@ struct LibraryView: View {
         }
     }
 
+    private var takeWidth: CGFloat { panel.compact ? 140 : 170 }
+
+    private var takeCollection: some View {
+        let selected = Set(model.chosen.map(\.id))
+        let column = takeLayout == .grid ? GridItem(.adaptive(minimum: takeWidth), spacing: 12) : GridItem(.flexible())
+        return LazyVGrid(columns: [column], spacing: 10) {
+            ForEach(model.groups) { section in
+                Section {
+                    ForEach(section.items) { item in
+                        TakeTile(item: item, style: takeLayout, active: selected.contains(item.id), colors: colors,
+                                 preview: model.preview, revision: model.revision, drag: drag(item)) {
+                            select(item)
+                        }
+                    }
+                } header: {
+                    TakeHeader(group: section.group, model: model, colors: colors)
+                }
+            }
+        }
+        .scrollTargetLayout().background(scrollReference).padding(.bottom, 14)
+    }
+
     private var collection: some View {
         let items = model.visible
         let selected = model.selected?.id
@@ -400,6 +424,20 @@ struct LibraryView: View {
         return VStack(alignment: .leading, spacing: panel.compact ? 9 : 14) {
             searchBar.padding(.top, 12)
             if panel.compact && model.library == .materials { compactKinds }
+            if model.library == .footage {
+                HStack(spacing: 4) {
+                    ForEach(TakeLayout.allCases, id: \.self) { layout in
+                        Button { takeLayout = layout } label: {
+                            Label(layout.rawValue, systemImage: layout.icon)
+                                .font(.callout).padding(.horizontal, 9).frame(height: 26)
+                                .foregroundStyle(takeLayout == layout ? colors.accent : colors.secondary)
+                                .background(takeLayout == layout ? colors.accent.opacity(0.12) : .clear,
+                                            in: RoundedRectangle(cornerRadius: 5))
+                        }
+                        .accessibilityAddTraits(takeLayout == layout ? .isSelected : [])
+                    }
+                }.padding(3).background(colors.surface, in: RoundedRectangle(cornerRadius: 8))
+            }
             HStack {
                 if !panel.compact {
                     if let type = model.query.type {
@@ -476,7 +514,9 @@ struct LibraryView: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        if model.query.type == .image {
+                        if model.library == .footage {
+                            takeCollection
+                        } else if model.query.type == .image {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: panel.compact ? 92 : 140), spacing: 12)], spacing: 14) {
                                 ForEach(items) { item in
                                     tile(item, active: chosenIDs.contains(item.id))
@@ -488,9 +528,6 @@ struct LibraryView: View {
                         } else {
                             LazyVStack(spacing: 7) {
                                 ForEach(items) { item in
-                                    if let group = model.takeHeaders[item.id] {
-                                        TakeHeader(group: group, model: model, colors: colors)
-                                    }
                                     if MediaType(item.file) == .audio {
                                         SoundRow(item: item, active: chosenIDs.contains(item.id), colors: colors,
                                                  preview: model.preview, revision: model.revision, drag: drag(item)) {
@@ -512,6 +549,14 @@ struct LibraryView: View {
                         }
                     }
                     .scrollPosition(id: $model.scrollID, anchor: .top)
+                    .onChange(of: takeLayout) { _, _ in
+                        if let selected {
+                            DispatchQueue.main.async {
+                                model.scrollID = selected
+                                proxy.scrollTo(selected, anchor: .center)
+                            }
+                        }
+                    }
                     .onChange(of: model.revealID) { _, id in
                         if let id { proxy.scrollTo(id); model.revealID = nil }
                     }
