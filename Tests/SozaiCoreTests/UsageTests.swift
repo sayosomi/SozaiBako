@@ -51,6 +51,8 @@ func usageByVersion() async throws {
     let assets = try await db.assets(in: .materials)
     #expect(assets.map(\.file.path) == [first])
     try FileManager.default.removeItem(at: take)
+    try await db.saveVersion(work: work, video: original[0].video, name: original[0].name,
+                             drt: original[0].drt, editing: work)
     try await db.refreshUsage()
     #expect(try await db.versionList() == original)
     try Data("bad".utf8).write(to: drt, options: .atomic)
@@ -76,4 +78,23 @@ func usageByVersion() async throws {
     #expect(current[0].history.used.map(\.path) == [first])
     #expect(current[0].history.used.first?.count == 1)
     #expect(current[1] == original[1])
+}
+
+@Test("初回に読めなかったタイムラインを外すと履歴未登録に戻る")
+func removeUnreadableFirstTimeline() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let db = try Catalog(locations: tmp.locations)
+    let dir = try tmp.file("作品/説明.txt").deletingLastPathComponent()
+    let video = dir.appending(path: "話.mov")
+    try await makeMovie(video, vertical: false)
+    let drt = try tmp.file("作品/話.drt")
+    let work = try await db.saveWork(video: video, info: WorkInfo(video: video))
+    let item = try #require(try await db.versionList().first)
+    try await db.saveVersion(work: work, video: item.video, name: item.name, drt: drt, editing: work)
+    try await db.refreshUsage()
+    #expect(try await db.versionList().first?.history.warning != nil)
+    try await db.saveVersion(work: work, video: item.video, name: item.name, drt: nil, editing: work)
+    try await db.refreshUsage()
+    #expect(try await db.versionList().first?.history == item.history)
 }

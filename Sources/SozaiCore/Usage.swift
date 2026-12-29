@@ -51,10 +51,8 @@ extension Catalog {
             let previous = old[version.id] ?? UsageHistory()
             var history = previous
             guard let drt = version.drt else {
-                if history.pair != nil {
-                    history.warning = "DRT の関連を解除済みです。前の履歴を表示しています。"
-                    if previous != history { try storeHistory(history, for: version.id) }
-                }
+                history.warning = history.pair == nil ? nil : "DRT の関連を解除済みです。前の履歴を表示しています。"
+                if previous != history { try storeHistory(history, for: version.id) }
                 continue
             }
             let record = try exportRecord(version.id)
@@ -65,7 +63,8 @@ extension Catalog {
                 if previous != history { try storeHistory(history, for: version.id) }
                 continue
             }
-            if history.pair == pair && history.warning == nil && !history.automatic.contains(where: { $0.asset == nil && $0.path != nil }) {
+            let sameFiles = history.pair?.video == pair.video && history.pair?.timeline == pair.timeline
+            if sameFiles && history.warning == nil && !history.automatic.contains(where: { $0.asset == nil && $0.path != nil }) {
                 continue
             }
             let reading: TimelineReading
@@ -83,10 +82,10 @@ extension Catalog {
             guard try exportRecord(version.id) == record, try folders() == scope, pair.unchanged() else { continue }
             try db.execute("BEGIN IMMEDIATE")
             do {
-                let retained = history.pair == pair ? history.automatic.filter { $0.asset != nil } : []
+                let retained = sameFiles ? history.automatic.filter { $0.asset != nil } : []
                 let matched = try match(reading, scope: scope, retaining: retained)
                 history.warning = nil
-                if history.pair != pair || matched != history.automatic {
+                if !sameFiles || matched != history.automatic {
                     history.pair = pair
                     history.automatic = matched
                     history.recorded = pair.video.modified
