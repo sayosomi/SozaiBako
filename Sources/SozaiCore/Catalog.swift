@@ -27,8 +27,9 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public let author: String
     public let acquired: String
     public internal(set) var take: TakeInfo? = nil
-    public var displayName: String { title.isEmpty ? file.deletingPathExtension().lastPathComponent : title }
-    public var rowTitle: String { title.isEmpty ? file.lastPathComponent : title }
+    public internal(set) var work: WorkInfo? = nil
+    public var displayName: String { work?.name ?? (title.isEmpty ? file.deletingPathExtension().lastPathComponent : title) }
+    public var rowTitle: String { work?.name ?? (title.isEmpty ? file.lastPathComponent : title) }
 }
 
 public enum CatalogError: Error, Equatable {
@@ -136,6 +137,9 @@ public actor Catalog {
             );
             CREATE TABLE IF NOT EXISTS take_marks (
                 id INTEGER PRIMARY KEY REFERENCES takes(id), rejected INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS works (
+                id INTEGER PRIMARY KEY REFERENCES assets(id), info TEXT NOT NULL
             )
             """)
         db = connection
@@ -172,7 +176,9 @@ public actor Catalog {
         let path = values.canonicalPath ?? normalized.path
         let ids = try db.query("""
             INSERT INTO assets(area, path) VALUES(?, ?)
-            ON CONFLICT(path) DO UPDATE SET area=excluded.area
+            ON CONFLICT(path) DO UPDATE SET area=CASE
+                WHEN assets.area='works' AND EXISTS(SELECT 1 FROM works WHERE id=assets.id) THEN assets.area
+                ELSE excluded.area END
             RETURNING id
             """, [library.rawValue, path]) { sqlite3_column_int64($0, 0) }
         guard let id = ids.first else { throw CatalogError.invalidRow }
@@ -232,6 +238,7 @@ extension Catalog {
     /// 1 画面の参照先だけを再確認する。途中で読めなくなっても以前の台帳を保持する。
     public func scan(_ library: Library, analyzeFootage: Bool = true) async throws -> ScanResult {
         let snapshot = try inventory(library)
+        if library == .works { return try workList(snapshot) }
         if library == .footage && analyzeFootage { return try await prepareTakes(snapshot) }
         return snapshot
     }
@@ -264,7 +271,6 @@ extension Catalog {
 }
 
 extension Catalog {
-    // 撮影日時の再解析と手入力のメモは独立して更新する。
     @discardableResult
     public func toggleRejected(id: Int64) throws -> Bool {
         let rows = try db.query("""
@@ -292,6 +298,7 @@ extension Catalog {
         return Dictionary(uniqueKeysWithValues: rows)
     }
 
+    // 撮影日時の再解析と手入力のメモは独立して更新する。
     func saveTakes(_ changes: [Int64: TakeInfo], metadataOnly: Bool) throws {
         let encoder = JSONEncoder()
         try db.execute("BEGIN IMMEDIATE")
@@ -311,6 +318,49 @@ extension Catalog {
         } catch {
             try db.execute("ROLLBACK")
             throw error
+        }
+    }
+}
+
+extension Catalog {
+    func recordedArea(_ file: URL) throws -> Library? {
+        try db.query("SELECT area FROM assets WHERE path=?", [file.path]) { row in
+            guard let text = sqlite3_column_text(row, 0), let area = Library(rawValue: String(cString: text))
+            else { throw CatalogError.invalidRow }
+            return area
+        }.first
+    }
+
+    func works() throws -> [Int64: WorkInfo] {
+        let result = try db.query("SELECT id,info FROM works") { row -> (Int64, WorkInfo) in
+            guard let text = sqlite3_column_text(row, 1) else { throw CatalogError.invalidRow }
+            let info = try JSONDecoder().decode(WorkInfo.self, from: Data(String(cString: text).utf8))
+            return (sqlite3_column_int64(row, 0), info)
+        }
+        return Dictionary(uniqueKeysWithValues: result)
+    }
+
+    func registerWork(_ video: URL, detail: WorkInfo) throws -> Int64 {
+        try db.execute("BEGIN IMMEDIATE")
+        do {
+            let id = try register(video, in: .works)
+            try writeWork(detail, id: id, inserting: true)
+            try db.execute("COMMIT")
+            return id
+        } catch {
+            try db.execute("ROLLBACK")
+            throw error
+        }
+    }
+
+    func writeWork(_ detail: WorkInfo, id: Int64, inserting: Bool = false) throws {
+        let json = String(decoding: try JSONEncoder().encode(detail), as: UTF8.self)
+        let sql = inserting ? "INSERT INTO works(info,id) VALUES(?,?) ON CONFLICT(id) DO NOTHING"
+                            : "UPDATE works SET info=? WHERE id=?"
+        let ids = try db.query(sql + " RETURNING id", [json, String(id)]) { sqlite3_column_int64($0, 0) }
+        guard ids.first == id else {
+            if inserting { throw WorkError.duplicate }
+            throw CatalogError.unknownRecord
         }
     }
 }

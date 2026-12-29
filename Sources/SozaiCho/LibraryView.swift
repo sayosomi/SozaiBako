@@ -85,6 +85,9 @@ struct LibraryView: View {
         .sheet(isPresented: $sidebarSettings.editing) {
             SidebarEditor(settings: sidebarSettings)
         }
+        .sheet(item: $model.workSession) { session in
+            WorkEditor(model: model, session: session)
+        }
         .sheet(item: $model.groupSession) { session in
             GroupEditor(session: session, model: model)
         }
@@ -102,7 +105,7 @@ struct LibraryView: View {
     }
 
     private func perform(_ action: KeyAction) {
-        guard !model.setup, !keys.editing, model.info == nil, model.groupSession == nil, !sidebarSettings.editing, !sidebarSettings.searching else { return }
+        guard !model.setup, !keys.editing, model.info == nil, model.groupSession == nil, model.workSession == nil, !sidebarSettings.editing, !sidebarSettings.searching else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
             return
@@ -129,8 +132,8 @@ struct LibraryView: View {
         default:
             let width = panel.scroller?.contentView.bounds.width ?? 0
             let takes = model.library == .footage && takeLayout == .grid
-            let cell: CGFloat = takes ? takeWidth : (panel.compact ? 92 : 140)
-            let columns = model.query.type == .image || takes ? max(1, Int((width + 12) / (cell + 12))) : 1
+            let cell: CGFloat = (takes || model.library == .works) ? takeWidth : (panel.compact ? 92 : 140)
+            let columns = model.query.type == .image || takes || model.library == .works ? max(1, Int((width + 12) / (cell + 12))) : 1
             model.move(action, columns: columns)
         }
     }
@@ -173,6 +176,11 @@ struct LibraryView: View {
                 .accessibilityLabel("素材を追加").help("ファイル・フォルダを追加")
                 .disabled(model.busy)
             }
+            if model.library == .works {
+                Button { model.editWork() } label: {
+                    Label("作品を追加", systemImage: "plus").padding(.horizontal, 8)
+                }.disabled(model.busy)
+            }
             Button { Task { await model.reload() } } label: {
                 Image(systemName: "arrow.clockwise").frame(width: 30, height: 30)
             }
@@ -207,6 +215,7 @@ struct LibraryView: View {
                 }
                 Divider()
                 if model.library == .materials { Button("素材を追加") { model.openIntake() } }
+                if model.library == .works { Button("作品を追加") { model.editWork() } }
                 Button("再読み込み") { Task { await model.reload() } }
                 Button("フォルダ設定") { model.setup = true }
                 Button("キー設定") { keys.editing = true }
@@ -300,13 +309,18 @@ struct LibraryView: View {
                     model.query = saved.query
                 }.help(saved.name)
             }
+        case .work(let filter):
+            sideRow(item, filter == .noProject ? "archivebox" : "tray", model.query.workFilter == filter,
+                    model.items.filter(filter.matches).count) {
+                model.query.workFilter = model.query.workFilter == filter ? nil : filter
+            }
         case .mark(let mark):
             sideRow(item, mark == .rejected ? "xmark.circle" : "circle",
                     model.query.takeMark == mark, model.items.filter(mark.matches).count) {
                 model.query.takeMark = model.query.takeMark == mark ? nil : mark
             }
         case .favorites:
-            sideRow(item, "star", model.query.favoritesOnly, model.items.filter(\.favorite).count) {
+            sideRow(item, "star", model.query.favoritesOnly, model.items.filter { $0.favorite && ($0.library != .works || $0.work != nil) }.count) {
                 model.query.favoritesOnly.toggle()
             }
         case .missing:
@@ -314,7 +328,7 @@ struct LibraryView: View {
                 model.query.missingSource.toggle()
             }
         case .all:
-            sideRow(item, model.library.icon, model.query == LibraryQuery(), model.items.count) {
+            sideRow(item, model.library.icon, model.query == LibraryQuery(), LibraryQuery().results(in: model.items).count) {
                 model.query = LibraryQuery()
             }
         case .kind(let type):
@@ -454,7 +468,7 @@ struct LibraryView: View {
                             }
                         }.help("種類の絞り込みを解除")
                     } else {
-                        Text(model.library.title).font(.title2.bold())
+                        Text(model.query.workFilter == .candidates ? "登録候補" : model.library.title).font(.title2.bold())
                     }
                 }
                 Text("\(items.count) 件").foregroundStyle(colors.secondary)
@@ -494,6 +508,11 @@ struct LibraryView: View {
                                      hint: keys.help("再生・一時停止", .preview), toggle: model.togglePlayback)
                 }
                 if model.busy { ProgressView().controlSize(.small) }
+            }
+            if let filter = model.query.workFilter {
+                Button { model.query.workFilter = nil } label: {
+                    Label(filter.rawValue, systemImage: "xmark.circle").foregroundStyle(colors.accent)
+                }
             }
             if model.query.takeMark != nil || model.query.shorterThan != nil {
                 HStack {
@@ -535,6 +554,12 @@ struct LibraryView: View {
                     if model.query != LibraryQuery() {
                         Text("条件に合う項目がありません")
                         Button("絞り込みを解除") { model.query = LibraryQuery() }.foregroundStyle(colors.blue)
+                    } else if model.library == .works {
+                        Text("完成動画から作品を登録できます")
+                        Button("作品を追加") { model.editWork() }.foregroundStyle(colors.blue).disabled(model.busy)
+                        if model.items.contains(where: { $0.work == nil }) {
+                            Button("未登録の動画を見る") { model.query.workFilter = .candidates }
+                        }
                     } else {
                         Text(model.folders.paths[model.library] == nil ? "フォルダが未設定です" : "表示する項目がありません")
                         Button("フォルダ設定を開く") { model.setup = true }.foregroundStyle(colors.blue)
@@ -546,6 +571,15 @@ struct LibraryView: View {
                     ScrollView {
                         if model.library == .footage {
                             takeCollection
+                        } else if model.library == .works {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: takeWidth), spacing: 12)], spacing: 14) {
+                                ForEach(items) { item in
+                                    WorkCard(item: item, revision: model.revision, colors: colors, active: chosenIDs.contains(item.id),
+                                             preview: model.preview, drag: drag(item)) { select(item) }
+                                        .id(item.id)
+                                }
+                            }
+                            .scrollTargetLayout().background(scrollReference).padding(.bottom, 14)
                         } else if model.query.type == .image {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: panel.compact ? 92 : 140), spacing: 12)], spacing: 14) {
                                 ForEach(items) { item in
@@ -717,6 +751,11 @@ struct LibraryView: View {
                                 }.accessibilityLabel(item.rowTitle + " を選択から外す")
                             }
                         }
+                    }
+                } else if let item = model.selected, model.library == .works {
+                    WorkDetails(item: item, colors: colors) {
+                        panel.details = false
+                        model.editWork(item)
                     }
                 } else if let item = model.selected {
                     let type = MediaType(item.file)

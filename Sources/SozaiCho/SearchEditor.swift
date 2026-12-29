@@ -46,6 +46,14 @@ struct SearchEditor: View {
                 }
                 Toggle("配布元未登録", isOn: $form.query.missingSource)
             }
+            if model.library == .works {
+                Picker("表示", selection: $form.query.workFilter) {
+                    Text("すべての作品").tag(nil as WorkFilter?)
+                    ForEach(WorkFilter.allCases, id: \.self) { choice in
+                        Text(choice.rawValue).tag(Optional(choice))
+                    }
+                }
+            }
             if model.library == .footage {
                 Picker("印", selection: $form.query.takeMark) {
                     Text("すべて").tag(nil as TakeMark?)

@@ -11,6 +11,7 @@ extension SideItem {
         case .all: "すべての" + screen.title
         case .favorites: "お気に入り"
         case .mark(let mark): mark.rawValue
+        case .work(let filter): filter.rawValue
         case .missing: "配布元未登録"
         case .kind(let type): type.name
         }
@@ -54,11 +55,12 @@ final class SidebarSettings: ObservableObject {
         switch group {
         case nil: list = [.library, .kinds, .searches]
         case .searches: list = book.entries.map { .saved($0.id) }
-        case .library: list = [.all, .favorites, .missing] + TakeMark.allCases.map(SideItem.mark)
+        case .library: list = [.all, .favorites, .missing] + TakeMark.allCases.map(SideItem.mark) + WorkFilter.allCases.map(SideItem.work)
         case .kinds: list = [MediaType.image, .audio, .video, .timeline].map(SideItem.kind)
         default: list = []
         }
         return layout.arranged(list, visibleOnly: !all).filter { entry in
+            if case .work = entry { return all || screen == .works }
             if case .mark = entry { return all || screen == .footage }
             if case .saved(let id) = entry { return all || book.entry(id)?.library == screen }
             return screen == .materials || [.library, .all, .favorites, .searches].contains(entry)

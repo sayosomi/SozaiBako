@@ -81,6 +81,37 @@ final class LibraryModel: ObservableObject {
     @Published var enlarged: Asset?
     @Published var info: InfoSession?
     @Published var groupSession: GroupSession?
+    @Published var workSession: WorkSession?
+
+    func editWork(_ item: Asset? = nil) {
+        guard library == .works, !busy else { return }
+        preview.stop()
+        guard let file = item?.file ?? WorkSession.choose("完成動画を選択").first else { return }
+        guard MediaType(file) == .video else { errorMessage = "完成動画を選んでください"; return }
+        let known = item ?? items.first { $0.file.standardizedFileURL == file.standardizedFileURL }
+        workSession = WorkSession(video: known?.file ?? file, item: known)
+    }
+
+    func saveWork(_ session: WorkSession) async {
+        guard workSession === session, !busy, let catalog else { return }
+        busy = true
+        session.saving = true
+        defer { busy = false; session.saving = false }
+        do {
+            let id = try await catalog.saveWork(video: session.video, info: session.info, editing: session.editing)
+            workSession = nil
+            busy = false
+            await reload()
+            if session.editing == nil { query = LibraryQuery() }
+            if visible.contains(where: { $0.id == id }) {
+                selection.select(id, in: visible)
+                revealID = id
+            }
+        } catch WorkError.duplicate { session.error = "この動画は登録済みです。" }
+        catch WorkError.invalidName { session.error = "作品名を入力してください。" }
+        catch WorkError.otherLibrary { session.error = "素材と撮影映像は別の画面で管理しています。" }
+        catch { session.error = "保存できません。動画の場所と接続を確認してください。" }
+    }
     private(set) var takeGroups: [TakeGroup] = []
     private(set) var groups: [VisibleTakes] = []
 
@@ -200,7 +231,7 @@ final class LibraryModel: ObservableObject {
         intakeNotice = nil
         selection = AssetSelection()
         query = LibraryQuery()
-        if results[next] == nil || next != .works { await reload() }
+        await reload()
     }
 
     func reload() async {

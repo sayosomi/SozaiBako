@@ -19,13 +19,19 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
     public var missingSource = false
     public var takeMark: TakeMark?
     public var shorterThan: Int?
+    public var workFilter: WorkFilter?
 
     public init() {}
 
     public func results(in items: [Asset]) -> [Asset] {
-        if self == Self() { return items }
+        if self == Self() && items.first?.library != .works { return items }
         let terms = text.split(whereSeparator: \.isWhitespace)
         return items.filter { item in
+            if item.library == .works {
+                if let workFilter {
+                    if !workFilter.matches(item) { return false }
+                } else if item.work == nil { return false }
+            }
             if let takeMark, !takeMark.matches(item) { return false }
             if let shorterThan {
                 guard let seconds = item.take?.duration, seconds < Double(shorterThan) else { return false }
@@ -37,6 +43,7 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
             if terms.isEmpty { return true }
             var words = [item.file.lastPathComponent, media.name, item.title, item.tags,
                          item.author, item.source, item.acquired, item.note]
+            if let work = item.work { words += [work.name, work.memo, work.project] }
             if let take = item.take { words += [take.label.name, take.label.note] }
             return terms.allSatisfy { term in
                 words.contains { $0.range(of: term, options: [.caseInsensitive, .widthInsensitive]) != nil }
