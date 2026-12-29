@@ -108,8 +108,15 @@ func rejectBrokenBackup() async throws {
     #expect(try fm.contentsOfDirectory(atPath: work.path).isEmpty)
     try original.write(to: file)
     try Catalog.restore(from: folder, into: work)
-    try Data([1]).write(to: locations.support.appending(path: "Library.sqlite"))
+    let marker = locations.support.appending(path: "Restore.json")
+    let manifest = try Data(contentsOf: marker)
+    try fm.removeItem(at: marker)
     defaults.set("light", forKey: "appearance")
+    #expect(throws: BackupError.incomplete) { try Catalog.activateRestore(at: locations, defaults: defaults) }
+    #expect(throws: BackupError.incomplete) { try Catalog(locations: locations) }
+    #expect(defaults.string(forKey: "appearance") == "light")
+    try manifest.write(to: marker)
+    try Data([1]).write(to: locations.support.appending(path: "Library.sqlite"))
     #expect(throws: BackupError.incomplete) { try Catalog.activateRestore(at: locations, defaults: defaults) }
     #expect(defaults.string(forKey: "appearance") == "light")
     #expect(throws: BackupError.incomplete) { try Catalog(locations: locations) }

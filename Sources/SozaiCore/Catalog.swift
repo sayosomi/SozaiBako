@@ -95,6 +95,7 @@ public actor Catalog {
 
     public init(locations: StorageLocations = .standard) throws {
         guard !FileManager.default.fileExists(atPath: locations.support.appending(path: "Restore.json").path),
+              !FileManager.default.fileExists(atPath: locations.support.appending(path: "Settings.json").path),
               !FileManager.default.fileExists(atPath: locations.support.appending(path: "Backup.json").path)
         else { throw BackupError.incomplete }
         self.locations = locations

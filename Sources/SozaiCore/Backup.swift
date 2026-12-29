@@ -27,12 +27,11 @@ public struct PersonalSettings: Codable, Equatable, Sendable {
         normalFrame = defaults.string(forKey: "normal.frame")
     }
 
-    fileprivate func apply(to defaults: UserDefaults, consuming marker: URL) throws {
+    fileprivate func apply(to defaults: UserDefaults) throws {
         let encoder = JSONEncoder()
         let keys = try shortcuts.map(encoder.encode)
         let layout = try sidebar.map(encoder.encode)
         let book = try searches.map(encoder.encode)
-        try FileManager.default.removeItem(at: marker)
         defaults.set(keys, forKey: "keyboard.bindings.v1")
         defaults.set(layout, forKey: "sidebar.layout")
         defaults.set(book, forKey: "library.searches")
@@ -137,9 +136,18 @@ extension Catalog {
     public static func activateRestore(at locations: StorageLocations, defaults: UserDefaults) throws {
         let folder = locations.support
         let marker = folder.appending(path: "Restore.json")
-        guard FileManager.default.fileExists(atPath: marker.path) else { return }
+        let settings = folder.appending(path: "Settings.json")
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: marker.path) else {
+            if fm.fileExists(atPath: settings.path) { throw BackupError.incomplete }
+            return
+        }
         let preferences = try Contents.validate(folder, marker: "Restore.json")
-        try preferences.apply(to: defaults, consuming: marker)
-        try? FileManager.default.removeItem(at: folder.appending(path: "Settings.json"))
+        guard fm.isWritableFile(atPath: folder.path) else { throw BackupError.incomplete }
+        // 設定を保存するまで検証情報を保つ。中断後も再検証して同じ設定を適用できる。
+        try preferences.apply(to: defaults)
+        guard defaults.synchronize() else { throw BackupError.incomplete }
+        try fm.removeItem(at: marker)
+        try fm.removeItem(at: settings)
     }
 }
