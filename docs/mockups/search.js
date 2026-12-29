@@ -202,7 +202,12 @@ const invalid = (p) =>
 function match(p, m = mode) {
   let l = num(p.lo),
     h = num(p.hi),
-    keywords = p.term.trim().toLowerCase().normalize("NFKC").split(/\s+/);
+    keywords = p.term
+      .trim()
+      .toLowerCase()
+      .normalize("NFKC")
+      .replace(/(\d)\s*[x×]\s*(?=\d)/g, "$1x")
+      .split(/\s+/);
   return data[m]
     .filter((a) => {
       if ((p.star && !a.fav) || (p.day && p.day !== a.day) || (p.audio && p.audio !== a.tag)) return false;
@@ -216,7 +221,14 @@ function match(p, m = mode) {
         a.name +
         " " +
         a.tag +
-        (m === 2 ? " " + sizes[a.res].replaceAll(" ", "").replace("×", "x") + " " + a.day : "")
+        (m === 2
+          ? " " +
+            sizes[a.res].replaceAll(" ", "").replace("×", "x") +
+            " " +
+            ["4K", "4K", "フルHD FHD", "フルHD FHD", "HD", "解像度不明"][a.res] +
+            " " +
+            a.day
+          : "")
       )
         .toLowerCase()
         .normalize("NFKC");
@@ -493,7 +505,6 @@ for (const k of ["lo", "hi", "term"])
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
   let keep = false;
-  if (b.id !== "sort" && b.id !== "kind") $("#popup").hidden = true;
   if (!b) {
     $("#popup").hidden = true;
     const row = e.target.closest("[data-id]");
@@ -504,6 +515,7 @@ document.addEventListener("click", (e) => {
     }
     return;
   }
+  if (b.id !== "sort" && b.id !== "kind") $("#popup").hidden = true;
   let d = b.dataset;
   if ("mode" in d) {
     if (!(d.mode === "0" && mode <= 1)) change(d.mode);
