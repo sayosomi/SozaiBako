@@ -24,6 +24,7 @@ extension MediaType {
 
 struct LibraryView: View {
     @FocusState private var searchFocused: Bool
+    @StateObject private var panel = PanelController()
     @StateObject private var model = LibraryModel()
     @Environment(\.colorScheme) private var system
     @AppStorage("appearance") private var appearance: Appearance = .automatic
@@ -31,13 +32,15 @@ struct LibraryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            if panel.compact { compactHeader } else { header }
             rule
             HStack(spacing: 0) {
-                sidebar.frame(width: 184).background(colors.surface)
-                border
+                if !panel.compact {
+                    sidebar.frame(width: 184).background(colors.surface)
+                    border
+                }
                 collection
-                if model.showsDetails {
+                if !panel.compact && model.showsDetails {
                     border
                     details.frame(width: 246).background(colors.surface)
                 }
@@ -49,7 +52,9 @@ struct LibraryView: View {
         .foregroundStyle(colors.text)
         .background(colors.base)
         .ignoresSafeArea(.container, edges: .top)
-        .frame(minWidth: 780, minHeight: 450)
+        .frame(minWidth: PanelGeometry.minimum(compact: panel.compact).width,
+               minHeight: PanelGeometry.minimum(compact: panel.compact).height)
+        .background(WindowReader(panel: panel))
         .preferredColorScheme(appearance.scheme)
         .task { await model.open() }
         .onChange(of: model.selected?.file) { _, file in model.preview.keepOnly(file) }
@@ -67,6 +72,10 @@ struct LibraryView: View {
         .sheet(isPresented: $model.setup) {
             FolderSetup(model: model).buttonStyle(.automatic)
         }
+    }
+
+    private var scrollReference: some View {
+        ScrollReference(panel: panel).allowsHitTesting(false)
     }
 
     private var rule: some View { colors.border.frame(height: 1) }
@@ -107,9 +116,76 @@ struct LibraryView: View {
             }
             .accessibilityLabel(model.showsDetails ? "詳細を閉じる" : "詳細を表示")
             .keyboardShortcut("i").help("詳細の表示を切り替える（⌘I）")
+            modeButton
         }
         .padding(.leading, 80).padding(.trailing, 18)
         .frame(height: 58).background(colors.surface)
+    }
+
+    private var modeButton: some View {
+        Button { panel.switchMode() } label: {
+            Image(systemName: panel.compact ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")
+                .frame(width: 28, height: 30)
+        }
+        .accessibilityLabel(panel.compact ? "通常表示" : "コンパクト表示")
+        .keyboardShortcut("m", modifiers: [.command, .shift])
+        .help("表示を切り替える（⇧⌘M）")
+    }
+
+    private var compactHeader: some View {
+        HStack(spacing: 5) {
+            Menu {
+                ForEach(Library.allCases, id: \.self) { group in
+                    Button(group.title) { Task { await model.switchTo(group) } }
+                }
+                Divider()
+                Button("再読み込み") { Task { await model.reload() } }
+                Button("フォルダ設定") { model.setup = true }
+            } label: {
+                Label(model.library.title, systemImage: model.library.icon).fixedSize()
+            }
+            .menuStyle(.borderlessButton).fixedSize().disabled(model.busy)
+            Spacer(minLength: 0)
+            Button { panel.pinned.toggle() } label: {
+                Image(systemName: panel.pinned ? "pin.fill" : "pin")
+                    .foregroundStyle(panel.pinned ? colors.accent : colors.secondary)
+                    .frame(width: 28, height: 30)
+            }
+            .accessibilityLabel(panel.pinned ? "固定を解除" : "最前面に固定")
+            .help("最前面の切り替え")
+            Button { panel.details.toggle() } label: {
+                Image(systemName: "info.circle").frame(width: 28, height: 30)
+            }
+            .keyboardShortcut("i").accessibilityLabel("詳細を表示")
+            .popover(isPresented: $panel.details) {
+                details.frame(width: 250, height: 380).background(colors.surface)
+                    .foregroundStyle(colors.text).buttonStyle(.plain)
+            }
+            modeButton
+        }
+        .padding(.leading, 84).padding(.trailing, 12)
+        .frame(height: 46).background(colors.surface)
+    }
+
+    private var compactKinds: some View {
+        HStack(spacing: 4) {
+            ForEach([nil, .image, .audio, .video, .timeline] as [MediaType?], id: \.self) { type in
+                let active = type == model.query.type
+                Button {
+                    searchFocused = false
+                    model.query.type = type
+                } label: {
+                    Text(type == .timeline ? "DRT" : type?.name ?? "すべて")
+                        .font(.system(size: 12, weight: active ? .bold : .medium))
+                        .foregroundStyle(active ? colors.accent : colors.secondary)
+                        .frame(maxWidth: .infinity).frame(height: 26)
+                        .background(active ? colors.accent.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                }
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }
+        .padding(3).background(colors.surface, in: RoundedRectangle(cornerRadius: 8))
     }
 
     private var sidebar: some View {
@@ -210,9 +286,13 @@ struct LibraryView: View {
         let items = model.visible
         let selected = model.selected?.id
         let chosenIDs = Set(model.chosen.map(\.id))
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: panel.compact ? 9 : 14) {
+            searchBar.padding(.top, 12)
+            if panel.compact && model.library == .materials { compactKinds }
             HStack {
-                Text(model.query.type?.name ?? model.library.title).font(.title2.bold())
+                if !panel.compact {
+                    Text(model.query.type?.name ?? model.library.title).font(.title2.bold())
+                }
                 Text("\(items.count) 件").foregroundStyle(colors.secondary)
                 Spacer()
                 if model.chosen.count == 1, let chosen = model.selected {
@@ -238,8 +318,6 @@ struct LibraryView: View {
                 }
                 if model.busy { ProgressView().controlSize(.small) }
             }
-            .padding(.top, 12)
-            searchBar
             if let warning {
                 Label(warning, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(colors.warning).font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -260,11 +338,13 @@ struct LibraryView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         if model.query.type == .image {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 14) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: panel.compact ? 92 : 140), spacing: 12)], spacing: 14) {
                                 ForEach(items) { item in
                                     tile(item, active: chosenIDs.contains(item.id))
                                 }
                             }
+                            .scrollTargetLayout()
+                            .background(scrollReference)
                             .padding(.bottom, 14)
                         } else {
                             LazyVStack(spacing: 7) {
@@ -284,9 +364,12 @@ struct LibraryView: View {
                                     }
                                 }
                             }
+                            .scrollTargetLayout()
+                            .background(scrollReference)
                             .padding(.bottom, 14)
                         }
                     }
+                    .scrollPosition(id: $model.scrollID, anchor: .top)
                     .onChange(of: model.query, initial: true) { _, _ in
                         if let selected { proxy.scrollTo(selected) }
                     }
@@ -302,10 +385,11 @@ struct LibraryView: View {
                 .id((model.query.type?.rawValue ?? "") + model.library.rawValue)
             }
         }
-        .padding(.horizontal, 18).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, panel.compact ? 12 : 18).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var warning: String? {
+        if panel.keyUnavailable { return "⌃⌥Space を登録できません。ほかのアプリとの競合を確認してください。" }
         if model.dragFailed { return "渡せない原本があります。接続と保存場所を確認してください。" }
         if let message = model.errorMessage { return message }
         switch model.results[model.library]?.state {
@@ -412,15 +496,22 @@ struct LibraryView: View {
 
     private var footer: some View {
         HStack(spacing: 6) {
-            ForEach(Appearance.allCases, id: \.self) { mode in
-                Button { appearance = mode } label: {
-                    Image(systemName: mode.icon).frame(width: 32, height: 25)
-                        .background(appearance == mode ? colors.raised : .clear, in: RoundedRectangle(cornerRadius: 5))
+            if panel.compact {
+                Button { panel.hide() } label: {
+                    Label("隠す", systemImage: "chevron.down")
                 }
-                .accessibilityLabel(mode.title).help(mode.title)
-                .accessibilityAddTraits(appearance == mode ? .isSelected : [])
+                .help("隠して戻る（⌃⌥Space）")
+            } else {
+                ForEach(Appearance.allCases, id: \.self) { mode in
+                    Button { appearance = mode } label: {
+                        Image(systemName: mode.icon).frame(width: 32, height: 25)
+                            .background(appearance == mode ? colors.raised : .clear, in: RoundedRectangle(cornerRadius: 5))
+                    }
+                    .accessibilityLabel(mode.title).help(mode.title)
+                    .accessibilityAddTraits(appearance == mode ? .isSelected : [])
+                }
+                Text(appearance.title).font(.caption)
             }
-            Text(appearance.title).font(.caption)
             Spacer()
             if model.chosen.isEmpty {
                 Text("選択なし")
@@ -433,7 +524,7 @@ struct LibraryView: View {
                     .help("選んだ原本をまとめて渡す")
             }
             Spacer()
-            Text("⌘ I　詳細の切り替え")
+            Text(panel.compact ? "⌃⌥Space" : "⌘ I　詳細の切り替え")
         }
         .font(.callout).foregroundStyle(colors.secondary)
         .padding(.horizontal, 18).frame(height: 40).background(colors.surface)
