@@ -50,14 +50,15 @@ public enum TimelineReader {
         for (kind, prefix) in [("Video","V"), ("Audio","A")] {
             for (index, wrapper) in try root.wrappers(kind + "TrackVec").enumerated() {
                 try Task.checkCancellation()
-                guard let track = wrapper.single("Sm2TiTrack"), track.single("Items") != nil else {
+                guard try wrapper.structuralChildren().count == 1,
+                      let track = wrapper.single("Sm2TiTrack"), track.single("Items") != nil else {
                     throw TimelineError.invalidSequence
                 }
                 tracks += 1
                 let flags = track.field("Flags")
                 let label = prefix + String(index + 1)
                 for entry in try track.wrappers("Items") {
-                    let children = (entry.children ?? []).compactMap { $0 as? XMLElement }
+                    let children = try entry.structuralChildren()
                     guard let item = children.first, children.count == 1 else { throw TimelineError.invalidSequence }
                     let state = item.field("Flags")
                     let start = Int64(item.field("Start"))
@@ -92,7 +93,7 @@ public enum TimelineReader {
                 }
             }
         }
-        guard tracks > 0 else { throw TimelineError.invalidSequence }
+        guard tracks > 0, known || !clips.isEmpty else { throw TimelineError.invalidSequence }
         let uncertain: Bool
         switch scope {
         case .unknown: uncertain = true
@@ -134,10 +135,19 @@ private extension XMLElement {
 
     func field(_ key: String) -> String { single(key)?.stringValue ?? "" }
 
+    func structuralChildren() throws -> [XMLElement] {
+        try (children ?? []).compactMap { node in
+            if let child = node as? XMLElement { return child }
+            if node.kind == .comment { return nil }
+            if node.kind == .text && (node.stringValue ?? "").allSatisfy(\.isWhitespace) { return nil }
+            throw TimelineError.invalidSequence
+        }
+    }
+
     func wrappers(_ key: String) throws -> [XMLElement] {
         let lists = elements(forName: key)
         guard lists.count <= 1 else { throw TimelineError.invalidSequence }
-        let children = (lists.first?.children ?? []).compactMap { $0 as? XMLElement }
+        let children = try lists.first?.structuralChildren() ?? []
         guard children.allSatisfy({ $0.name == "Element" }) else { throw TimelineError.invalidSequence }
         return children
     }

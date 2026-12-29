@@ -74,7 +74,19 @@ func unreadableTimeline() throws {
     #expect(throws: (any Error).self) { try TimelineReader.read(drt) }
     for xml in ["<Other/>", "<Sm2SequenceContainer/>", "<!DOCTYPE doc><doc/>",
                 sequenceFixture("<Other/>"), sequenceFixture(trackFixture("<Other/>")),
+                sequenceFixture(trackFixture("corrupt")), sequenceFixture(trackFixture(""), version: "unknown"),
+                sequenceFixture(trackFixture(clipFixture("/clip.png", 20) + "bad")),
                 sequenceFixture(trackFixture("")).replacingOccurrences(of: "</Sm2SequenceContainer>", with: "")] {
         #expect(throws: (any Error).self) { try TimelineReader.parse(Data(xml.utf8), scope: .whole) }
     }
+}
+
+@Test("既知形式の空トラックと全無効を読み取り失敗から区別する")
+func emptyOrMutedTimeline() throws {
+    let empty = sequenceFixture(trackFixture(" <!-- no items --> "))
+    let muted = sequenceFixture(trackFixture(clipFixture("/無効.mov", 1), 2))
+    let a = try TimelineReader.parse(Data(empty.utf8), scope: .whole)
+    let b = try TimelineReader.parse(Data(muted.utf8), scope: .whole)
+    #expect(a.clips.isEmpty && a.disabled == 0)
+    #expect(b.clips.isEmpty && b.disabled == 1)
 }
