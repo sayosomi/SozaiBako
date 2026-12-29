@@ -1,9 +1,16 @@
 #!/bin/bash
-# デバッグ実行用のローカルアプリを .build 以下に作る。
+# ローカルで試せるアプリを .build 以下に作る。
 set -euo pipefail
 cd "$(dirname "$0")/.."
-swift build --product SozaiCho
-binary=$(swift build --show-bin-path)/SozaiCho
+configuration=debug
+if [[ "$#" -eq 1 && "$1" == "--release" ]]; then
+    configuration=release
+elif [[ "$#" -ne 0 ]]; then
+    echo "Usage: tools/build-app.sh [--release]" >&2
+    exit 2
+fi
+swift build -c "$configuration" --product SozaiCho
+binary=$(swift build -c "$configuration" --show-bin-path)/SozaiCho
 app=.build/素材帖.app
 mkdir -p "$app/Contents/MacOS"
 install -m 755 "$binary" "$app/Contents/MacOS/SozaiCho"
@@ -23,5 +30,5 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 codesign --force -s - "$app"
-codesign --verify "$app"
+codesign --verify --strict "$app"
 echo "$app"
