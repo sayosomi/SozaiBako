@@ -19,7 +19,7 @@ func bulkInfo() async throws {
     #expect(draft.mixed.contains(.note))
     draft.fields[.note] = "未チェック"
     #expect(draft.changes.isEmpty)
-    let url = "https://example.invalid/works?id=1"
+    let url = "https://example.invalid/works?id=1#credit"
     draft.fields[.source] = url
     draft.enabled = [.source]
     try await db.edit(draft.ids, changes: draft.changes)
@@ -64,7 +64,9 @@ func rejectedInfo() async throws {
     await #expect(throws: InfoError.date) {
         try await db.edit([id], changes: [.acquired: "2025-02-29"])
     }
-    for url in ["文字列", "https://guest@example.invalid/", "https://example.invalid/?Signature=test"] {
+    for url in ["文字列", "https://guest@example.invalid/", "https://example.invalid/?Signature=test",
+                "https://example.invalid/sound#access_token=demo", "https://example.invalid/?api_key=demo",
+                "https://example.invalid/?password=demo", "https://example.invalid/#/asset?api-key=test"] {
         await #expect(throws: InfoError.source) { try await db.edit([id], changes: [.source: url]) }
     }
     let actual = try await db.assets(in: .materials)
