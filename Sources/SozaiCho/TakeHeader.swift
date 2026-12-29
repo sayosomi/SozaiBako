@@ -15,7 +15,8 @@ final class GroupSession: ObservableObject, Identifiable {
 }
 
 struct TakeHeader: View {
-    let group: TakeGroup
+    let section: VisibleTakes
+    private var group: TakeGroup { section.group }
     @ObservedObject var model: LibraryModel
     let colors: Palette
 
@@ -26,7 +27,11 @@ struct TakeHeader: View {
                 Text(group.dateLabel).font(.callout.bold()).foregroundStyle(colors.blue)
             }
             Spacer(minLength: 4)
-            Text("全 \(group.items.count) 本").font(.caption).foregroundStyle(colors.secondary)
+            Button {
+                model.selection.selectGroup(section.items)
+            } label: {
+                Text("\(section.items.count) 本を選択").font(.caption).foregroundStyle(colors.blue)
+            }.help("表示中のテイクをこのグループからまとめて選択")
             Button {
                 model.preview.stop()
                 model.groupSession = GroupSession(group)

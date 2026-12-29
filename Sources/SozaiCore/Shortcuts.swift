@@ -15,6 +15,7 @@ public struct KeyModifiers: OptionSet, Hashable, Codable, Sendable {
 }
 
 public enum KeyAction: String, Codable, CaseIterable, Sendable {
+    case reject = "撮影映像のNG"
     case conditions = "検索条件"
     case call = "呼び出し・非表示", search = "検索", preview = "プレビュー・試聴"
     case mode = "通常・コンパクト", details = "詳細", favorite = "お気に入り", back = "戻る"
@@ -24,6 +25,7 @@ public enum KeyAction: String, Codable, CaseIterable, Sendable {
     public var initial: KeyBinding {
         switch self {
         case .call: KeyBinding(.position(49), [.control, .option])
+        case .reject: KeyBinding(.character("x"))
         case .conditions: KeyBinding(.character("s"), [.shift, .command])
         case .search: KeyBinding(.character("f"), .command)
         case .preview: KeyBinding(.position(49))
@@ -95,17 +97,19 @@ public struct KeyboardLayout: Sendable {
 
 public struct Shortcuts: Codable, Equatable, Sendable {
     public var bindings = Dictionary(uniqueKeysWithValues: KeyAction.allCases.map { ($0, $0.initial) })
-    private var revision: Int? = 2
+    private var revision: Int? = 3
     public init() {}
 
     public mutating func upgrade(layout: KeyboardLayout) {
-        guard revision == nil else { return }
-        let initial = KeyAction.conditions.initial
-        if let code = layout.code(initial.match),
-           matching(code: code, modifiers: initial.modifiers, layout: layout).isEmpty {
-            bindings[.conditions] = initial
+        let old = revision ?? 1
+        for (version, action) in [(2, KeyAction.conditions), (3, KeyAction.reject)] where old < version {
+            let initial = action.initial
+            if let code = layout.code(initial.match),
+               matching(code: code, modifiers: initial.modifiers, layout: layout).isEmpty {
+                bindings[action] = initial
+            }
         }
-        revision = 2
+        revision = max(old, 3)
     }
 
     public func matching(code: UInt16, modifiers: KeyModifiers, layout: KeyboardLayout) -> [KeyAction] {

@@ -157,6 +157,18 @@ final class LibraryModel: ObservableObject {
         dragFailed = false
     }
 
+    func toggleRejected() async {
+        guard library == .footage, !busy, let catalog, let selected,
+              chosen.count == 1, selected.take != nil else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let mark = try await catalog.toggleRejected(id: selected.id)
+            results[.footage]?.setRejected(mark, id: selected.id)
+            errorMessage = nil
+        } catch { errorMessage = "NG の変更を保存できませんでした" }
+    }
+
     func toggleFavorite() async {
         guard !busy, let catalog, let selected else { return }
         busy = true
