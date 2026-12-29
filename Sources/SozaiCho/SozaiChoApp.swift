@@ -63,6 +63,7 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var results: [Library: ScanResult] = [:] {
         didSet {
+            sidebarCounts = SidebarCounts(items)
             takeGroups = library == .footage ? TakeGroup.organize(items) : []
             updateList()
         }
@@ -70,7 +71,13 @@ final class LibraryModel: ObservableObject {
     private(set) var revision = 0
     @Published private(set) var busy = false
     private(set) var catalog: Catalog?
-    @Published private(set) var library: Library = .materials
+    @Published private(set) var library: Library = .materials {
+        didSet { sidebarCounts = SidebarCounts(items) }
+    }
+    private var sidebarCounts = SidebarCounts([])
+    func sidebarCount(_ item: SideItem, book: SearchBook) -> Int {
+        sidebarCounts.count(item, book: book)
+    }
     @Published var query = LibraryQuery() {
         didSet { updateList() }
     }

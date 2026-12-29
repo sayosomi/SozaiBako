@@ -19,6 +19,8 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public let id: Int64
     public let library: Library
     public let file: URL
+    let filename: String
+    let media: MediaType
     public let source: String
     public let note: String
     public internal(set) var favorite: Bool
@@ -259,8 +261,9 @@ public actor Catalog {
                 let length = Int(sqlite3_column_bytes(row, column))
                 return String(decoding: UnsafeBufferPointer(start: bytes, count: length), as: UTF8.self)
             }
+            let file = URL(fileURLWithPath: try text(1), isDirectory: false)
             return try Asset(id: sqlite3_column_int64(row, 0), library: library,
-                             file: URL(fileURLWithPath: text(1), isDirectory: false),
+                             file: file, filename: file.lastPathComponent, media: MediaType(file),
                              source: text(2), note: text(3), favorite: sqlite3_column_int(row, 4) != 0,
                              title: text(5), tags: text(6), author: text(7), acquired: text(8))
         }

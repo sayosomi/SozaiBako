@@ -46,10 +46,10 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
             }
             if missingSource && !item.source.isEmpty { return false }
             if favoritesOnly && !item.favorite { return false }
-            let media = MediaType(item.file)
+            let media = item.media
             if let type, type != media { return false }
             if terms.isEmpty { return true }
-            var words = [item.file.lastPathComponent, media.name, item.title, item.tags,
+            var words = [item.filename, media.name, item.title, item.tags,
                          item.author, item.source, item.acquired, item.note]
             if let work = item.work {
                 words += [work.name, work.memo, work.project]
@@ -57,7 +57,7 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
             }
             if let take = item.take { words += [take.label.name, take.label.note] }
             return terms.allSatisfy { term in
-                words.contains { $0.range(of: term, options: [.caseInsensitive, .widthInsensitive]) != nil }
+                words.contains { !$0.isEmpty && $0.range(of: term, options: [.caseInsensitive, .widthInsensitive]) != nil }
             }
         }
     }
