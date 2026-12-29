@@ -61,6 +61,15 @@ struct LibraryView: View {
         .frame(minWidth: 780, minHeight: 450)
         .preferredColorScheme(appearance.scheme)
         .task { await model.open() }
+        .onChange(of: model.selected?.file) { _, file in model.preview.keepOnly(file) }
+        .onChange(of: model.setup) { _, open in if open { model.preview.stop() } }
+        .onDisappear { model.preview.stop() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willHideNotification)) { _ in
+            model.preview.stop()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willMiniaturizeNotification)) { _ in
+            model.preview.stop()
+        }
         .sheet(item: $model.enlarged) { item in
             ImageOverlay(item: item, colors: colors) { model.enlarged = nil }
         }
@@ -170,6 +179,9 @@ struct LibraryView: View {
                     .keyboardShortcut(.space, modifiers: [])
                     .help("大きく表示（Space）")
                 }
+                if let chosen = model.selected, MediaType(chosen.file) == .audio {
+                    SoundControls(preview: model.preview, toggle: model.toggleSound)
+                }
                 if model.busy { ProgressView().controlSize(.small) }
             }
             .padding(.top, 20)
@@ -196,7 +208,14 @@ struct LibraryView: View {
                     } else {
                         LazyVStack(spacing: 7) {
                             ForEach(items) { item in
-                                row(item, active: selected == item.id)
+                                if MediaType(item.file) == .audio {
+                                    SoundRow(item: item, active: selected == item.id, colors: colors,
+                                             preview: model.preview, revision: model.revision) {
+                                        model.selectedID = item.id
+                                    }
+                                } else {
+                                    row(item, active: selected == item.id)
+                                }
                             }
                         }
                         .padding(.bottom, 14)
