@@ -9,12 +9,37 @@ elif [[ "$#" -ne 0 ]]; then
     echo "Usage: tools/build-app.sh [--release]" >&2
     exit 2
 fi
+app=.build/素材帖.app
+mkdir -p .build
+tmp=$(mktemp -d .build/package.XXXXXX)
+trap 'rm -rf -- "$tmp"' EXIT
+cat > "$tmp/expected" <<'FILES'
+./Contents
+./Contents/Info.plist
+./Contents/MacOS
+./Contents/MacOS/SozaiCho
+./Contents/_CodeSignature
+./Contents/_CodeSignature/CodeResources
+FILES
+
+check_bundle() {
+    [[ -d "$1" && ! -L "$1" ]] || return 1
+    (cd "$1" && find . -mindepth 1 | LC_ALL=C sort) > "$tmp/actual" || return 1
+    cmp -s "$tmp/expected" "$tmp/actual" || return 1
+    [[ -z "$(find "$1" ! -type f ! -type d -print)" ]] || return 1
+    codesign --verify --deep --strict "$1"
+}
+
+# 以前のビルドに別のファイルがあれば、書き換えずに止める。
+if [[ -e "$app" || -L "$app" ]]; then
+    check_bundle "$app" || { echo "既存の $app を確認し、別の場所へ移動してください。" >&2; exit 1; }
+fi
 swift build -c "$configuration" --product SozaiCho
 binary=$(swift build -c "$configuration" --show-bin-path)/SozaiCho
-app=.build/素材帖.app
-mkdir -p "$app/Contents/MacOS"
-install -m 755 "$binary" "$app/Contents/MacOS/SozaiCho"
-cat > "$app/Contents/Info.plist" <<'PLIST'
+target="$tmp/素材帖.app"
+mkdir -p "$target/Contents/MacOS"
+install -m 755 "$binary" "$target/Contents/MacOS/SozaiCho"
+cat > "$target/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>素材帖</string>
@@ -23,12 +48,34 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleDevelopmentRegion</key><string>ja</string>
 <key>CFBundleLocalizations</key><array><string>ja</string></array>
-<key>CFBundleVersion</key><string>5</string>
-<key>CFBundleShortVersionString</key><string>0.5.0</string>
+<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleShortVersionString</key><string>1.0.0</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-codesign --force -s - "$app"
-codesign --verify --strict "$app"
+# Swift のリンク時に残るソースと中間生成物への参照を署名前に取り除く。
+if [[ "$configuration" == release ]]; then strip -S "$target/Contents/MacOS/SozaiCho"; fi
+codesign --force -s - "$target"
+check_bundle "$target"
+if [[ "$configuration" == release ]]; then
+    version=$(plutil -extract CFBundleShortVersionString raw "$target/Contents/Info.plist")
+    name="SozaiCho-v${version%.0}.zip"
+    if LC_ALL=C grep -aFq -e "$PWD/" -e "$HOME/" "$target/Contents/MacOS/SozaiCho"; then
+        echo '実行ファイルにビルド環境のパスが残っています。' >&2
+        exit 1
+    fi
+    ditto -c -k --keepParent --norsrc --noextattr "$target" "$tmp/$name"
+    ditto -x -k "$tmp/$name" "$tmp/unpacked"
+    check_bundle "$tmp/unpacked/素材帖.app"
+    diff -r "$target" "$tmp/unpacked/素材帖.app"
+    if [[ -L ".build/$name" || -d ".build/$name" ]]; then exit 1; fi
+    mv -f "$tmp/$name" ".build/$name"
+    echo ".build/$name"
+fi
+if [[ -d "$app" ]]; then mv "$app" "$tmp/previous.app"; fi
+if ! mv "$target" "$app"; then
+    if [[ -d "$tmp/previous.app" ]]; then mv "$tmp/previous.app" "$app"; fi
+    exit 1
+fi
 echo "$app"

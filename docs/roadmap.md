@@ -2,6 +2,8 @@
 
 [仕様書](../README.md) ／ [開発手順](../AGENTS.md) ／ [進捗を見る](https://github.com/sayosomi/sozai-cho/milestones)
 
+[v1.0 の使い方と更新](guide.md) ／ [実機確認と性能測定](verification.md)
+
 小さな変更を 1 件ずつ試す。下の各行は GitHub のマイルストーンに対応する。現在の状態と完了条件は各 Issue に集約する。
 
 | 区切り | 試せるようになること | Issue |
