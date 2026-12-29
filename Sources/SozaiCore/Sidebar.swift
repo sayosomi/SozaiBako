@@ -3,6 +3,7 @@ import Foundation
 public enum SideItem: Hashable, Codable, Sendable {
     case library, kinds, searches
     case saved(UUID)
+    case inbox(InboxFilter)
     case all, favorites, missing, kind(MediaType)
     case mark(TakeMark), work(WorkFilter), usage(UsageFilter)
 
@@ -10,7 +11,7 @@ public enum SideItem: Hashable, Codable, Sendable {
         switch self {
         case .library, .kinds, .searches: nil
         case .saved: .searches
-        case .all, .favorites, .missing, .mark, .work, .usage: .library
+        case .all, .inbox, .favorites, .missing, .mark, .work, .usage: .library
         case .kind: .kinds
         }
     }
@@ -58,6 +59,7 @@ public struct SidebarCounts {
         switch item {
         case .all: break
         case .favorites: query.favoritesOnly = true
+        case .inbox(let filter): query.inbox = filter
         case .missing: query.missingSource = true
         case .kind(let type): query.type = type
         case .usage(let usage): query.usage = usage

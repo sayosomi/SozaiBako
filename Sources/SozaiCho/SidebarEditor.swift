@@ -13,6 +13,7 @@ extension SideItem {
         case .mark(let mark): mark.rawValue
         case .work(let filter): filter.rawValue
         case .usage(let filter): filter.rawValue
+        case .inbox(let filter): filter.rawValue
         case .missing: "配布元未登録"
         case .kind(let type): type.name
         }
@@ -56,7 +57,7 @@ final class SidebarSettings: ObservableObject {
         switch group {
         case nil: list = [.library, .kinds, .searches]
         case .searches: list = book.entries.map { .saved($0.id) }
-        case .library: list = [.all, .favorites, .missing] + UsageFilter.allCases.map(SideItem.usage) + TakeMark.allCases.map(SideItem.mark) + WorkFilter.allCases.map(SideItem.work)
+        case .library: list = [.all, .inbox(.latest), .inbox(.pending), .favorites, .missing] + UsageFilter.allCases.map(SideItem.usage) + TakeMark.allCases.map(SideItem.mark) + WorkFilter.allCases.map(SideItem.work)
         case .kinds: list = [MediaType.image, .audio, .video, .timeline].map(SideItem.kind)
         default: list = []
         }
