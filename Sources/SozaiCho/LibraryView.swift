@@ -26,6 +26,7 @@ struct LibraryView: View {
     @ObservedObject var keys: KeyController
     @FocusState private var searchFocused: Bool
     @StateObject private var panel = PanelController()
+    @StateObject private var sidebarSettings = SidebarSettings()
     @StateObject private var model = LibraryModel()
     @Environment(\.colorScheme) private var system
     @AppStorage("appearance") private var appearance: Appearance = .automatic
@@ -77,6 +78,9 @@ struct LibraryView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willMiniaturizeNotification)) { _ in
             model.preview.stop()
         }
+        .sheet(isPresented: $sidebarSettings.editing) {
+            SidebarEditor(settings: sidebarSettings)
+        }
         .sheet(item: $model.info) { session in
             InfoEditor(session: session, model: model)
         }
@@ -91,7 +95,7 @@ struct LibraryView: View {
     }
 
     private func perform(_ action: KeyAction) {
-        guard !model.setup, !keys.editing, model.info == nil else { return }
+        guard !model.setup, !keys.editing, model.info == nil, !sidebarSettings.editing else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
             return
@@ -245,23 +249,23 @@ struct LibraryView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("ライブラリ").font(.caption.bold()).foregroundStyle(colors.secondary)
-                .padding(.leading, 10).padding(.bottom, 5)
-            category(nil)
-            if model.library == .materials {
-                Button {
-                    model.query.missingSource.toggle()
-                } label: {
-                    Label("配布元未登録", systemImage: model.query.missingSource ? "checkmark.circle.fill" : "link")
-                        .foregroundStyle(model.query.missingSource ? colors.accent : colors.text)
-                        .padding(.horizontal, 9).frame(height: 31)
-                }
-                .accessibilityAddTraits(model.query.missingSource ? .isSelected : [])
-                Text("種類").font(.caption.bold()).foregroundStyle(colors.secondary)
-                    .padding(.leading, 10).padding(.top, 20).padding(.bottom, 5)
-                ForEach([MediaType.image, .audio, .video, .timeline], id: \.self) { category($0) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(sidebarSettings.entries(in: model.library), id: \.self) { group in
+                        let rows = sidebarSettings.entries(group, in: model.library)
+                        if !rows.isEmpty {
+                            Text(group.label(in: model.library)).font(.caption.bold()).foregroundStyle(colors.secondary)
+                                .padding(.leading, 10).padding(.top, 10).padding(.bottom, 4)
+                            ForEach(rows, id: \.self) { item in sideButton(item) }
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            Spacer()
+            Button { sidebarSettings.editing = true } label: {
+                Label("左パネルの設定", systemImage: "slider.horizontal.3")
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)
+                    .frame(height: 26).contentShape(Rectangle())
+            }
             Button { keys.editing = true } label: {
                 Label("キー設定", systemImage: "keyboard")
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)
@@ -277,17 +281,38 @@ struct LibraryView: View {
         .padding(.horizontal, 11).padding(.top, 22).padding(.bottom, 10)
     }
 
-    private func category(_ type: MediaType?) -> some View {
-        let active = type == model.query.type
-        let total = model.items.filter { type == nil || MediaType($0.file) == type }.count
-        return Button {
-            model.query.type = type
+    @ViewBuilder
+    private func sideButton(_ item: SideItem) -> some View {
+        switch item {
+        case .favorites:
+            sideRow(item, "star", model.query.favoritesOnly, model.items.filter(\.favorite).count) {
+                model.query.favoritesOnly.toggle()
+            }
+        case .missing:
+            sideRow(item, "link", model.query.missingSource, model.items.filter { $0.source.isEmpty }.count) {
+                model.query.missingSource.toggle()
+            }
+        case .all:
+            sideRow(item, model.library.icon, model.query == LibraryQuery(), model.items.count) {
+                model.query = LibraryQuery()
+            }
+        case .kind(let type):
+            sideRow(item, type.icon, model.query.type == type, model.items.filter { MediaType($0.file) == type }.count) {
+                model.query.type = model.query.type == type ? nil : type
+            }
+        default: EmptyView()
+        }
+    }
+
+    private func sideRow(_ item: SideItem, _ icon: String, _ active: Bool, _ total: Int,
+                         action: @escaping () -> Void) -> some View {
+        Button {
+            action()
             searchFocused = false
         } label: {
             HStack {
-                Image(systemName: type?.icon ?? model.library.icon).frame(width: 17)
-                Text(type?.name ?? "すべての" + model.library.title)
-                    .fontWeight(active ? .semibold : .regular)
+                Image(systemName: icon).frame(width: 17)
+                Text(item.label(in: model.library)).fontWeight(active ? .semibold : .regular).lineLimit(1)
                 Spacer(minLength: 1)
                 Text("\(total)").font(.caption).monospacedDigit()
             }
@@ -359,7 +384,16 @@ struct LibraryView: View {
             if panel.compact && model.library == .materials { compactKinds }
             HStack {
                 if !panel.compact {
-                    Text(model.query.type?.name ?? model.library.title).font(.title2.bold())
+                    if let type = model.query.type {
+                        Button { model.query.type = nil } label: {
+                            HStack(spacing: 5) {
+                                Text(type.name).font(.title2.bold())
+                                Image(systemName: "xmark.circle").foregroundStyle(colors.secondary)
+                            }
+                        }.help("種類の絞り込みを解除")
+                    } else {
+                        Text(model.library.title).font(.title2.bold())
+                    }
                 }
                 Text("\(items.count) 件").foregroundStyle(colors.secondary)
                 Spacer()
