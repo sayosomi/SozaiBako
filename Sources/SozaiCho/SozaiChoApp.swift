@@ -47,6 +47,7 @@ final class LibraryModel: ObservableObject {
         didSet { updateList() }
     }
     private(set) var visible: [Asset] = []
+    @Published var scrollID: Int64?
     @Published var selection = AssetSelection() {
         didSet { updateSelection() }
     }
