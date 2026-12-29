@@ -163,3 +163,32 @@ public actor Catalog {
         }
     }
 }
+
+extension Catalog {
+    /// 1 画面の参照先だけを再確認する。途中で読めなくなっても以前の台帳を保持する。
+    public func scan(_ library: Library) throws -> ScanResult {
+        let scope = try folders()
+        let inventory = Inventory.read(library, folders: scope)
+        func cached(_ state: FolderState) throws -> ScanResult {
+            let known = try assets(in: library).filter { scope.owner(of: $0.file.path) == library }
+            return ScanResult(state: state, items: known)
+        }
+        guard inventory.state == .ready else { return try cached(inventory.state) }
+
+        var current = Set<Int64>()
+        try db.execute("BEGIN IMMEDIATE")
+        do {
+            for file in inventory.files {
+                try Task.checkCancellation()
+                current.insert(try register(file, in: library))
+            }
+            try db.execute("COMMIT")
+        } catch {
+            try db.execute("ROLLBACK")
+            if error is CocoaError { return try cached(.unreadable) }
+            throw error
+        }
+        let items = try assets(in: library).filter { current.contains($0.id) }
+        return ScanResult(state: .ready, items: items)
+    }
+}
