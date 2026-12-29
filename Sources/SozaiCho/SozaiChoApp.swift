@@ -385,7 +385,16 @@ final class LibraryModel: ObservableObject {
                 if report.retry { self.scheduleExports(); return }
                 while self.busy { try await Task.sleep(for: .milliseconds(150)) }
                 try Task.checkCancellation()
-                if self.library == .works { await self.reload(checkExports: false) }
+                if self.library == .works {
+                    await self.reload(checkExports: false)
+                } else if let visibleScan = self.results[self.library] {
+                    // 素材の原本や撮影メタデータを走査し直さずに、逆引きと保存した検索を更新する。
+                    self.busy = true
+                    defer { self.busy = false }
+                    let updated = try await catalog.addingAppearances(visibleScan)
+                    try Task.checkCancellation()
+                    if updated.items != visibleScan.items { self.results[self.library] = updated }
+                }
             } catch {
                 if !Task.isCancelled { self?.exportError = true }
             }

@@ -59,10 +59,11 @@ func manualOverrides() async throws {
     try folders.choose(source.deletingLastPathComponent(), for: .materials)
     try folders.choose(video.deletingLastPathComponent(), for: .works)
     try await db.save(folders)
+    let visible = try await db.scan(.materials)
     for round in 0...1 {
         if round == 1 { try FileManager.default.removeItem(at: video) }
         try await makeMovie(video, vertical: false, frames: 6)
-        try archiveFixture(drt, xml: sequenceFixture(trackFixture(clip), audio: trackFixture(unknown)))
+        try archiveFixture(drt, xml: sequenceFixture(trackFixture(String(repeating: clip, count: round == 0 ? 1 : 3)), audio: trackFixture(unknown)))
         let detected = try await db.detectExports {}
         let id = try #require(detected.changed.first)
         try await db.refreshUsage()
@@ -78,6 +79,10 @@ func manualOverrides() async throws {
     let restored = try Catalog(locations: tmp.locations)
     let version = try #require(try await restored.versionList().first)
     #expect(version.history.pending.isEmpty)
+    #expect(version.history.used.first { $0.path == path }?.count == 3)
+    let updated = try await restored.addingAppearances(visible)
+    #expect(visible.items.filter(UsageFilter.used.matches).isEmpty)
+    #expect(updated.items.filter(UsageFilter.used.matches).first?.appearances.first?.id == version.id)
     #expect(Set(version.history.used.map(\.name)) == ["草原.png", "合成済みモデル"])
     try await restored.editUsage(version.id, replacing: "/素材候補/空.wav", action: .reset)
     #expect(try await restored.versionList().first?.history.pending.count == 1)

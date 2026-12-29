@@ -41,8 +41,10 @@ extension UsageHistory {
     var resolved: [SourceUse] {
         guard let edits, !edits.isEmpty else { return automatic }
         var output = [SourceUse](), seen = Set<Int64>()
+        let counts = Dictionary(automatic.map { ($0.id, $0.count) }, uniquingKeysWith: max)
         for entry in edits.values.sorted(by: { $0.changed > $1.changed }) {
-            guard let item = entry.replacement else { continue }
+            guard var item = entry.replacement else { continue }
+            if let count = counts[item.id] { item.count = count }
             if let key = item.asset, !seen.insert(key).inserted { continue }
             output.append(item)
         }
@@ -98,7 +100,7 @@ extension Catalog {
                          [String(version), value]) { _ in () }
     }
 
-    func addingAppearances(_ scan: ScanResult) throws -> ScanResult {
+    public func addingAppearances(_ scan: ScanResult) throws -> ScanResult {
         let works = try works()
         guard !works.isEmpty else { return scan }
         var index = [Int64: [AppearanceInWork]]()
