@@ -1,0 +1,270 @@
+import SozaiCore
+import SwiftUI
+
+extension MediaType {
+    var name: String {
+        switch self {
+        case .image: "画像"
+        case .audio: "音声"
+        case .video: "動画"
+        case .timeline: "タイムライン"
+        case .other: "その他"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .image: "photo"
+        case .audio: "waveform"
+        case .video: "film"
+        case .timeline: "timeline.selection"
+        case .other: "doc"
+        }
+    }
+
+    func tint(_ colors: Palette) -> Color {
+        switch self {
+        case .image: colors.accent
+        case .audio: colors.blue
+        case .video: colors.purple
+        default: colors.secondary
+        }
+    }
+}
+
+struct LibraryView: View {
+    @StateObject private var model = LibraryModel()
+    @Environment(\.colorScheme) private var system
+    @AppStorage("appearance") private var appearance: Appearance = .automatic
+    private var colors: Palette { Palette(scheme: appearance.scheme ?? system) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            rule
+            HStack(spacing: 0) {
+                sidebar.frame(width: 184).background(colors.surface)
+                border
+                collection
+                if model.showsDetails {
+                    border
+                    details.frame(width: 246).background(colors.surface)
+                }
+            }
+            rule
+            footer
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(colors.text)
+        .background(colors.base)
+        .ignoresSafeArea(.container, edges: .top)
+        .frame(minWidth: 780, minHeight: 450)
+        .preferredColorScheme(appearance.scheme)
+        .task { await model.open() }
+        .sheet(isPresented: $model.setup) {
+            FolderSetup(model: model).buttonStyle(.automatic)
+        }
+    }
+
+    private var rule: some View { colors.border.frame(height: 1) }
+    private var border: some View { colors.border.frame(width: 1) }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Label("素材帖", systemImage: "square.3.layers.3d")
+                .font(.headline).foregroundStyle(colors.text).frame(width: 92)
+            Spacer(minLength: 0)
+            HStack(spacing: 3) {
+                ForEach(Library.allCases, id: \.self) { library in
+                    let active = library == model.library
+                    Button {
+                        Task { await model.switchTo(library) }
+                    } label: {
+                        Label(library.title, systemImage: library.icon)
+                            .font(.system(size: 13, weight: active ? .bold : .medium))
+                            .foregroundStyle(active ? colors.text : colors.secondary)
+                            .frame(width: 106, height: 30)
+                            .background(active ? colors.surface : .clear, in: RoundedRectangle(cornerRadius: 8))
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                    .disabled(model.busy)
+                }
+            }
+            .padding(3).background(colors.raised, in: RoundedRectangle(cornerRadius: 10))
+            Spacer(minLength: 0)
+            Button { Task { await model.reload() } } label: {
+                Image(systemName: "arrow.clockwise").frame(width: 30, height: 30)
+            }
+            .accessibilityLabel("再読み込み").help("再読み込み").disabled(model.busy)
+            Button { model.showsDetails.toggle() } label: {
+                Image(systemName: "sidebar.right")
+                    .foregroundStyle(model.showsDetails ? colors.accent : colors.secondary)
+                    .frame(width: 30, height: 30)
+            }
+            .accessibilityLabel(model.showsDetails ? "詳細を閉じる" : "詳細を表示")
+            .keyboardShortcut("i").help("詳細の表示を切り替える（⌘I）")
+        }
+        .padding(.leading, 80).padding(.trailing, 18)
+        .frame(height: 58).background(colors.surface)
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("ライブラリ").font(.caption.bold()).foregroundStyle(colors.secondary)
+                .padding(.leading, 10).padding(.bottom, 5)
+            category(nil)
+            if model.library == .materials {
+                Text("種類").font(.caption.bold()).foregroundStyle(colors.secondary)
+                    .padding(.leading, 10).padding(.top, 20).padding(.bottom, 5)
+                ForEach([MediaType.image, .audio, .video, .timeline], id: \.self) { category($0) }
+            }
+            Spacer()
+            Button { model.setup = true } label: {
+                Label("フォルダ設定", systemImage: "folder.badge.gearshape")
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                    .contentShape(Rectangle())
+            }
+            .disabled(model.busy)
+        }
+        .padding(.horizontal, 11).padding(.top, 22).padding(.bottom, 10)
+    }
+
+    private func category(_ type: MediaType?) -> some View {
+        let active = type == model.filter
+        let total = model.items.filter { type == nil || MediaType($0.file) == type }.count
+        return Button {
+            model.filter = type
+            model.selectedID = nil
+        } label: {
+            HStack {
+                Image(systemName: type?.icon ?? model.library.icon).frame(width: 17)
+                Text(type?.name ?? "すべての" + model.library.title)
+                    .fontWeight(active ? .semibold : .regular)
+                Spacer(minLength: 1)
+                Text("\(total)").font(.caption).monospacedDigit()
+            }
+            .padding(.horizontal, 9).frame(height: 31)
+            .foregroundStyle(active ? colors.accent : colors.text)
+            .background(active ? colors.accent.opacity(0.17) : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private var collection: some View {
+        let items = model.visible
+        let selected = model.selected?.id
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(model.filter?.name ?? model.library.title).font(.title2.bold())
+                Text("\(items.count) 件").foregroundStyle(colors.secondary)
+                Spacer()
+                if model.busy { ProgressView().controlSize(.small) }
+            }
+            .padding(.top, 20)
+            if let warning {
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(colors.warning).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            if items.isEmpty {
+                VStack(spacing: 14) {
+                    Image(systemName: model.library.icon).font(.largeTitle).foregroundStyle(colors.secondary)
+                    Text(model.folders.paths[model.library] == nil ? "フォルダが未設定です" : "表示する項目がありません")
+                    Button("フォルダ設定を開く") { model.setup = true }.foregroundStyle(colors.blue)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 7) {
+                        ForEach(items) { item in
+                            row(item, active: selected == item.id)
+                        }
+                    }
+                    .padding(.bottom, 14)
+                }
+                .id((model.filter?.rawValue ?? "") + model.library.rawValue)
+            }
+        }
+        .padding(.horizontal, 18).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var warning: String? {
+        if let message = model.errorMessage { return message }
+        switch model.results[model.library]?.state {
+        case .unavailable: return "未接続または場所が不明です。台帳の記録を表示しています。"
+        case .unreadable: return "読み取りに失敗しました。台帳の記録を表示しています。"
+        default: return nil
+        }
+    }
+
+    private func row(_ item: Asset, active: Bool) -> some View {
+        let type = MediaType(item.file)
+        return Button { model.selectedID = item.id } label: {
+            HStack(spacing: 11) {
+                Image(systemName: type.icon).font(.title3)
+                    .frame(width: 40, height: 40).foregroundStyle(type.tint(colors))
+                    .background(colors.raised, in: RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.file.lastPathComponent).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                    Text(type.name).font(.caption).foregroundStyle(colors.secondary)
+                }
+                Spacer()
+                if active { Image(systemName: "checkmark.circle.fill").foregroundStyle(colors.accent) }
+            }
+            .padding(10).background(colors.surface, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? colors.accent : colors.border,
+                                                                      lineWidth: active ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private var details: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 15) {
+                Text(model.library.title + "の詳細").font(.headline)
+                if let item = model.selected {
+                    let type = MediaType(item.file)
+                    Text(item.file.lastPathComponent).font(.title3.bold()).textSelection(.enabled)
+                    field("種類", type.name + "  ·  " + item.file.pathExtension.uppercased())
+                    field("保存場所", item.file.deletingLastPathComponent().lastPathComponent)
+                        .help(item.file.deletingLastPathComponent().path)
+                    rule
+                    if model.library == .materials {
+                        field("配布元", item.source.isEmpty ? "未登録" : item.source)
+                    }
+                    field("メモ", item.note.isEmpty ? "未登録" : item.note)
+                } else { Text("選択なし").foregroundStyle(colors.secondary) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(18)
+        }
+    }
+
+    private func field(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(.caption).foregroundStyle(colors.secondary)
+            Text(value).textSelection(.enabled)
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 6) {
+            ForEach(Appearance.allCases, id: \.self) { mode in
+                Button { appearance = mode } label: {
+                    Image(systemName: mode.icon).frame(width: 32, height: 25)
+                        .background(appearance == mode ? colors.raised : .clear, in: RoundedRectangle(cornerRadius: 5))
+                }
+                .accessibilityLabel(mode.title).help(mode.title)
+                .accessibilityAddTraits(appearance == mode ? .isSelected : [])
+            }
+            Text(appearance.title).font(.caption)
+            Spacer()
+            Text(model.selected == nil ? "選択なし" : "1 件選択中")
+            Spacer()
+            Text("⌘ I　詳細の切り替え")
+        }
+        .font(.callout).foregroundStyle(colors.secondary)
+        .padding(.horizontal, 18).frame(height: 40).background(colors.surface)
+    }
+}

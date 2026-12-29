@@ -5,9 +5,10 @@ import SwiftUI
 struct SozaiChoApp: App {
     var body: some Scene {
         Window("素材帖", id: "library") {
-            FolderSetup()
+            LibraryView()
         }
-        .defaultSize(width: 800, height: 540)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1080, height: 706)
     }
 }
 
@@ -37,6 +38,49 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var results: [Library: ScanResult] = [:]
     @Published private(set) var busy = false
     private(set) var catalog: Catalog?
+    @Published var library: Library = .materials
+    @Published var filter: MediaType?
+    @Published var selectedID: Int64?
+    @Published var showsDetails = true
+    @Published private(set) var setupError: String?
+    @Published var setup = false {
+        didSet {
+            if !setup {
+                setupError = nil
+                draft = folders
+            }
+        }
+    }
+
+    var items: [Asset] { results[library]?.items ?? [] }
+    var visible: [Asset] {
+        guard let filter else { return items }
+        return items.filter { MediaType($0.file) == filter }
+    }
+    var selected: Asset? {
+        let rows = visible
+        return rows.first { $0.id == selectedID } ?? rows.first
+    }
+
+    func switchTo(_ next: Library) async {
+        guard !busy else { return }
+        library = next
+        selectedID = nil
+        filter = nil
+        if results[next] == nil { await reload() }
+    }
+
+    func reload() async {
+        guard let catalog, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            results[library] = try await catalog.scan(library)
+            errorMessage = nil
+        } catch {
+            errorMessage = "フォルダを読み込めませんでした"
+        }
+    }
 
     func open() async {
         guard catalog == nil, !busy else { return }
@@ -63,11 +107,11 @@ final class LibraryModel: ObservableObject {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try draft.choose(url, for: library)
-            errorMessage = nil
+            setupError = nil
         } catch FolderError.duplicateDirectory {
-            errorMessage = "別の種類に設定したフォルダです。種類ごとに別の場所を選んでください。"
+            setupError = "別の種類に設定したフォルダです。種類ごとに別の場所を選んでください。"
         } catch {
-            errorMessage = "選択したフォルダを開けませんでした。"
+            setupError = "選択したフォルダを開けませんでした。"
         }
     }
 
@@ -80,75 +124,12 @@ final class LibraryModel: ObservableObject {
             folders = draft
             results = [:]
             errorMessage = nil
+            setupError = nil
             for library in Library.allCases where folders.paths[library] != nil {
                 results[library] = try await catalog.scan(library)
             }
         } catch {
-            errorMessage = "登録または読み込みに失敗しました。保存先とフォルダの状態を確認してください。"
-        }
-    }
-}
-
-struct FolderSetup: View {
-    @StateObject private var model = LibraryModel()
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("素材のある場所").font(.largeTitle.bold())
-            Text("原本は移動しません。素材の中に撮影映像がある場合は、両方を選んでから登録してください。")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 0) {
-                ForEach(Library.allCases, id: \.self) { library in
-                    folderRow(library)
-                    if library != .works { Divider() }
-                }
-            }
-            .background(.background, in: RoundedRectangle(cornerRadius: 12))
-            if let message = model.errorMessage {
-                Text(message).foregroundStyle(.red)
-            }
-            HStack {
-                if model.busy { ProgressView().controlSize(.small) }
-                Spacer()
-                Button(model.folders == model.draft ? "すべて再読み込み" : "登録して読み込む") {
-                    Task { await model.apply() }
-                }
-                .disabled(model.draft.paths.isEmpty || model.catalog == nil)
-                .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(32)
-        .frame(minWidth: 620, idealWidth: 760, maxWidth: 830, minHeight: 460)
-        .disabled(model.busy)
-        .task { await model.open() }
-    }
-
-    private func folderRow(_ library: Library) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: library.icon).font(.title2).frame(width: 30)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(library.title).font(.headline)
-                    Text(status(library)).foregroundStyle(.secondary).font(.callout)
-                }
-                Text(model.draft.paths[library] ?? "未設定")
-                    .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            }
-            Spacer()
-            Button("選択…") { model.choose(library) }
-                .accessibilityLabel(library.title + "のフォルダを選択")
-        }
-        .padding(16)
-    }
-
-    private func status(_ library: Library) -> String {
-        if model.draft != model.folders { return "" }
-        guard let result = model.results[library] else { return "" }
-        switch result.state {
-        case .ready: return "\(result.items.count) 件"
-        case .unconfigured: return ""
-        case .unavailable: return "未接続または場所が不明（台帳 \(result.items.count) 件）"
-        case .unreadable: return "読み取り不可（台帳 \(result.items.count) 件）"
+            setupError = "登録または読み込みに失敗しました。保存先とフォルダの状態を確認してください。"
         }
     }
 }
