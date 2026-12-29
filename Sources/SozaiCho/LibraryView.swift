@@ -85,6 +85,9 @@ struct LibraryView: View {
         .sheet(isPresented: $sidebarSettings.editing) {
             SidebarEditor(settings: sidebarSettings)
         }
+        .sheet(isPresented: Binding(get: { model.historyWork != nil }, set: { if !$0 { model.historyWork = nil } })) {
+            HistoryEditor(model: model, colors: colors)
+        }
         .sheet(item: $model.versionSession) { session in
             VersionEditor(model: model, session: session)
         }
@@ -108,13 +111,15 @@ struct LibraryView: View {
     }
 
     private func perform(_ action: KeyAction) {
-        guard !model.setup, !keys.editing, model.info == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, !sidebarSettings.editing, !sidebarSettings.searching else { return }
+        guard model.historyWork == nil, !model.setup, !keys.editing, model.info == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, !sidebarSettings.editing, !sidebarSettings.searching else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
             return
         }
         switch action {
         case .call: panel.call()
+        case .openWork:
+            if model.library == .works { panel.details = false; model.openHistory(model.selected) }
         case .conditions: sidebarSettings.searching = true
         case .search: searchFocused = true
         case .details:
@@ -130,6 +135,7 @@ struct LibraryView: View {
             if searchFocused { searchFocused = false }
             else if panel.details { panel.details = false }
             else if model.preview.file != nil { model.preview.stop() }
+            else if model.canGoBack { Task { await model.goBack() } }
             else if panel.compact { panel.hide() }
             else { model.showsDetails = false }
         default:
@@ -311,6 +317,10 @@ struct LibraryView: View {
                 sideRow(item, "bookmark", model.query == saved.query, saved.query.results(in: model.items).count) {
                     model.query = saved.query
                 }.help(saved.name)
+            }
+        case .usage(let filter):
+            sideRow(item, "clock", model.query.usage == filter, model.items.filter(filter.matches).count) {
+                model.query.usage = model.query.usage == filter ? nil : filter
             }
         case .work(let filter):
             sideRow(item, filter == .noProject ? "archivebox" : "tray", model.query.workFilter == filter,
@@ -515,6 +525,18 @@ struct LibraryView: View {
                                      hint: keys.help("再生・一時停止", .preview), toggle: model.togglePlayback)
                 }
                 if model.busy { ProgressView().controlSize(.small) }
+            }
+            if model.canGoBack || model.query.usage != nil {
+                HStack {
+                    if model.canGoBack {
+                        Button { Task { await model.goBack() } } label: {
+                            Label("戻る", systemImage: "chevron.left")
+                        }.disabled(model.busy)
+                    }
+                    if let filter = model.query.usage {
+                        Button { model.query.usage = nil } label: { Label(filter.rawValue, systemImage: "xmark.circle") }
+                    }
+                }.foregroundStyle(colors.accent)
             }
             if let filter = model.query.workFilter {
                 Button { model.query.workFilter = nil } label: {
@@ -764,7 +786,10 @@ struct LibraryView: View {
                         }
                     }
                 } else if let item = model.selected, model.library == .works {
-                    WorkDetails(model: model, editVersion: { version in
+                    WorkDetails(model: model, openUsage: {
+                        panel.details = false
+                        model.openHistory(item)
+                    }, editVersion: { version in
                         panel.details = false
                         model.preview.stop()
                         model.versionSession = VersionSession(item, version: version, items: model.items)
@@ -799,6 +824,17 @@ struct LibraryView: View {
                         if !take.label.note.isEmpty { field("共通メモ", take.label.note) }
                     }
                     field("メモ", item.note.isEmpty ? "未登録" : item.note)
+                    if !item.appearances.isEmpty {
+                        Text("使用作品").font(.caption.bold()).foregroundStyle(colors.secondary)
+                        ForEach(item.appearances) { link in
+                            Button {
+                                panel.details = false
+                                Task { await model.follow(.works, id: link.work, version: link.id) }
+                            } label: {
+                                WorkLink(link: link, colors: colors)
+                            }.disabled(model.busy)
+                        }
+                    }
                 } else { Text("選択なし").foregroundStyle(colors.secondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(18)

@@ -4,13 +4,13 @@ public enum SideItem: Hashable, Codable, Sendable {
     case library, kinds, searches
     case saved(UUID)
     case all, favorites, missing, kind(MediaType)
-    case mark(TakeMark), work(WorkFilter)
+    case mark(TakeMark), work(WorkFilter), usage(UsageFilter)
 
     public var parent: SideItem? {
         switch self {
         case .library, .kinds, .searches: nil
         case .saved: .searches
-        case .all, .favorites, .missing, .mark, .work: .library
+        case .all, .favorites, .missing, .mark, .work, .usage: .library
         case .kind: .kinds
         }
     }

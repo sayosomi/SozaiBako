@@ -1,0 +1,120 @@
+import Foundation
+import SQLite3
+
+public struct AppearanceInWork: Identifiable, Equatable, Sendable {
+    public let id: Int64
+    public let work: Int64
+    public let title: String
+    public let version: String
+    public let date: Date
+    public let cover: URL?
+    public let video: URL
+}
+
+public enum UsageFilter: String, CaseIterable, Codable, Sendable {
+    case recent = "最近使用"
+    case used = "使用済み"
+    case unused = "未使用"
+
+    public func matches(_ item: Asset) -> Bool {
+        switch self {
+        case .recent: item.appearances.contains { $0.date >= Date.now.addingTimeInterval(-30 * 86400) }
+        case .used: !item.appearances.isEmpty
+        case .unused: item.appearances.isEmpty
+        }
+    }
+}
+
+public struct UseEdit: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let original: String?
+    public let replacement: SourceUse?
+    public let changed: Date
+}
+
+public enum UsageAction: Sendable {
+    case use(Int64), named(String), exclude, reset
+}
+
+extension UsageHistory {
+    /// 自動結果は保持したまま、訂正・除外・合成済み素材の追加を重ねる。
+    var resolved: [SourceUse] {
+        guard let edits, !edits.isEmpty else { return automatic }
+        var output = [SourceUse](), seen = Set<Int64>()
+        for entry in edits.values.sorted(by: { $0.changed > $1.changed }) {
+            guard let item = entry.replacement else { continue }
+            if let key = item.asset, !seen.insert(key).inserted { continue }
+            output.append(item)
+        }
+        for item in automatic where edits[item.id] == nil {
+            if let key = item.asset, !seen.insert(key).inserted { continue }
+            output.append(item)
+        }
+        return output
+    }
+}
+
+extension Catalog {
+    func usageEdits() throws -> [Int64: [String: UseEdit]] {
+        let rows = try db.query("SELECT version,edits FROM usage_edits") { row in
+            let json = String(cString: sqlite3_column_text(row, 1))
+            return (sqlite3_column_int64(row, 0), try JSONDecoder().decode([String: UseEdit].self, from: Data(json.utf8)))
+        }
+        return Dictionary(uniqueKeysWithValues: rows)
+    }
+
+    public func editUsage(_ version: Int64, replacing key: String? = nil, action: UsageAction) throws {
+        guard let current = try versionList().first(where: { $0.id == version }) else { throw CatalogError.unknownRecord }
+        let history = current.history
+        var edits = history.edits ?? [:]
+        let id = key ?? UUID().uuidString
+        let item = history.automatic.first { $0.id == id }
+        if key != nil, item == nil, edits[id] == nil { throw CatalogError.unknownRecord }
+        let count = item?.count ?? 1
+        let replacement: SourceUse?
+        switch action {
+        case .use(let source):
+            let files = try assets(in: .materials) + assets(in: .footage)
+            guard let file = files.first(where: { $0.id == source }) else { throw CatalogError.unknownRecord }
+            if history.used.contains(where: { $0.asset == source && $0.id != key }) && key == nil {
+                throw WorkError.duplicate
+            }
+            replacement = SourceUse(id: id, path: file.file.path, asset: source, library: file.library,
+                                    reason: nil, count: count, title: file.rowTitle)
+        case .named(let text):
+            let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { throw WorkError.invalidName }
+            replacement = SourceUse(id: id, path: nil, asset: nil, library: nil, reason: nil, count: count, title: name)
+        case .exclude, .reset:
+            guard key != nil else { throw CatalogError.unknownRecord }
+            replacement = nil
+        }
+        if case .reset = action { edits[id] = nil }
+        else {
+            edits[id] = UseEdit(id: id, original: item?.name ?? edits[id]?.original, replacement: replacement, changed: Date())
+        }
+        let value = String(decoding: try JSONEncoder().encode(edits), as: UTF8.self)
+        _ = try db.query("INSERT OR REPLACE INTO usage_edits(version,edits) VALUES(?,?)",
+                         [String(version), value]) { _ in () }
+    }
+
+    func addingAppearances(_ scan: ScanResult) throws -> ScanResult {
+        let works = try works()
+        guard !works.isEmpty else { return scan }
+        var index = [Int64: [AppearanceInWork]]()
+        for version in try versionList() {
+            guard let info = works[version.work] else { continue }
+            for entry in version.history.used {
+                guard let id = entry.asset else { continue }
+                let date = version.history.recorded ?? version.history.edits?[entry.id]?.changed ?? .distantPast
+                index[id, default: []].append(AppearanceInWork(id: version.id, work: version.work, title: info.name,
+                    version: version.name, date: date, cover: info.cover, video: version.video))
+            }
+        }
+        return ScanResult(state: scan.state, items: scan.items.map { item in
+            var result = item
+            result.appearances = (index[item.id] ?? []).sorted { $0.date > $1.date }
+            return result
+        })
+    }
+}

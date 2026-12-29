@@ -20,6 +20,7 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
     public var takeMark: TakeMark?
     public var shorterThan: Int?
     public var workFilter: WorkFilter?
+    public var usage: UsageFilter?
 
     public init() {}
 
@@ -32,6 +33,7 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
                     if !workFilter.matches(item) { return false }
                 } else if item.work == nil { return false }
             }
+            if let usage, !usage.matches(item) { return false }
             if let takeMark, !takeMark.matches(item) { return false }
             if let shorterThan {
                 guard let seconds = item.take?.duration, seconds < Double(shorterThan) else { return false }

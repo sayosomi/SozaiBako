@@ -29,6 +29,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public internal(set) var take: TakeInfo? = nil
     public internal(set) var work: WorkInfo? = nil
     public internal(set) var versions: [WorkVersion] = []
+    public internal(set) var appearances: [AppearanceInWork] = []
     public var displayName: String { work?.name ?? (title.isEmpty ? file.deletingPathExtension().lastPathComponent : title) }
     public var rowTitle: String { work?.name ?? (title.isEmpty ? file.lastPathComponent : title) }
 }
@@ -146,6 +147,9 @@ public actor Catalog {
                 id INTEGER PRIMARY KEY REFERENCES assets(id), work INTEGER NOT NULL REFERENCES works(id),
                 name TEXT NOT NULL DEFAULT '完成版', drt TEXT NOT NULL DEFAULT ''
             );
+            CREATE TABLE IF NOT EXISTS usage_edits (
+                version INTEGER PRIMARY KEY REFERENCES versions(id), edits TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS usage_reports (
                 version INTEGER PRIMARY KEY REFERENCES versions(id), report TEXT NOT NULL
             );
@@ -251,8 +255,8 @@ extension Catalog {
     public func scan(_ library: Library, analyzeFootage: Bool = true) async throws -> ScanResult {
         let snapshot = try inventory(library)
         if library == .works { return try workList(snapshot) }
-        if library == .footage && analyzeFootage { return try await prepareTakes(snapshot) }
-        return snapshot
+        let source = library == .footage && analyzeFootage ? try await prepareTakes(snapshot) : snapshot
+        return try addingAppearances(source)
     }
 
     private func inventory(_ library: Library) throws -> ScanResult {
