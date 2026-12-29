@@ -67,8 +67,8 @@ final class LibraryModel: ObservableObject {
         return rows.first { $0.id == selectedID } ?? rows.first
     }
 
-    func toggleSound() {
-        guard let selected, MediaType(selected.file) == .audio else { return }
+    func togglePlayback() {
+        guard let selected, [.audio, .video].contains(MediaType(selected.file)) else { return }
         preview.toggle(selected.file)
     }
 

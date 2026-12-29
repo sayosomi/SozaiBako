@@ -179,8 +179,9 @@ struct LibraryView: View {
                     .keyboardShortcut(.space, modifiers: [])
                     .help("大きく表示（Space）")
                 }
-                if let chosen = model.selected, MediaType(chosen.file) == .audio {
-                    SoundControls(preview: model.preview, toggle: model.toggleSound)
+                if let chosen = model.selected, [.audio, .video].contains(MediaType(chosen.file)) {
+                    PlaybackControls(preview: model.preview, isVideo: MediaType(chosen.file) == .video,
+                                     toggle: model.togglePlayback)
                 }
                 if model.busy { ProgressView().controlSize(.small) }
             }
@@ -197,28 +198,43 @@ struct LibraryView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    if model.filter == .image {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 14) {
-                            ForEach(items) { item in
-                                tile(item, active: selected == item.id)
-                            }
-                        }
-                        .padding(.bottom, 14)
-                    } else {
-                        LazyVStack(spacing: 7) {
-                            ForEach(items) { item in
-                                if MediaType(item.file) == .audio {
-                                    SoundRow(item: item, active: selected == item.id, colors: colors,
-                                             preview: model.preview, revision: model.revision) {
-                                        model.selectedID = item.id
-                                    }
-                                } else {
-                                    row(item, active: selected == item.id)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        if model.filter == .image {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 14) {
+                                ForEach(items) { item in
+                                    tile(item, active: selected == item.id)
                                 }
                             }
+                            .padding(.bottom, 14)
+                        } else {
+                            LazyVStack(spacing: 7) {
+                                ForEach(items) { item in
+                                    if MediaType(item.file) == .audio {
+                                        SoundRow(item: item, active: selected == item.id, colors: colors,
+                                                 preview: model.preview, revision: model.revision) {
+                                            model.selectedID = item.id
+                                        }
+                                    } else if MediaType(item.file) == .video {
+                                        VideoRow(item: item, active: selected == item.id, colors: colors,
+                                                 preview: model.preview, revision: model.revision) {
+                                            model.selectedID = item.id
+                                        }
+                                    } else {
+                                        row(item, active: selected == item.id)
+                                    }
+                                }
+                            }
+                            .padding(.bottom, 14)
                         }
-                        .padding(.bottom, 14)
+                    }
+                    .onReceive(model.preview.$file) { file in
+                        guard let file, MediaType(file) == .video,
+                              let video = items.first(where: { $0.file == file }) else { return }
+                        // 再生行の高さが変わった後で、映像とボタンを一緒に表示する。
+                        DispatchQueue.main.async {
+                            if model.preview.file == file { proxy.scrollTo(video.id, anchor: .center) }
+                        }
                     }
                 }
                 .id((model.filter?.rawValue ?? "") + model.library.rawValue)
