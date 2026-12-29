@@ -33,6 +33,7 @@ struct ExportStamp: Codable, Equatable, Sendable {
 struct ExportPair: Codable, Equatable, Sendable {
     let video: ExportStamp
     let timeline: ExportStamp
+    var manual = false
 
     func unchanged() -> Bool {
         (try? ExportStamp(video.url)) == video && (try? ExportStamp(timeline.url)) == timeline
@@ -44,6 +45,23 @@ extension Catalog {
         let value = try pair.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) } ?? ""
         _ = try db.query("INSERT OR REPLACE INTO exports(version,pair) VALUES(?,?)",
                          [String(version), value]) { _ in () }
+    }
+
+    func confirmExport(video: URL, drt: URL?, version: Int64) throws {
+        let choice = drt.flatMap { file in
+            try? ExportPair(video: ExportStamp(video), timeline: ExportStamp(file), manual: true)
+        }
+        try recordExport(choice, version: version)
+    }
+
+    private func explicitlyChosen(_ videos: [URL], timelines: [URL], versions: [WorkVersion]) throws -> Bool {
+        for version in versions where videos.contains(where: { $0.path == version.video.path }) {
+            guard let drt = version.drt, timelines.contains(where: { $0.path == drt.path }),
+                  let value = try exportRecord(version.id), !value.isEmpty else { continue }
+            let pair = try JSONDecoder().decode(ExportPair.self, from: Data(value.utf8))
+            if pair.manual && pair.unchanged() { return true }
+        }
+        return false
     }
 
     func exportRecord(_ version: Int64) throws -> String? {
@@ -64,7 +82,7 @@ extension Catalog {
         guard current.drt?.path == file.path else { return .conflict }
         guard let value, !value.isEmpty else { return .process }
         let old = try JSONDecoder().decode(ExportPair.self, from: Data(value.utf8))
-        if pair == old { return .skip }
+        if pair.video == old.video && pair.timeline == old.timeline { return .skip }
         // 一方だけの再出力では、以前のタイムラインと新しい動画を組み合わせない。
         return old.timeline != pair.timeline && old.video != pair.video ? .process : .conflict
     }
@@ -87,7 +105,7 @@ extension Catalog {
             let timelines = group.filter { MediaType($0) == .timeline }
             guard let video = videos.first, let drt = timelines.first else { continue }
             guard videos.count == 1, timelines.count == 1 else {
-                if !versions.contains(where: { videos.contains($0.video) && $0.drt.map(timelines.contains) == true }) {
+                if try !explicitlyChosen(videos, timelines: timelines, versions: versions) {
                     result.conflicts.append(drt)
                 }
                 continue

@@ -64,13 +64,15 @@ extension Catalog {
     }
 
     @discardableResult
-    public func saveVersion(work: Int64, video: URL, name: String, drt: URL?, editing: Int64? = nil) throws -> Int64 {
+    public func saveVersion(work: Int64, video: URL, name: String, drt: URL?, editing: Int64? = nil,
+                            preserveTimeline: Bool = false) throws -> Int64 {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, !title.contains("\0") else { throw WorkError.invalidName }
         let all = try versionList()
         guard all.contains(where: { $0.work == work }) else { throw CatalogError.unknownRecord }
         let current = all.first { $0.work == work && $0.id == editing }
-        let timeline = drt == current?.drt ? drt : try drt.map(validateTimeline)
+        let requested = preserveTimeline && editing != nil ? current?.drt : drt
+        let timeline = requested == current?.drt ? requested : try requested.map(validateTimeline)
         if let timeline, all.contains(where: { $0.drt == timeline && $0.id != editing }) {
             throw VersionError.duplicateTimeline
         }
@@ -78,9 +80,8 @@ extension Catalog {
             guard current?.video == video else { throw CatalogError.unknownRecord }
             try db.execute("BEGIN IMMEDIATE")
             do {
-                if current?.drt != timeline {
-                    // 空の記録は明示的な解除。次の自動検出で元に戻さない。
-                    try recordExport(nil, version: editing)
+                if !preserveTimeline {
+                    try confirmExport(video: video, drt: timeline, version: editing)
                 }
                 let rows = try db.query("UPDATE versions SET name=?,drt=? WHERE id=? AND work=? RETURNING id",
                                         [title, timeline?.path ?? "", String(editing), String(work)]) {
@@ -99,6 +100,7 @@ extension Catalog {
         do {
             let id = try register(file, in: .works)
             try insertVersion(id, work: work, name: title, drt: timeline)
+            if timeline != nil { try confirmExport(video: file, drt: timeline, version: id) }
             try db.execute("COMMIT")
             return id
         } catch {

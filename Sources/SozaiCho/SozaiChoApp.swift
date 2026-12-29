@@ -103,7 +103,8 @@ final class LibraryModel: ObservableObject {
         defer { busy = false; session.saving = false }
         do {
             let id = try await catalog.saveVersion(work: session.work.id, video: file, name: session.name,
-                                                   drt: session.timeline, editing: session.version?.id)
+                                                   drt: session.timeline, editing: session.version?.id,
+                                                   preserveTimeline: !session.timelineEdited)
             activeVersions[session.work.id] = id
             versionSession = nil
             busy = false

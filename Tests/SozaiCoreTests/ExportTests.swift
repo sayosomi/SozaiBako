@@ -96,3 +96,26 @@ func replacePair() async throws {
     #expect(try await db.exportRecord(version) != first)
     #expect(try await db.versionList() == linked)
 }
+
+@Test("版名の編集途中に自動登録した DRT を保ち、同名の別形式は手動で選ぶまで保留")
+func choosingAfterAutomaticLink() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, video, drt) = try await setup(tmp)
+    try await makeMovie(video, vertical: false)
+    let id = try await db.saveWork(video: video, info: WorkInfo(video: video))
+    let editing = try #require(try await db.versionList().first)
+    try archiveFixture(drt)
+    #expect(try await db.detectExports {}.changed == [id])
+    try await db.saveVersion(work: id, video: editing.video, name: "改題", drt: editing.drt,
+                             editing: id, preserveTimeline: true)
+    let renamed = try #require(try await db.versionList().first)
+    #expect(renamed.drt?.path == drt.path && renamed.name == "改題")
+    try FileManager.default.copyItem(at: video, to: video.deletingPathExtension().appendingPathExtension("mp4"))
+    #expect(try await db.detectExports {}.conflicts.count == 1)
+    try await db.saveVersion(work: id, video: renamed.video, name: renamed.name, drt: drt, editing: id)
+    #expect(try await db.detectExports {}.conflicts.isEmpty)
+    try archiveFixture(drt, xml: "<Sm2SequenceContainer>3</Sm2SequenceContainer>")
+    #expect(try await db.detectExports {}.conflicts.count == 1)
+    #expect(try await db.versionList() == [renamed])
+}

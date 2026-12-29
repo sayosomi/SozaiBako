@@ -8,7 +8,8 @@ final class VersionSession: ObservableObject, Identifiable {
     let candidates: [Asset]
     @Published var file: URL?
     @Published var name: String
-    @Published var timeline: URL?
+    var timelineEdited = false
+    @Published var timeline: URL? { didSet { timelineEdited = true } }
     @Published var error: String?
     @Published var saving = false
 
