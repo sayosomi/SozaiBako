@@ -102,7 +102,8 @@ extension Catalog {
 
     public func addingAppearances(_ scan: ScanResult) throws -> ScanResult {
         let works = try works()
-        guard !works.isEmpty else { return scan }
+        let book = try licenses()
+        if works.isEmpty && book.records.isEmpty { return scan }
         var index = [Int64: [AppearanceInWork]]()
         for version in try versionList() {
             guard let info = works[version.work] else { continue }
@@ -115,6 +116,7 @@ extension Catalog {
         }
         return ScanResult(state: scan.state, items: scan.items.map { item in
             var result = item
+            result.reviewState = book.effective(.asset(item.id))?.state ?? .unknown
             result.appearances = (index[item.id] ?? []).sorted { $0.date > $1.date }
             return result
         })

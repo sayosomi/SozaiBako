@@ -87,6 +87,7 @@ final class LibraryModel: ObservableObject {
     @Published var info: InfoSession?
     @Published var groupSession: GroupSession?
     @Published var workSession: WorkSession?
+    @Published var licenseTarget: LicenseTarget?
     @Published var historyWork: Int64?
     private struct Location {
         let library: Library

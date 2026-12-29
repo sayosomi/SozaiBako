@@ -29,6 +29,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public internal(set) var take: TakeInfo? = nil
     public internal(set) var work: WorkInfo? = nil
     public internal(set) var versions: [WorkVersion] = []
+    public internal(set) var reviewState = ReviewState.unknown
     public internal(set) var appearances: [AppearanceInWork] = []
     public var displayName: String { work?.name ?? (title.isEmpty ? file.deletingPathExtension().lastPathComponent : title) }
     public var rowTitle: String { work?.name ?? (title.isEmpty ? file.lastPathComponent : title) }
@@ -147,6 +148,8 @@ public actor Catalog {
                 id INTEGER PRIMARY KEY REFERENCES assets(id), work INTEGER NOT NULL REFERENCES works(id),
                 name TEXT NOT NULL DEFAULT '完成版', drt TEXT NOT NULL DEFAULT ''
             );
+            CREATE TABLE IF NOT EXISTS licenses (key TEXT PRIMARY KEY, info TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS license_sets (id INTEGER PRIMARY KEY REFERENCES assets(id), name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS usage_edits (
                 version INTEGER PRIMARY KEY REFERENCES versions(id), edits TEXT NOT NULL
             );
