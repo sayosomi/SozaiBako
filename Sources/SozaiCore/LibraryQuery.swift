@@ -17,6 +17,8 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
     public var type: MediaType?
     public var favoritesOnly = false
     public var missingSource = false
+    public var takeMark: TakeMark?
+    public var shorterThan: Int?
 
     public init() {}
 
@@ -24,6 +26,10 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
         if self == Self() { return items }
         let terms = text.split(whereSeparator: \.isWhitespace)
         return items.filter { item in
+            if let takeMark, !takeMark.matches(item) { return false }
+            if let shorterThan {
+                guard let seconds = item.take?.duration, seconds < Double(shorterThan) else { return false }
+            }
             if missingSource && !item.source.isEmpty { return false }
             if favoritesOnly && !item.favorite { return false }
             let media = MediaType(item.file)

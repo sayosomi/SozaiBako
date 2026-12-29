@@ -114,6 +114,7 @@ struct LibraryView: View {
         case .details:
             if panel.compact { panel.details.toggle() } else { model.showsDetails.toggle() }
         case .mode: panel.switchMode()
+        case .reject: Task { await model.toggleRejected() }
         case .favorite:
             if model.chosen.count == 1 { Task { await model.toggleFavorite() } }
         case .preview:
@@ -299,6 +300,11 @@ struct LibraryView: View {
                     model.query = saved.query
                 }.help(saved.name)
             }
+        case .mark(let mark):
+            sideRow(item, mark == .rejected ? "xmark.circle" : "circle",
+                    model.query.takeMark == mark, model.items.filter(mark.matches).count) {
+                model.query.takeMark = model.query.takeMark == mark ? nil : mark
+            }
         case .favorites:
             sideRow(item, "star", model.query.favoritesOnly, model.items.filter(\.favorite).count) {
                 model.query.favoritesOnly.toggle()
@@ -410,7 +416,7 @@ struct LibraryView: View {
                         }
                     }
                 } header: {
-                    TakeHeader(group: section.group, model: model, colors: colors)
+                    TakeHeader(section: section, model: model, colors: colors)
                 }
             }
         }
@@ -453,7 +459,21 @@ struct LibraryView: View {
                 }
                 Text("\(items.count) 件").foregroundStyle(colors.secondary)
                 Spacer()
+                if model.library == .footage && model.chosen.count > 1 {
+                    Text(TakeSummary(model.chosen).label).font(.callout).monospacedDigit().foregroundStyle(colors.blue)
+                }
                 if model.chosen.count == 1, let chosen = model.selected {
+                    if let take = chosen.take {
+                        Button { Task { await model.toggleRejected() } } label: {
+                            Text("NG").fontWeight(.semibold)
+                                .foregroundStyle(take.rejected ? colors.warning : colors.secondary)
+                                .padding(.horizontal, 6).frame(height: 24)
+                                .background(take.rejected ? colors.warning.opacity(0.14) : .clear, in: Capsule())
+                        }
+                        .disabled(model.busy)
+                        .accessibilityAddTraits(take.rejected ? .isSelected : [])
+                        .help(keys.help(take.rejected ? "NG を外す" : "NG にする", .reject))
+                    }
                     Button { Task { await model.toggleFavorite() } } label: {
                         Image(systemName: chosen.favorite ? "star.fill" : "star")
                             .foregroundStyle(chosen.favorite ? colors.accent : colors.secondary)
@@ -474,6 +494,16 @@ struct LibraryView: View {
                                      hint: keys.help("再生・一時停止", .preview), toggle: model.togglePlayback)
                 }
                 if model.busy { ProgressView().controlSize(.small) }
+            }
+            if model.query.takeMark != nil || model.query.shorterThan != nil {
+                HStack {
+                    if let mark = model.query.takeMark {
+                        Button { model.query.takeMark = nil } label: { Label(mark.rawValue, systemImage: "xmark.circle") }
+                    }
+                    if let seconds = model.query.shorterThan {
+                        Button { model.query.shorterThan = nil } label: { Label("\(seconds) 秒未満", systemImage: "xmark.circle") }
+                    }
+                }.font(.callout).foregroundStyle(colors.accent)
             }
             if model.query.missingSource {
                 Button { model.query.missingSource = false } label: {
@@ -671,10 +701,22 @@ struct LibraryView: View {
                     }.disabled(model.busy)
                 }
                 if model.chosen.count > 1 {
-                    Text("\(model.chosen.count) 件を選択中").font(.title3.bold())
+                    if model.library == .footage {
+                        Text(TakeSummary(model.chosen).label).font(.title3.bold()).monospacedDigit()
+                    } else {
+                        Text("\(model.chosen.count) 件を選択中").font(.title3.bold())
+                    }
                     ForEach(model.chosen) { item in
-                        Label(item.rowTitle, systemImage: MediaType(item.file).icon)
-                            .lineLimit(1).truncationMode(.middle).help(item.file.path)
+                        HStack {
+                            Label(item.rowTitle, systemImage: MediaType(item.file).icon)
+                                .lineLimit(1).truncationMode(.middle).help(item.file.path)
+                            if model.library == .footage {
+                                Spacer(minLength: 1)
+                                Button { select(item, flags: .command) } label: {
+                                    Image(systemName: "minus.circle").foregroundStyle(colors.secondary)
+                                }.accessibilityLabel(item.rowTitle + " を選択から外す")
+                            }
+                        }
                     }
                 } else if let item = model.selected {
                     let type = MediaType(item.file)

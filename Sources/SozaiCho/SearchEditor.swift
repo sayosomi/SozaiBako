@@ -46,6 +46,18 @@ struct SearchEditor: View {
                 }
                 Toggle("配布元未登録", isOn: $form.query.missingSource)
             }
+            if model.library == .footage {
+                Picker("印", selection: $form.query.takeMark) {
+                    Text("すべて").tag(nil as TakeMark?)
+                    ForEach(TakeMark.allCases, id: \.self) { mark in Text(mark.rawValue).tag(Optional(mark)) }
+                }
+                Picker("長さ", selection: $form.query.shorterThan) {
+                    Text("指定なし").tag(nil as Int?)
+                    ForEach([5, 10, 15, 30, 60, 120, 300], id: \.self) { limit in
+                        Text("\(limit) 秒未満").tag(Optional(limit))
+                    }
+                }
+            }
             Toggle("お気に入りのみ", isOn: $form.query.favoritesOnly)
             Divider()
             TextField("検索の名前", text: $form.name).textFieldStyle(.roundedBorder)

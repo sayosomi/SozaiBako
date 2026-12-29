@@ -80,6 +80,7 @@ struct TakeTile: View {
             .accessibilityLabel(item.rowTitle)
             .accessibilityAddTraits(active ? .isSelected : [])
             HStack(spacing: 5) {
+                if item.take?.rejected == true { Text("NG").bold().foregroundStyle(colors.warning) }
                 if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
                 Text(item.rowTitle).lineLimit(1).truncationMode(.middle).help(item.file.lastPathComponent)
                 Spacer(minLength: 0)

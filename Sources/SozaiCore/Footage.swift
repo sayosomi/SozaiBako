@@ -10,6 +10,7 @@ public struct TakeInfo: Equatable, Codable, Sendable {
     public let recorded: Date?
     public let duration: Double?
     public internal(set) var label = TakeLabel()
+    public internal(set) var rejected = false
     let modified: Date?
     let bytes: Int?
     private enum CodingKeys: CodingKey { case recorded, duration, modified, bytes }
@@ -29,7 +30,7 @@ public struct TakeInfo: Equatable, Codable, Sendable {
         }
         try Task.checkCancellation()
         return Self(recorded: date, duration: length.flatMap { $0.isFinite && $0 > 0 ? $0 : nil },
-                    label: previous?.label ?? TakeLabel(),
+                    label: previous?.label ?? TakeLabel(), rejected: previous?.rejected ?? false,
                     modified: fileInfo?.contentModificationDate, bytes: fileInfo?.fileSize)
     }
 }

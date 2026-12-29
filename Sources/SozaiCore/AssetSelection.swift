@@ -19,6 +19,13 @@ public struct AssetSelection: Sendable {
         chosen.first { $0.id == focus } ?? chosen.first
     }
 
+    public mutating func selectGroup(_ entries: [Asset]) {
+        ids = Set(entries.map(\.id))
+        focus = entries.first?.id
+        anchor = focus
+        cleared = ids.isEmpty
+    }
+
     public mutating func select(_ id: Int64, in visible: [Asset], extend: Bool = false, toggle: Bool = false) {
         guard let index = visible.firstIndex(where: { $0.id == id }) else { return }
         let prior = items(in: visible)

@@ -133,6 +133,9 @@ public actor Catalog {
             CREATE TABLE IF NOT EXISTS takes (
                 id INTEGER PRIMARY KEY REFERENCES assets(id), metadata TEXT NOT NULL,
                 label TEXT NOT NULL DEFAULT '{"name":"","note":""}'
+            );
+            CREATE TABLE IF NOT EXISTS take_marks (
+                id INTEGER PRIMARY KEY REFERENCES takes(id), rejected INTEGER NOT NULL
             )
             """)
         db = connection
@@ -262,12 +265,27 @@ extension Catalog {
 
 extension Catalog {
     // 撮影日時の再解析と手入力のメモは独立して更新する。
+    @discardableResult
+    public func toggleRejected(id: Int64) throws -> Bool {
+        let rows = try db.query("""
+            INSERT INTO take_marks(id, rejected)
+                SELECT id, 1 FROM takes INNER JOIN assets USING(id) WHERE id=? AND area=?
+            ON CONFLICT(id) DO UPDATE SET rejected=NOT rejected RETURNING rejected
+            """, [String(id), Library.footage.rawValue]) { sqlite3_column_int($0, 0) != 0 }
+        guard let value = rows.first else { throw CatalogError.unknownRecord }
+        return value
+    }
+
     func takeRecords() throws -> [Int64: TakeInfo] {
-        let rows = try db.query("SELECT id, metadata, label FROM takes") { row -> (Int64, TakeInfo) in
+        let rows = try db.query("""
+            SELECT id, metadata, label, COALESCE(rejected,0)
+            FROM takes LEFT JOIN take_marks USING(id)
+            """) { row -> (Int64, TakeInfo) in
             guard let bytes = sqlite3_column_text(row, 1), let label = sqlite3_column_text(row, 2)
             else { throw CatalogError.invalidRow }
             let decoder = JSONDecoder()
             var record = try decoder.decode(TakeInfo.self, from: Data(String(cString: bytes).utf8))
+            record.rejected = sqlite3_column_int(row, 3) != 0
             record.label = try decoder.decode(TakeLabel.self, from: Data(String(cString: label).utf8))
             return (sqlite3_column_int64(row, 0), record)
         }
