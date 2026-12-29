@@ -33,7 +33,7 @@ struct ExportStamp: Codable, Equatable, Sendable {
 struct ExportPair: Codable, Equatable, Sendable {
     let video: ExportStamp
     let timeline: ExportStamp
-    var manual = false
+    var manual: Bool?
 
     func unchanged() -> Bool {
         (try? ExportStamp(video.url)) == video && (try? ExportStamp(timeline.url)) == timeline
@@ -59,7 +59,7 @@ extension Catalog {
             guard let drt = version.drt, timelines.contains(where: { $0.path == drt.path }),
                   let value = try exportRecord(version.id), !value.isEmpty else { continue }
             let pair = try JSONDecoder().decode(ExportPair.self, from: Data(value.utf8))
-            if pair.manual && pair.unchanged() { return true }
+            if pair.manual == true && pair.unchanged() { return true }
         }
         return false
     }
@@ -96,7 +96,7 @@ extension Catalog {
         var result = ExportReport()
         let inventory = Inventory.read(.works, folders: scope, timelines: true)
         guard inventory.state == .ready else { return result }
-        let versions = try versionList()
+        let versions = try rawVersions()
         let groups = Dictionary(grouping: inventory.files, by: { $0.deletingPathExtension().path })
         var pending = [ExportPair]()
         for group in groups.values {
@@ -140,7 +140,7 @@ extension Catalog {
                 continue
             }
             // 待機中に版を手で変更した場合にも、最新の関連付けを優先する。
-            let latest = try versionList()
+            let latest = try rawVersions()
             switch try decision(pair, versions: latest) {
             case .skip: continue
             case .conflict: result.conflicts.append(drt)

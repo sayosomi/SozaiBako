@@ -146,6 +146,9 @@ public actor Catalog {
                 id INTEGER PRIMARY KEY REFERENCES assets(id), work INTEGER NOT NULL REFERENCES works(id),
                 name TEXT NOT NULL DEFAULT '完成版', drt TEXT NOT NULL DEFAULT ''
             );
+            CREATE TABLE IF NOT EXISTS usage_reports (
+                version INTEGER PRIMARY KEY REFERENCES versions(id), report TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS exports (
                 version INTEGER PRIMARY KEY REFERENCES versions(id), pair TEXT NOT NULL
             );

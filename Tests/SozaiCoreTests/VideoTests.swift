@@ -2,7 +2,7 @@ import AVFoundation
 import SozaiCore
 import Testing
 
-func makeMovie(_ file: URL, vertical: Bool) async throws {
+func makeMovie(_ file: URL, vertical: Bool, frames: Int = 1) async throws {
     let width = 320, height = 160
     let writer = try AVAssetWriter(url: file, fileType: .mov)
     let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -20,7 +20,15 @@ func makeMovie(_ file: URL, vertical: Bool) async throws {
     CVPixelBufferLockBaseAddress(pixels, [])
     memset(CVPixelBufferGetBaseAddress(pixels), 0x55, CVPixelBufferGetDataSize(pixels))
     CVPixelBufferUnlockBaseAddress(pixels, [])
-    try #require(adaptor.append(pixels, withPresentationTime: .zero))
+    let deadline = ContinuousClock.now + .seconds(8)
+    for n in 0..<frames {
+        while !input.isReadyForMoreMediaData && writer.status == .writing && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(input.isReadyForMoreMediaData)
+        let time = CMTime(value: Int64(n), timescale: CMTimeScale(frames * 4))
+        try #require(adaptor.append(pixels, withPresentationTime: time))
+    }
     input.markAsFinished()
     writer.endSession(atSourceTime: CMTime(value: 1, timescale: 4))
     await writer.finishWriting()

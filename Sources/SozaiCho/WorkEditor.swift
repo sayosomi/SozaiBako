@@ -131,7 +131,7 @@ struct WorkCard: View {
                     Text(item.rowTitle).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                 }
                 Text(item.work == nil ? "未登録 · " + item.file.deletingLastPathComponent().lastPathComponent
-                     : "\(item.versions.count) 版  ·  履歴未登録")
+                     : "\(item.versions.count) 版  ·  " + (item.versions.first { $0.video == video }?.history.summary ?? "履歴未登録"))
                     .lineLimit(1)
                     .foregroundStyle(colors.secondary).font(.caption)
             }
@@ -169,7 +169,9 @@ struct WorkDetails: View {
             }
             if let work = item.work {
                 VersionControls(model: model, item: item, colors: colors, edit: editVersion).disabled(model.busy)
-                Label("履歴未登録", systemImage: "clock").foregroundStyle(colors.secondary)
+                if let version = model.version(for: item) {
+                    UsageSummary(history: version.history, colors: colors)
+                }
                 Text("編集プロジェクト").font(.caption.bold()).foregroundStyle(colors.secondary)
                 Text(work.hasProject ? work.project : "保管先未登録").textSelection(.enabled)
                 if !work.memo.isEmpty {

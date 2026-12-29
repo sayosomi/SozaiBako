@@ -316,12 +316,13 @@ final class LibraryModel: ObservableObject {
 
     private func scheduleExports() {
         detection?.cancel()
-        guard folders.paths[.works] != nil else { return }
+        guard catalog != nil else { return }
         detection = Task { [weak self] in
             do {
                 try await Task.sleep(for: .milliseconds(550))
                 guard let self, let catalog = self.catalog else { return }
                 let report = try await catalog.detectExports()
+                try await catalog.refreshUsage()
                 try Task.checkCancellation()
                 self.exportReport = report
                 self.exportError = false
