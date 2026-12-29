@@ -106,7 +106,9 @@ final class LibraryModel: ObservableObject {
         guard let work, work.work != nil, !busy else { return }
         preview.stop()
         reviewing = review
-        destination = query.uncheckedPlatform ?? .youtube
+        let focus = query.firstReview(in: work, preferred: version(for: work)?.id)
+        destination = focus?.platform ?? query.uncheckedPlatform ?? .youtube
+        if let focus { activeVersions[work.id] = focus.version }
         historyWork = work.id
     }
 

@@ -31,7 +31,15 @@ func platformChecks() async throws {
     #expect(try await checkOf(next, short, .youtube).outstanding.first?.source.asset == b)
     var q = LibraryQuery()
     q.uncheckedPlatform = .youtube
-    #expect(try await q.results(in: next.scan(.works).items).map(\.id) == [work])
+    let result = try await q.results(in: next.scan(.works).items)
+    #expect(result.map(\.id) == [work])
+    let hit = try #require(result.first)
+    let focus = try #require(q.firstReview(in: hit, preferred: work))
+    #expect(focus.platform == .youtube && focus.version == short)
+    var all = LibraryQuery()
+    all.workFilter = .review
+    let across = try #require(all.firstReview(in: hit, preferred: work))
+    #expect(across.platform == .niconico && across.version == work)
     try await db.saveLicense(documented(), for: .asset(b), confirming: true)
     let second = try await checkOf(db, short, .youtube)
     try await db.review(second, item: #require(second.items.first), checked: true)

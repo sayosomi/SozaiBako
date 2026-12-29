@@ -97,3 +97,18 @@ extension Catalog {
                          keys + [json]) { _ in () }
     }
 }
+
+public extension LibraryQuery {
+    /// 絞り込みに合う版を優先する。現在の版も対象なら切り替えない。
+    func firstReview(in item: Asset, preferred: Int64?) -> PublicationCheck? {
+        guard workFilter == .review || uncheckedPlatform != nil else { return nil }
+        let platforms = uncheckedPlatform.map { [$0] } ?? Platform.allCases
+        let ordered = item.versions.filter { $0.id == preferred } + item.versions.filter { $0.id != preferred }
+        for version in ordered {
+            for platform in platforms {
+                if let check = version.checks[platform], check.needsReview { return check }
+            }
+        }
+        return nil
+    }
+}
