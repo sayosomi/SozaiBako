@@ -152,6 +152,7 @@ struct WorkCard: View {
 
 struct WorkDetails: View {
     @ObservedObject var model: LibraryModel
+    let openUsage: () -> Void
     let editVersion: (WorkVersion?) -> Void
     let item: Asset
     let colors: Palette
@@ -170,6 +171,9 @@ struct WorkDetails: View {
             if let work = item.work {
                 VersionControls(model: model, item: item, colors: colors, edit: editVersion).disabled(model.busy)
                 if let version = model.version(for: item) {
+                    Button(action: openUsage) {
+                        Label("使用素材を開く", systemImage: "list.bullet.rectangle")
+                    }.foregroundStyle(colors.accent)
                     UsageSummary(history: version.history, colors: colors)
                 }
                 Text("編集プロジェクト").font(.caption.bold()).foregroundStyle(colors.secondary)

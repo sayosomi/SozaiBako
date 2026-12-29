@@ -6,6 +6,8 @@ Mac 1 台、モニター 1 枚で DaVinci Resolve を使う個人向けの素材
 
 > **開発中**　以下は目標の使い方。実装済みの範囲は [GitHub の進捗](https://github.com/sayosomi/sozai-cho/milestones) で確認できる。
 
+[v0.4 の作品ガイド](docs/works.md) に、完成版 DRT の検出、使用素材の照合、過去作への手動追加、作品と素材の往復をまとめた。
+
 [v0.3 の撮影映像ガイド](docs/footage.md) に、短いテイクの比較・絞り込み・選択と動作確認の結果をまとめた。
 
 [v0.2 の変更点と更新方法](docs/organize.md) で取り込み・一括編集・左パネル・検索の使い方を確認できる。

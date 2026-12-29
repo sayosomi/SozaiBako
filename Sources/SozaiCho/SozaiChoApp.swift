@@ -87,6 +87,61 @@ final class LibraryModel: ObservableObject {
     @Published var info: InfoSession?
     @Published var groupSession: GroupSession?
     @Published var workSession: WorkSession?
+    @Published var historyWork: Int64?
+    private struct Location {
+        let library: Library
+        let query: LibraryQuery
+        let selection: AssetSelection
+        let scroll: Int64?
+        let active: [Int64: Int64]
+        let historyWork: Int64?
+    }
+    @Published private var trail = [Location]()
+    var canGoBack: Bool { !trail.isEmpty }
+
+    func openHistory(_ work: Asset?) {
+        guard let work, work.work != nil, !busy else { return }
+        preview.stop()
+        historyWork = work.id
+    }
+
+    func follow(_ area: Library, id: Int64, version: Int64? = nil) async {
+        guard !busy else { return }
+        let previous = Location(library: library, query: query, selection: selection, scroll: scrollID,
+                                active: activeVersions, historyWork: historyWork)
+        trail.append(previous)
+        historyWork = nil
+        await switchTo(area, following: true)
+        guard visible.contains(where: { $0.id == id }) else {
+            await goBack()
+            errorMessage = "移動先の原本が見つかりません。登録先と接続を確認してください。"
+            return
+        }
+        selection.select(id, in: visible)
+        revealID = id
+        showsDetails = true
+        if let version { activeVersions[id] = version }
+    }
+
+    func goBack() async {
+        guard !busy, let previous = trail.popLast() else { return }
+        await switchTo(previous.library, following: true)
+        activeVersions = previous.active
+        query = previous.query
+        selection = previous.selection
+        scrollID = previous.scroll ?? selected?.id
+        revealID = scrollID
+        historyWork = previous.historyWork
+    }
+
+    func updateUsage(_ id: Int64, key: String?, action: UsageAction) async throws {
+        guard let catalog, !busy else { throw CatalogError.unknownRecord }
+        busy = true
+        defer { busy = false }
+        try await catalog.editUsage(id, replacing: key, action: action)
+        results[.works] = try await catalog.scan(.works)
+    }
+
     @Published var versionSession: VersionSession?
     @Published var activeVersions: [Int64: Int64] = [:]
 
@@ -260,8 +315,9 @@ final class LibraryModel: ObservableObject {
         enlarged = selected
     }
 
-    func switchTo(_ next: Library) async {
+    func switchTo(_ next: Library, following: Bool = false) async {
         guard !busy else { return }
+        if !following { trail.removeAll() }
         library = next
         intakeNotice = nil
         selection = AssetSelection()
@@ -329,7 +385,16 @@ final class LibraryModel: ObservableObject {
                 if report.retry { self.scheduleExports(); return }
                 while self.busy { try await Task.sleep(for: .milliseconds(150)) }
                 try Task.checkCancellation()
-                if self.library == .works { await self.reload(checkExports: false) }
+                if self.library == .works {
+                    await self.reload(checkExports: false)
+                } else if let visibleScan = self.results[self.library] {
+                    // 素材の原本や撮影メタデータを走査し直さずに、逆引きと保存した検索を更新する。
+                    self.busy = true
+                    defer { self.busy = false }
+                    let updated = try await catalog.addingAppearances(visibleScan)
+                    try Task.checkCancellation()
+                    if updated.items != visibleScan.items { self.results[self.library] = updated }
+                }
             } catch {
                 if !Task.isCancelled { self?.exportError = true }
             }

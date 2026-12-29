@@ -8,7 +8,8 @@ public struct SourceUse: Codable, Equatable, Identifiable, Sendable {
     public let library: Library?
     public let reason: String?
     public internal(set) var count: Int
-    public var name: String { path.map { ($0 as NSString).lastPathComponent } ?? id }
+    public internal(set) var title: String?
+    public var name: String { title ?? path.map { ($0 as NSString).lastPathComponent } ?? id }
 }
 
 public struct UsageHistory: Codable, Equatable, Sendable {
@@ -17,11 +18,12 @@ public struct UsageHistory: Codable, Equatable, Sendable {
     public internal(set) var warning: String?
     public internal(set) var recorded: Date?
 
-    public var used: [SourceUse] { automatic.filter { $0.reason == nil && $0.asset != nil } }
-    public var pending: [SourceUse] { automatic.filter { $0.reason != nil || $0.asset == nil } }
+    public internal(set) var edits: [String: UseEdit]?
+    public var used: [SourceUse] { resolved.filter { $0.reason == nil } }
+    public var pending: [SourceUse] { resolved.filter { $0.reason != nil } }
     public var summary: String {
         if warning != nil { return "履歴を要確認" }
-        if recorded == nil { return "履歴未登録" }
+        if recorded == nil && used.isEmpty { return "履歴未登録" }
         return "使用 \(used.count) 件" + (pending.isEmpty ? "" : " · 要確認 \(pending.count) 件")
     }
 }

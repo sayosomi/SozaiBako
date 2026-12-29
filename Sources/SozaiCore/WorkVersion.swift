@@ -35,10 +35,11 @@ public enum VersionError: Error { case invalidTimeline, duplicateTimeline }
 
 extension Catalog {
     public func versionList() throws -> [WorkVersion] {
-        let history = try usageReports()
+        let history = try usageReports(), edits = try usageEdits()
         return try rawVersions().map { version in
             var value = version
             value.history = history[version.id] ?? UsageHistory()
+            value.history.edits = edits[version.id]
             return value
         }
     }

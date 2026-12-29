@@ -46,6 +46,12 @@ struct SearchEditor: View {
                 }
                 Toggle("配布元未登録", isOn: $form.query.missingSource)
             }
+            if model.library != .works {
+                Picker("使用履歴", selection: $form.query.usage) {
+                    Text("指定なし").tag(nil as UsageFilter?)
+                    ForEach(UsageFilter.allCases, id: \.self) { filter in Text(filter.rawValue).tag(Optional(filter)) }
+                }
+            }
             if model.library == .works {
                 Picker("表示", selection: $form.query.workFilter) {
                     Text("すべての作品").tag(nil as WorkFilter?)

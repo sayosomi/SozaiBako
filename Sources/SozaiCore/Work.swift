@@ -19,11 +19,13 @@ public enum WorkError: Error { case notVideo, otherLibrary, duplicate, invalidNa
 
 public enum WorkFilter: String, CaseIterable, Codable, Sendable {
     case candidates = "未登録の動画"
+    case noHistory = "履歴未登録"
     case noProject = "編集データ未登録"
 
     public func matches(_ asset: Asset) -> Bool {
         switch self {
         case .candidates: asset.work == nil
+        case .noHistory: asset.versions.contains { $0.history.recorded == nil && $0.history.used.isEmpty }
         case .noProject: asset.work?.hasProject == false
         }
     }
