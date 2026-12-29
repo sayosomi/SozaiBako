@@ -6,8 +6,7 @@ struct InfoFields: View {
     let recent: [SourcePair]
     let assets: [Asset]
     let filling: Bool
-    let focus: AssetField?
-    @FocusState private var focused: AssetField?
+    let focused: FocusState<AssetField?>.Binding
     private var sources: Int { assets.filter { $0.author.isEmpty && $0.source.isEmpty }.count }
     private var dates: Int { assets.filter { $0.acquired.isEmpty }.count }
     private var shoot: Bool { assets.first?.library == .footage }
@@ -52,7 +51,7 @@ struct InfoFields: View {
                     }
                 }.controlSize(.small)
             }
-        }.onAppear { focused = focus }
+        }
     }
 
     private func line(_ key: AssetField) -> some View {
@@ -63,7 +62,7 @@ struct InfoFields: View {
             TextField(key.hint, text: binding, axis: key == .note ? .vertical : .horizontal)
                 .lineLimit(key == .note ? 2...4 : 1...1)
                 .textFieldStyle(.roundedBorder).accessibilityLabel(title)
-                .focused($focused, equals: key)
+                .focused(focused, equals: key)
         }
     }
 }

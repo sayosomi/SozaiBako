@@ -55,6 +55,7 @@ final class InfoSession: ObservableObject, Identifiable {
 struct InfoEditor: View {
     @ObservedObject var session: InfoSession
     @ObservedObject var model: LibraryModel
+    @FocusState private var focused: AssetField?
     private var bulk: Bool { session.draft.ids.count > 1 }
 
     private var canSave: Bool { !model.busy && !session.saving && !session.changes.isEmpty }
@@ -79,7 +80,7 @@ struct InfoEditor: View {
                 ForEach(AssetField.allCases, id: \.self) { row($0) }
             } else {
                 InfoFields(values: bulk ? $session.blanks : $session.draft.fields, recent: session.recent,
-                           assets: session.assets, filling: bulk, focus: session.focus)
+                           assets: session.assets, filling: bulk, focused: $focused)
             }
             if !session.shoot {
                 Text("配布元には公開ページを使い、認証情報や期限付きリンクは含めないでください。利用条件の確認状態は変わりません。")
@@ -95,6 +96,7 @@ struct InfoEditor: View {
                     .disabled(!canSave)
             }
         }
+        .onAppear { focused = session.focus }
         .task {
             if !session.shoot { session.recent = (try? await model.catalog?.recentSources(in: model.items)) ?? [] }
         }

@@ -140,7 +140,7 @@ extension Catalog {
         }
     }
 
-    private func linkSet(_ ids: [Int64], name: String?) throws {
+    func linkSet(_ ids: [Int64], name: String?) throws {
         for id in ids {
             if let name {
                 let rows = try db.query("""

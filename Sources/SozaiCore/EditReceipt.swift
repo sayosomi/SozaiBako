@@ -14,7 +14,8 @@ public struct AssetChange: Sendable {
 
 public struct EditReceipt: Sendable {
     let changes: [AssetChange]
-    public var count: Int { changes.count }
+    var registration: RegistrationReceipt? = nil
+    public var count: Int { registration?.items.count ?? changes.count }
 }
 
 extension Catalog {
@@ -63,6 +64,7 @@ extension Catalog {
 
     public func undoEdit(_ receipt: EditReceipt) throws {
         try atomicEdit {
+            if let registration = receipt.registration { try undoRegistration(registration) }
             try writeChanges(receipt.changes, reversing: true)
         }
     }

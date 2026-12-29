@@ -115,6 +115,9 @@ struct LibraryView: View {
         .sheet(item: $model.appearances) { session in
             AppearancePicker(session: session, model: model, colors: colors, open: openAppearance)
         }
+        .sheet(item: Binding(get: { model.registration }, set: { if $0 == nil { model.postponeRegistration() } })) {
+            RegistrationEditor(session: $0, model: model, keys: keys, compact: panel.compact)
+        }
         .sheet(item: $model.tags) { TagEditor(session: $0, model: model) }
         .sheet(item: $model.info) { session in
             InfoEditor(session: session, model: model)
@@ -162,7 +165,7 @@ struct LibraryView: View {
     }
 
     private func perform(_ action: KeyAction) {
-        guard model.appearances == nil, model.licenseTarget == nil, model.historyWork == nil,
+        guard model.registration == nil, model.appearances == nil, model.licenseTarget == nil, model.historyWork == nil,
               model.info == nil, model.tags == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil,
               !model.setup, !keys.editing, !sidebarSettings.editing else { return }
         if model.enlarged != nil {
@@ -193,6 +196,10 @@ struct LibraryView: View {
         case .call: panel.call()
         case .openWork:
             if model.library == .works { panel.details = false; model.openHistory(model.selected) }
+            if model.library == .materials && !model.pending.isEmpty {
+                panel.details = false
+                model.beginRegistration(resume: model.paused != nil)
+            }
         case .conditions: toggleSearch()
         case .search:
             if panel.compact { sidebarSettings.searching = false }
@@ -724,18 +731,8 @@ struct LibraryView: View {
                     }
                 }.font(.callout).foregroundStyle(colors.blue)
             }
-            if model.library == .materials, !model.arrivals.isEmpty {
-                HStack {
-                    Label("\(model.arrivals.count) 件を取り込みました", systemImage: "tray.and.arrow.down")
-                        .lineLimit(1).foregroundStyle(colors.blue)
-                    Spacer()
-                    Button("あとで") { Task { await model.deferIntake() } }
-                    Button("今回を表示") {
-                        var query = LibraryQuery()
-                        query.inbox = .latest
-                        model.query = query
-                    }.foregroundStyle(colors.purple)
-                }.font(.callout).disabled(model.busy)
+            if model.library == .materials && !model.pending.isEmpty {
+                RegistrationNotice(model: model, keys: keys, colors: colors)
             }
             if let notice = model.intakeNotice {
                 Button { model.dismissIntakeNotice() } label: {

@@ -1,0 +1,140 @@
+import Foundation
+import SozaiCore
+import Testing
+
+private func waiting(_ tmp: TestStorage, count: Int = 3) async throws -> (Catalog, [Asset]) {
+    let db = try Catalog(locations: tmp.locations)
+    let root = try tmp.file("素材/既存.png").deletingLastPathComponent()
+    var folders = LibraryFolders()
+    try folders.choose(root, for: .materials)
+    try await db.save(folders)
+    _ = try await db.scan(.materials)
+    for index in 0..<count { _ = try tmp.file("素材/セット/絵\(index).png") }
+    return (db, try await db.scan(.materials).items.filter(InboxFilter.pending.matches))
+}
+
+@Test("50件から2件を範囲で外して登録。反転、未確認の共通条件、個別の保持、残りと取消")
+func intakeFifty() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, items) = try await waiting(tmp, count: 50)
+    var selection = RegistrationSelection(items)
+    #expect(selection.selected.count == 50)
+    selection.toggle(7)
+    selection.toggle(8, range: true)
+    #expect(selection.selected.count == 48)
+    selection.invert()
+    #expect(selection.selected == Set([items[7].id, items[8].id]))
+    selection.selectAll(false)
+    #expect(selection.selected.isEmpty)
+    selection.selectAll(true)
+    selection.toggle(1)
+    selection.toggle(0, range: true)
+    let first = items[2].id
+    try await db.edit([first], changes: [.tags: "背景", .note: "元", .author: "先着"])
+    var direct = LicenseRecord()
+    direct.clauses[0].terms = "個別"
+    try await db.saveLicense(direct, for: .asset(first), confirming: false)
+    let before = try await db.scan(.materials).items
+    var form = Registration()
+    form.name = "絵"
+    form.grouped = true
+    form.sameURL = true
+    form.fields[.source] = "https://example.org/pics"
+    form.fields[.author] = "作者"
+    form.fields[.note] = "追記"
+    form.add("春, 桜、背景，春")
+    form.terms = "規約を後で確認"
+    let targets = before.filter { selection.selected.contains($0.id) }
+    let receipt = try await db.registerBatch(form, items: targets)
+    #expect(receipt.count == 48)
+    let after = try await db.scan(.materials).items
+    #expect(after.filter(InboxFilter.pending.matches).count == 2)
+    #expect(after.filter(InboxFilter.latest.matches).count == 50)
+    let example = try #require(after.first { $0.id == first })
+    #expect(example.author == "先着" && example.source.isEmpty)
+    #expect(example.tags == "背景, 春, 桜" && example.note == "元\n追記")
+    let book = try await db.licenses()
+    #expect(book.memberships.count == 48)
+    #expect(book.effective(.asset(first))?.clauses.first?.terms == "個別")
+    let record = try #require(book.record(.group("絵")))
+    #expect(record.state == .unknown && record.clauses[0].terms == form.terms)
+    #expect(record.clauses[0].url == form.fields[.source])
+    let reopened = try Catalog(locations: tmp.locations)
+    #expect(try await reopened.scan(.materials).items == after)
+    try await db.undoEdit(receipt)
+    let restored = try await db.scan(.materials).items
+    #expect(restored.filter(InboxFilter.pending.matches).count == 50)
+    #expect(restored.map(\.tags) == before.map(\.tags))
+    #expect(restored.map(\.source) == before.map(\.source))
+    #expect(restored.map(\.note) == before.map(\.note))
+    #expect(try await db.licenses().groups.isEmpty)
+    #expect(try await db.licenses().memberships.isEmpty)
+    #expect(try await db.licenses().record(.asset(first))?.clauses.first?.terms == "個別")
+}
+
+@Test("規約の検証失敗、重複登録、別条件の同名セット、後の変更に対する取消は全件保全")
+func registrationRollback() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, items) = try await waiting(tmp)
+    var form = Registration()
+    form.grouped = true
+    form.name = "共通"
+    form.add("青")
+    form.termsURL = "URLではない"
+    await #expect(throws: InfoError.source) { _ = try await db.registerBatch(form, items: items) }
+    #expect(try await db.scan(.materials).items.filter(InboxFilter.pending.matches) == items)
+    form.termsURL = "https://example.org/terms"
+    let first = try await db.registerBatch(form, items: [items[0]])
+    await #expect(throws: RegistrationError.outdated) { _ = try await db.registerBatch(form, items: [items[0]]) }
+    form.terms = "変更"
+    await #expect(throws: LicenseError.duplicateSet) { _ = try await db.registerBatch(form, items: [items[1]]) }
+    form.terms = ""
+    let second = try await db.registerBatch(form, items: [items[1]])
+    await #expect(throws: RegistrationError.outdated) { try await db.undoEdit(first) }
+    try await db.undoEdit(second)
+    #expect(try await db.licenses().memberships == [items[0].id: "共通"])
+    var record = try #require(try await db.licenses().record(.group("共通")))
+    record.clauses[0].terms = "編集済み"
+    try await db.saveLicense(record, for: .group("共通"), confirming: false)
+    await #expect(throws: RegistrationError.outdated) { try await db.undoEdit(first) }
+    #expect(try await db.scan(.materials).items.filter(InboxFilter.pending.matches).count == 2)
+    #expect(try await db.licenses().memberships.count == 1)
+}
+
+@Test("セットなし登録、空の登録拒否、所属と後から入力した値を保護")
+func ungroupedRegistration() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, items) = try await waiting(tmp)
+    var form = Registration()
+    await #expect(throws: RegistrationError.empty) { _ = try await db.registerBatch(form, items: items) }
+    try await db.saveLicense(LicenseRecord(), for: .group("前"), confirming: false, newMembers: [items[0].id])
+    form.grouped = true
+    form.name = "後"
+    form.add("空")
+    await #expect(throws: RegistrationError.assigned) { _ = try await db.registerBatch(form, items: items) }
+    form.grouped = false
+    let receipt = try await db.registerBatch(form, items: items)
+    #expect(try await db.licenses().groups == ["前"])
+    #expect(try await db.licenses().memberships[items[0].id] == "前")
+    try await db.edit([items[2].id], changes: [.tags: "編集済み"])
+    await #expect(throws: CatalogError.unknownRecord) { try await db.undoEdit(receipt) }
+    #expect(try await db.scan(.materials).items.filter(InboxFilter.pending.matches).isEmpty)
+    #expect(try await db.assets(in: .materials).last?.tags == "編集済み")
+}
+
+@Test("下書きを閉じた後で最後のタグを消した素材は日付だけで登録済みにならない")
+func staleRegistration() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, items) = try await waiting(tmp)
+    try await db.edit(items.map(\.id), changes: [.tags: "一時"])
+    let paused = try await db.scan(.materials).items.filter(InboxFilter.pending.matches)
+    try await db.edit([items[2].id], changes: [.tags: ""])
+    let current = try await db.scan(.materials).items.filter(InboxFilter.pending.matches)
+    await #expect(throws: RegistrationError.outdated) { _ = try await db.registerBatch(Registration(), items: paused) }
+    await #expect(throws: RegistrationError.empty) { _ = try await db.registerBatch(Registration(), items: current) }
+    #expect(try await db.scan(.materials).items.filter(InboxFilter.pending.matches) == current)
+}

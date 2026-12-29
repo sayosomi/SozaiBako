@@ -63,13 +63,17 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var results: [Library: ScanResult] = [:] {
         didSet {
-            arrivals = results[.materials]?.items.filter { $0.arrival?.notify == true } ?? []
+            pending = results[.materials]?.items.filter(InboxFilter.pending.matches) ?? []
+            arrivals = pending.filter { $0.arrival?.notify == true }
             invalidateDurations()
             takeGroups = library == .footage ? TakeGroup.organize(items) : []
             updateList()
         }
     }
     private(set) var arrivals = [Asset]()
+    private(set) var pending = [Asset]()
+    @Published var registration: RegistrationSession?
+    @Published var paused: RegistrationSession?
     private(set) var revision = 0
     @Published private(set) var busy = false
     private(set) var catalog: Catalog?
@@ -334,7 +338,7 @@ final class LibraryModel: ObservableObject {
             try await catalog.undoEdit(last.receipt)
             undoStack.removeLast()
             repeated = last.previous
-            editMessage = "取り消しました · " + last.label
+            editMessage = "取り消しました · " + (last.label.components(separatedBy: " · ").first ?? last.label)
             busy = false
             await reload()
         } catch {
@@ -592,6 +596,76 @@ final class LibraryModel: ObservableObject {
         return panel.runModal() == .alertFirstButtonReturn
     }
 
+    var batchItems: [Asset] {
+        if query.inbox != nil { return visible.filter(InboxFilter.pending.matches) }
+        return arrivals.isEmpty ? pending : arrivals
+    }
+
+    func beginRegistration(resume: Bool = false) {
+        guard !busy, library == .materials, registration == nil else { return }
+        preview.stop()
+        if resume, let paused {
+            let current = Dictionary(uniqueKeysWithValues: pending.map { ($0.id, $0) })
+            let refreshed = paused.assets.map { current[$0.id] ?? $0 }
+            let draft = RegistrationSession(refreshed, among: items, root: folders.paths[.materials])
+            draft.form = paused.form
+            draft.selection = paused.selection
+            draft.newTag = paused.newTag
+            draft.cursor = paused.cursor
+            draft.editing = paused.editing
+            registration = draft
+            self.paused = nil
+        } else if !batchItems.isEmpty {
+            registration = RegistrationSession(batchItems, among: items, root: folders.paths[.materials])
+        }
+    }
+
+    func postponeRegistration() {
+        guard let registration, !registration.saving else { return }
+        paused = registration
+        self.registration = nil
+        var next = LibraryQuery()
+        next.inbox = .pending
+        query = next
+    }
+
+    func saveRegistration(_ session: RegistrationSession) async {
+        guard registration === session, !busy, !session.saving, let catalog else { return }
+        let items = session.selected
+        guard !items.isEmpty else { return }
+        session.saving = true
+        busy = true
+        defer { busy = false; session.saving = false }
+        do {
+            let available = Set(pending.map(\.id))
+            guard items.allSatisfy({ available.contains($0.id) }) else { throw RegistrationError.outdated }
+            var form = session.form
+            form.add(session.newTag)
+            let receipt = try await catalog.registerBatch(form, items: items)
+            let left = pending.count - receipt.count
+            let label = "\(receipt.count) 件に登録" + (left > 0 ? " · 残り \(left) 件" : "")
+            remember(receipt, label)
+            registration = nil
+            if let paused, !Set(paused.assets.map(\.id)).isDisjoint(with: items.map(\.id)) { self.paused = nil }
+            busy = false
+            await reload()
+        } catch InfoError.source {
+            session.error = "配布元・規約には認証情報のない公開ページの URL を入力してください。"
+        } catch InfoError.date {
+            session.error = "入手日は 2026-04-01 の形式で入力してください。"
+        } catch LicenseError.duplicateSet {
+            session.error = "同名のセットに別の出典や条件があります。別の名前にしてください。"
+        } catch LicenseError.invalidSet {
+            session.error = "配布セット名を入力してください。"
+        } catch RegistrationError.assigned {
+            session.error = "すでにセットに所属する素材があります。セットをオフにするか、対象から外してください。"
+        } catch RegistrationError.empty {
+            session.error = "配布元、作者、タグ、メモ、規約のいずれかを入力してください。"
+        } catch {
+            session.error = "登録できませんでした。最新の登録待ちを確認してください。"
+        }
+    }
+
     func deferIntake() async {
         guard !busy, let catalog, let entry = arrivals.first?.arrival else { return }
         busy = true
@@ -630,6 +704,7 @@ final class LibraryModel: ObservableObject {
         defer { busy = false }
         do {
             try await catalog.save(draft)
+            paused = nil
             undoStack.removeAll()
             repeated = TagEdit()
             editMessage = nil
