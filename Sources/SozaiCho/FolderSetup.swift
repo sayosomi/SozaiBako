@@ -3,6 +3,7 @@ import SwiftUI
 
 struct FolderSetup: View {
     @ObservedObject var model: LibraryModel
+    @StateObject private var backup = BackupSession()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -16,6 +17,8 @@ struct FolderSetup: View {
                 }
             }
             .background(.background, in: RoundedRectangle(cornerRadius: 12))
+            BackupControls(session: backup, catalog: model.catalog)
+                .disabled(model.draft != model.folders)
             if let message = model.setupError {
                 Text(message).foregroundStyle(.red)
             }
@@ -35,8 +38,8 @@ struct FolderSetup: View {
         }
         .padding(32)
         .frame(minWidth: 620, idealWidth: 760, maxWidth: 830, minHeight: 460)
-        .disabled(model.busy)
-        .interactiveDismissDisabled(model.busy || model.draft != model.folders)
+        .disabled(model.busy || backup.busy)
+        .interactiveDismissDisabled(model.busy || backup.busy || model.draft != model.folders)
     }
 
     private func folderRow(_ library: Library) -> some View {

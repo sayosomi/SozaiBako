@@ -4,9 +4,23 @@ import SwiftUI
 @main
 struct SozaiChoApp: App {
     @StateObject private var keys = KeyController()
+    private let restoreFailed: Bool
+
+    init() {
+        do {
+            try Catalog.activateRestore(at: .standard, defaults: .standard)
+            restoreFailed = false
+        } catch { restoreFailed = true }
+    }
+
     var body: some Scene {
         Window("素材帖", id: "library") {
-            LibraryView(keys: keys)
+            if restoreFailed {
+                Text("復元用コピーを開けません。素材帖を終了し、保管した SozaiCho フォルダに戻してください。")
+                    .padding(32)
+            } else {
+                LibraryView(keys: keys)
+            }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1080, height: 706)
