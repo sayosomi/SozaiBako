@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ja" data-theme="main">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src data:; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>素材帖｜通常モード・カスタマイズ</title>
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body>
+    <svg style="display: none" aria-hidden="true">
+      <symbol viewBox="0 0 24 24" id="i-pin">
+        <path d="M14.5 3l6.5 6.5-3.4 1-4.1 4.1-.6 5-8.5-8.5 5-.6 4.1-4.1z" fill="currentColor" />
+        <path d="m8.5 15.5-6 6" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-expand">
+        <path d="M14 4h6v6M4 14v6h6M20 4l-6.7 6.7M4 20l6.7-6.7" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-stack">
+        <path d="m2.5 7.5 9.5-5 9.5 5-9.5 5zM2.5 12.2l9.5 5 9.5-5M2.5 16.8l9.5 5 9.5-5" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-film">
+        <rect x="2" y="4" width="20" height="16" rx="2" />
+        <path d="M2 8h20M2 16h20M7 4v4m5-4v4m5-4v4M7 16v4m5-4v4m5-4v4" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-work">
+        <rect x="2" y="4.5" width="20" height="15" rx="3" />
+        <path d="M10 9v6l5-3z" fill="currentColor" stroke-width="1.2" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-search">
+        <circle cx="10.5" cy="10.5" r="7.2" />
+        <path d="m16 16 5.5 5.5" stroke-width="2.5" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-x"><path d="m6.5 6.5 11 11m0-11-11 11" stroke-width="2.5" /></symbol>
+      <symbol viewBox="0 0 24 24" id="i-star">
+        <path
+          d="m12 2.5 3.05 6.1 6.75.97-4.9 4.78 1.17 6.72L12 17.87l-6.07 3.2 1.17-6.72-4.9-4.78 6.75-.97z"
+        />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-more">
+        <circle cx="5" cy="12" r="1.5" fill="currentColor" />
+        <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+        <circle cx="19" cy="12" r="1.5" fill="currentColor" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-filter">
+        <path d="M3 6h3m5 0h10M3 17h10m5 0h3" />
+        <circle cx="8.5" cy="6" r="2.5" />
+        <circle cx="15.5" cy="17" r="2.5" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-chev"><path d="m6 9 6 6 6-6" stroke-width="2.3" /></symbol>
+      <symbol viewBox="0 0 24 24" id="i-play">
+        <path d="M6.5 4.8q0-1.1 1.1-.5l12 7q1 .65 0 1.4l-12 7q-1.1.65-1.1-.5z" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-pause">
+        <g stroke="none">
+          <rect x="5" y="3.5" width="5.2" height="17" rx="1.2" />
+          <rect x="13.8" y="3.5" width="5.2" height="17" rx="1.2" />
+        </g>
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-info">
+        <circle cx="12" cy="12" r="9.25" />
+        <path d="M12 11v5.7M12 7.5v.2" stroke-width="2.3" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-grid">
+        <g stroke-width="1.8">
+          <rect x="3.3" y="3.3" width="7" height="7" rx="1.3" />
+          <rect x="13.7" y="3.3" width="7" height="7" rx="1.3" />
+          <rect x="3.3" y="13.7" width="7" height="7" rx="1.3" />
+          <rect x="13.7" y="13.7" width="7" height="7" rx="1.3" />
+        </g>
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-list">
+        <path d="M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13" stroke-width="2.4" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-logo">
+        <path d="M3 7.3 12 3l9 4.3-9 4.2z" fill="currentColor" />
+        <path d="m3 11.9 9 4.3 9-4.3M3 16.6l9 4.3 9-4.3" stroke-width="2.1" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-folder">
+        <path d="M2.5 18V6a2 2 0 012-2h4l2.7 3h8.3a2 2 0 012 2v9a2 2 0 01-2 2h-15a2 2 0 01-2-2ZM3 10h18" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-photo">
+        <rect x="3" y="3.5" width="18" height="17" rx="3" />
+        <circle cx="8.5" cy="9" r="1.6" />
+        <path d="m4 19 5-5 2.5 2.4 5.5-6 4 4.5" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-wave">
+        <path d="M2 10v4m4-8v12m4-15v18m4-14v10m4-12v14m4-10v6" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-music">
+        <path d="M9 17.6V5l12-2v12.4M9 9l12-2" />
+        <ellipse cx="5.8" cy="18.4" rx="3.2" ry="2.55" />
+        <ellipse cx="17.8" cy="16.1" rx="3.2" ry="2.55" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-mic">
+        <rect x="9" y="2.5" width="6" height="12" rx="3" />
+        <path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-3 0h6" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-fx">
+        <path d="M10 4q0 8 8 8-8 0-8 9 0-9-8-9 8 0 8-8ZM18 2v6m-3-3h6m-2 11v5m-2.5-2.5h5" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-time">
+        <circle cx="12" cy="12" r="9.5" />
+        <path d="M12 6.5V12l3.5 2.2" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-tray">
+        <path d="m3 13 3-9h12l3 9v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zm0 0h5l1.5 3h5l1.5-3h5" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-book">
+        <path d="M12 6Q8 3 2 5v14q5-2 10 1 5-3 10-1V5q-6-2-10 1V20" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-shield">
+        <path d="M12 2c3 2 5.5 3 8 3.5v6C20 16 16 20 12 22c-4-2-8-6-8-10.5v-6C6.5 5 9 4 12 2Z" />
+        <path d="M12 8v4m0 3h.01" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-edit">
+        <path d="m15 5 4 4m-16 12 1-5L17 3a2.4 2.4 0 0 1 3.5 3.5l-13 13L3 21Z" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-min"><path d="M10 4v6H4m10 10v-6h6M4 4l6 6m10 10-6-6" /></symbol>
+      <symbol viewBox="0 0 24 24" id="i-side">
+        <rect x="2.5" y="4" width="19" height="16" rx="3" />
+        <path d="M14.6 4v16" />
+        <rect x="16.5" y="6" width="3" height="12" rx=".7" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-sort"><path d="M3 6h12M3 12h9M3 18h5m10-8v10m-3-3 3 3 3-3" /></symbol>
+      <symbol viewBox="0 0 24 24" id="i-plus"><path d="M12 4v16m-8-8h16" /></symbol>
+      <symbol viewBox="0 0 24 24" id="i-minus"><path d="M5 12h14" /></symbol>
+      <symbol viewBox="0 0 24 24" id="i-check"><path d="M4 12.5 10 18 20 6" /></symbol>
+      <symbol viewBox="0 0 24 24" id="i-sel">
+        <circle cx="12" cy="12" r="9.3" />
+        <path d="m7.5 12 3 3.3 6-6.6" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-sun">
+        <circle cx="12" cy="12" r="4.3" />
+        <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M17.6 6.4 19 5M5 19l1.4-1.4" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-moon">
+        <path d="M21 14A9.1 9.1 0 1 1 10 3a7.9 7.9 0 0 0 11 11Z" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-auto">
+        <rect x="2" y="4" width="20" height="13.5" rx="2" />
+        <path d="M12 17.5V21M7 21h10" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-next"><path d="M9 5l7 7-7 7" /></symbol>
+      <symbol viewBox="0 0 24 24" id="i-url">
+        <path
+          d="m10 14 4-4M7.5 11 4 14.5a4 4 0 0 0 5.5 5.6l3.6-3.6M11 7.5l3.5-3.6a4 4 0 0 1 5.6 5.6L16.5 13"
+        />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-arrow"><path d="M6 18 18 6M8 6h10v10" /></symbol>
+      <symbol viewBox="0 0 24 24" id="i-screen">
+        <rect x="2" y="4" width="20" height="14" rx="2" />
+        <path d="M8 22h8m-4-4v4" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-tag">
+        <path d="M3 4h8l10 10-7 7L3 10z" />
+        <circle cx="8" cy="8" r="1" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-note">
+        <path d="M4 4a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v11l-6 6H5a1 1 0 0 1-1-1zM14 21v-6h6M8 8h8M8 12h5" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-speaker">
+        <path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6m3-9q6 6 0 12" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-gear">
+        <path
+          d="M10 2h4l.7 2.7 2 .9 2.6-1.1 2 3.5-2.1 1.9.1 2.1 2.2 1.7-1.7 3.8-2.9-.5-1.6 1.4-.6 3H10l-.8-2.7-2.2-.9-2.6 1.1-2-3.5 2-2-.1-2.3-2-1.6 1.6-3.8 2.9.5 2-1.5Z"
+        />
+        <circle cx="12" cy="11.9" r="3.2" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-keyboard">
+        <rect x="1" y="5" width="22" height="14" rx="2.4" />
+        <path
+          d="M5 9h.2m3.2 0h.2m3.2 0h.2m3.2 0h.2m3.2 0h.2M5 12h.2m3.2 0h.2m3.2 0h.2m3.2 0h.2m3.2 0h.2M8 15.5h8"
+        />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-save"><path d="M5 4q0-1 1-1h12q1 0 1 1v17l-7-4-7 4z" /></symbol>
+      <symbol viewBox="0 0 24 24" id="i-grip">
+        <path d="M8 6h.1M8 12h.1M8 18h.1M15 6h.1M15 12h.1M15 18h.1" stroke-width="3" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="i-up"><path d="m6 15 6-6 6 6" /></symbol>
+      <symbol viewBox="0 0 24 24" id="i-undo"><path d="M4 5v6h6M4.5 10a8 8 0 1 1 1 6" /></symbol>
+      <symbol viewBox="0 0 24 24" id="i-trash">
+        <path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7" />
+      </symbol>
+    </svg>
+    <div id="window">
+      <header>
+        <div class="brand">
+          <div class="lights"><i></i><i></i><i></i></div>
+          <svg aria-hidden="true"><use href="#i-logo" /></svg>素材帖
+        </div>
+        <div class="switch">
+          <button aria-current="page" data-act="home">
+            <svg aria-hidden="true"><use href="#i-stack" /></svg>素材</button
+          ><button data-act="footage">
+            <svg aria-hidden="true"><use href="#i-film" /></svg>撮影映像</button
+          ><button data-act="works">
+            <svg aria-hidden="true"><use href="#i-work" /></svg>作品
+          </button>
+        </div>
+        <div class="tools">
+          <label class="search"
+            ><svg aria-hidden="true"><use href="#i-search" /></svg
+            ><input id="q" spellcheck="false" placeholder="素材を検索" autocomplete="off" /><span id="hint"
+              >⌘ F</span
+            ><button data-act="clear" hidden title="検索をクリア">
+              <svg aria-hidden="true"><use href="#i-x" /></svg></button
+          ></label>
+          <a
+            id="compact"
+            aria-label="コンパクトモードの見本を開く"
+            title="コンパクトモードの見本を開く"
+            href="compact.html"
+            target="_blank"
+            rel="noopener"
+            ><svg aria-hidden="true"><use href="#i-min" /></svg></a
+          ><button title="詳細の表示切替（⌘I）" data-act="side">
+            <svg aria-hidden="true"><use href="#i-side" /></svg>
+          </button>
+        </div>
+      </header>
+      <aside>
+        <nav id="nav"></nav>
+        <div class="appearance">
+          <button id="prefs" class="gear" data-open="side" title="サイドバーとショートカットの設定">
+            <svg aria-hidden="true"><use href="#i-gear" /></svg>設定
+          </button>
+          <div id="skin">
+            <button title="自動" aria-label="自動" data-mode="auto">
+              <svg aria-hidden="true"><use href="#i-auto" /></svg></button
+            ><button title="ダーク" aria-label="ダーク" data-mode="main">
+              <svg aria-hidden="true"><use href="#i-moon" /></svg></button
+            ><button title="ライト" aria-label="ライト" data-mode="dawn">
+              <svg aria-hidden="true"><use href="#i-sun" /></svg>
+            </button>
+          </div>
+        </div>
+      </aside>
+      <main>
+        <div class="bar">
+          <h1 id="cat"></h1>
+          <span id="amt"></span>
+          <div class="btools">
+            <button class="plain" id="query" data-open="search">
+              <svg aria-hidden="true"><use href="#i-filter" /></svg>検索条件</button
+            ><label title="並べ替え"
+              ><span id="order">追加日順</span><svg aria-hidden="true"><use href="#i-chev" /></svg
+              ><select id="sort" aria-label="並べ替え">
+                <option>追加日順</option>
+                <option>名前順</option>
+                <option>お気に入り順</option>
+              </select></label
+            >
+            <div id="layout">
+              <button data-layout="grid" title="グリッド">
+                <svg aria-hidden="true"><use href="#i-grid" /></svg></button
+              ><button data-layout="list" title="リスト">
+                <svg aria-hidden="true"><use href="#i-list" /></svg>
+              </button>
+            </div>
+            <button id="multi" data-act="multi">
+              <svg aria-hidden="true"><use href="#i-sel" /></svg>複数選択
+            </button>
+          </div>
+        </div>
+        <div id="summaryFilters" hidden></div>
+        <div id="collection" tabindex="0" aria-label="素材一覧"></div>
+      </main>
+      <section id="info" aria-label="素材の詳細"></section>
+      <footer>
+        <span id="summary"></span>
+        <div class="legends">
+          <span><kbd>↑ ↓ ← →</kbd> 選択</span><span><kbd>Space</kbd> プレビュー</span
+          ><span><kbd>⌘ I</kbd> 詳細</span>
+        </div>
+        <button class="sample" data-open="keys" title="ショートカットを変更">
+          <svg aria-hidden="true"><use href="#i-keyboard" /></svg>キー設定
+        </button>
+      </footer>
+    </div>
+    <dialog id="config" aria-labelledby="ctitle"></dialog>
+    <dialog id="preview"></dialog>
+    <div role="status" id="notice"></div>
+    <script src="sample.js"></script>
+    <script src="materials.js"></script>
+  </body>
+</html>

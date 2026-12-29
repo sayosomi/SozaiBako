@@ -48,3 +48,10 @@ build/
 *.lab
 *.band/
 *.zip
+
+# Keep the mock archive text-only
+/docs/mockups/*
+!/docs/mockups/*.html
+!/docs/mockups/*.js
+!/docs/mockups/*.css
+!/docs/mockups/*.md
