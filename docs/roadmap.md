@@ -2,7 +2,7 @@
 
 [仕様書](../README.md) ／ [開発手順](../AGENTS.md) ／ [進捗を見る](https://github.com/sayosomi/sozai-cho/milestones)
 
-[v1.0 の使い方と更新](guide.md) ／ [実機確認と性能測定](verification.md)
+[使い方と更新](guide.md) ／ [実機確認と性能測定](verification.md)
 
 小さな変更を 1 件ずつ試す。下の各行は GitHub のマイルストーンに対応する。現在の状態と完了条件は各 Issue に集約する。
 
@@ -16,6 +16,10 @@
 | [v0.4｜完成作品とDRT](https://github.com/sayosomi/sozai-cho/milestone/6) | 過去作は手動、新作は完成動画とDRTから版ごとに使用履歴を記録する。 | #26 〜 #31 |
 | [v0.5｜利用条件と投稿記録](https://github.com/sayosomi/sozai-cho/milestone/7) | YouTube、ニコニコ、X向けの確認と実際の投稿記録を残せる。 | #32 〜 #35 |
 | [v1.0｜保全と仕上げ](https://github.com/sayosomi/sozai-cho/milestone/8) | 実データを守りながら、移行・復旧・日常操作を一通り検証する。 | #36 〜 #38 |
+
+## v1.3 の入力補助
+
+[候補と複数編集](https://github.com/sayosomi/sozai-cho/issues/83) → [タグを再利用](https://github.com/sayosomi/sozai-cho/issues/84) → [出典・日付・メモ](https://github.com/sayosomi/sozai-cho/issues/85) → [登録待ち](https://github.com/sayosomi/sozai-cho/issues/86) → [まとめて登録](https://github.com/sayosomi/sozai-cho/issues/87) → [見本の保存と配布検証](https://github.com/sayosomi/sozai-cho/issues/88)
 
 ## 先に確かめること
 
