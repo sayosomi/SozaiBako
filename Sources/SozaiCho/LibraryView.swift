@@ -318,6 +318,11 @@ struct LibraryView: View {
                 }
                 if model.busy { ProgressView().controlSize(.small) }
             }
+            if panel.keyUnavailable {
+                Label("⌃⌥Space を登録できません。ほかのアプリとの競合を確認してください。",
+                      systemImage: "keyboard.badge.ellipsis")
+                    .foregroundStyle(colors.warning).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
             if let warning {
                 Label(warning, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(colors.warning).font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -389,7 +394,6 @@ struct LibraryView: View {
     }
 
     private var warning: String? {
-        if panel.keyUnavailable { return "⌃⌥Space を登録できません。ほかのアプリとの競合を確認してください。" }
         if model.dragFailed { return "渡せない原本があります。接続と保存場所を確認してください。" }
         if let message = model.errorMessage { return message }
         switch model.results[model.library]?.state {
@@ -500,7 +504,7 @@ struct LibraryView: View {
                 Button { panel.hide() } label: {
                     Label("隠す", systemImage: "chevron.down")
                 }
-                .help("隠して戻る（⌃⌥Space）")
+                .help(panel.keyUnavailable ? "隠して戻る" : "隠して戻る（⌃⌥Space）")
             } else {
                 ForEach(Appearance.allCases, id: \.self) { mode in
                     Button { appearance = mode } label: {
@@ -524,7 +528,11 @@ struct LibraryView: View {
                     .help("選んだ原本をまとめて渡す")
             }
             Spacer()
-            Text(panel.compact ? "⌃⌥Space" : "⌘ I　詳細の切り替え")
+            if !panel.compact {
+                Text("⌘ I　詳細の切り替え")
+            } else if !panel.keyUnavailable {
+                Text("⌃⌥Space")
+            }
         }
         .font(.callout).foregroundStyle(colors.secondary)
         .padding(.horizontal, 18).frame(height: 40).background(colors.surface)
