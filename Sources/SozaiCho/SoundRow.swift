@@ -1,12 +1,6 @@
 import SozaiCore
 import SwiftUI
 
-func clockText(_ seconds: Double) -> String {
-    guard seconds.isFinite, seconds >= 0, seconds < Double(Int.max) else { return "–:––" }
-    let total = Int(seconds)
-    return String(format: "%d:%02d", total / 60, total % 60)
-}
-
 @MainActor
 private final class WaveState: ObservableObject {
     @Published var wave: Waveform?
@@ -55,7 +49,9 @@ struct SoundRow: View {
                         Text(item.file.lastPathComponent).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 4)
                         if let wave = state.wave {
-                            Text((active ? clockText(position) + " / " : "") + clockText(wave.duration))
+                            let time = MediaTime.label(wave.duration)
+                            let current = MediaTime.label(position, precisionFor: wave.duration)
+                            Text(active ? current + " / " + time : time)
                                 .font(.caption).monospacedDigit().foregroundStyle(colors.secondary).fixedSize()
                         }
                     }

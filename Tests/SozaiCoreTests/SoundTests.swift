@@ -62,3 +62,13 @@ func onePlayer() async throws {
     for _ in 0..<80 where session.file != nil { try await Task.sleep(for: .milliseconds(50)) }
     #expect(session.player.currentItem == nil && session.failed == nil && !session.playing)
 }
+
+@Test("1秒未満のSEは長さと位置をミリ秒で区別する")
+func shortSoundLabels() {
+    #expect(MediaTime.label(0.005) == "5 ms")
+    #expect(MediaTime.label(0.25) == "250 ms")
+    #expect(MediaTime.label(0.08, precisionFor: 0.25) == "80 ms")
+    #expect(MediaTime.label(0, precisionFor: 0.25) == "0 ms")
+    #expect(MediaTime.label(0.25, precisionFor: 2) == "0:00")
+    #expect(MediaTime.label(61) == "1:01")
+}
