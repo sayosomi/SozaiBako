@@ -64,10 +64,10 @@ private let detailKeys: [(UInt16, String, KeyAction, MaterialDetail)] = [
 ]
 private let detailLayout = KeyboardLayout(Dictionary(uniqueKeysWithValues: detailKeys.map { ($0.0, $0.1) }))
 
-@Test("一覧から選んだ素材だけに詳細の6操作を送る。複数選択時は一括編集とセットの条件だけ")
+@Test("一覧から選んだ素材だけに詳細の基本6操作を送る。複数選択に応じて操作を絞る")
 func materialDetailKeys() {
     let config = Shortcuts()
-    #expect(Set(KeyAction.materialActions) == Set(detailKeys.map { $0.2 }))
+    #expect(Set(KeyAction.materialActions) == Set(detailKeys.map { $0.2 } + [.repeatTags, .undoEdit]))
     for (code, letter, action, detail) in detailKeys {
         #expect(config.bindings[action] == KeyBinding(.character(letter)))
         #expect(config.localAction(code: code, modifiers: [], layout: detailLayout,

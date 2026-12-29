@@ -130,6 +130,9 @@ final class LibraryModel: ObservableObject {
     private(set) var chosen: [Asset] = []
     @Published var dragFailed = false
     @Published var enlarged: Asset?
+    @Published private(set) var repeated = TagEdit()
+    @Published private(set) var undoStack: [(receipt: EditReceipt, previous: TagEdit, label: String)] = []
+    @Published var editMessage: String?
     @Published var tags: TagSession?
     @Published var info: InfoSession?
     @Published var appearances: AppearanceSession?
@@ -293,17 +296,47 @@ final class LibraryModel: ObservableObject {
         }
     }
 
-    func saveTags(_ session: TagSession) async {
-        guard session === tags, let catalog, !busy else { return }
+    private func remember(_ receipt: EditReceipt, _ label: String) {
+        undoStack.append((receipt, repeated, label))
+        if undoStack.count > 30 { undoStack.removeFirst() }
+        editMessage = label
+    }
+
+    func saveTags(_ session: TagSession? = nil) async {
+        guard session === tags, let catalog, !busy, library == .materials else { return }
+        let edit = session?.edit ?? repeated
+        let assets = session?.assets ?? chosen
         busy = true
+        defer { busy = false }
         do {
-            try await catalog.applyTags(session.edit, to: session.assets)
+            guard let receipt = try await catalog.applyTags(edit, to: assets) else {
+                editMessage = "すべてのタグが付いています"
+                return
+            }
+            remember(receipt, "\(receipt.count) 件のタグを変更")
+            repeated = edit.additionsOnly
             tags = nil
             busy = false
             await reload()
         } catch {
+            let error = "保存できませんでした。最新の一覧からやり直してください。"
+            if let session { session.error = error } else { editMessage = error }
+        }
+    }
+
+    func undoEdit() async {
+        guard library == .materials, let last = undoStack.last, let catalog, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await catalog.undoEdit(last.receipt)
+            undoStack.removeLast()
+            repeated = last.previous
+            editMessage = "取り消しました · " + last.label
             busy = false
-            session.error = "保存できませんでした。最新の一覧からやり直してください。"
+            await reload()
+        } catch {
+            editMessage = "記録が変わったか、取り消せませんでした"
         }
     }
 
@@ -578,6 +611,9 @@ final class LibraryModel: ObservableObject {
         defer { busy = false }
         do {
             try await catalog.save(draft)
+            undoStack.removeAll()
+            repeated = TagEdit()
+            editMessage = nil
             folders = draft
             observe()
             revision += 1
