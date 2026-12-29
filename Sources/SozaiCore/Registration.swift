@@ -96,22 +96,28 @@ extension Catalog {
             let rows = try db.query("""
                 UPDATE inbox SET pending=? WHERE folder=? AND asset=? AND batch=? AND pending=?
                 AND folder IN (SELECT id FROM inbox_roots WHERE path=?)
-                AND asset IN (SELECT id FROM assets WHERE area='materials' AND path=?)
+                AND asset IN (
+                    SELECT id FROM assets WHERE area='materials' AND path=?
+                    AND (?='undo' OR (source=? AND author=? AND note=? AND tags=? AND acquired=?))
+                )
                 RETURNING asset
                 """, [pending ? "1" : "0", String(entry.folder), String(item.id), entry.batch,
-                      pending ? "0" : "1", root, item.file.path]) { sqlite3_column_int64($0, 0) }
+                      pending ? "0" : "1", root, item.file.path, pending ? "undo" : "register",
+                      item.source, item.author, item.note, item.tags, item.acquired]) { sqlite3_column_int64($0, 0) }
             guard rows.first == item.id else { throw RegistrationError.outdated }
         }
     }
 
     /// 登録待ち・個別の情報・配布セットを一度に確定。既存の個別条件には触れない。
     public func registerBatch(_ form: Registration, items: [Asset]) throws -> EditReceipt {
-        let changes = try form.changes(items)
+        var changes = [AssetChange]()
         let group = form.grouped ? form.name.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         var created = false
         var revision: UUID?
         try atomicEdit {
+            // 変更しない項目も含めて台帳と一致した場合だけ、入力済みの情報を登録の根拠にする。
             try markPending(items, pending: false)
+            changes = try form.changes(items)
             try writeChanges(changes)
             if let group {
                 guard !group.isEmpty, !group.contains("\0") else { throw LicenseError.invalidSet }

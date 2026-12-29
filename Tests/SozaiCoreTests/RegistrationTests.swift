@@ -124,3 +124,17 @@ func ungroupedRegistration() async throws {
     #expect(try await db.scan(.materials).items.filter(InboxFilter.pending.matches).isEmpty)
     #expect(try await db.assets(in: .materials).last?.tags == "編集済み")
 }
+
+@Test("下書きを閉じた後で最後のタグを消した素材は日付だけで登録済みにならない")
+func staleRegistration() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, items) = try await waiting(tmp)
+    try await db.edit(items.map(\.id), changes: [.tags: "一時"])
+    let paused = try await db.scan(.materials).items.filter(InboxFilter.pending.matches)
+    try await db.edit([items[2].id], changes: [.tags: ""])
+    let current = try await db.scan(.materials).items.filter(InboxFilter.pending.matches)
+    await #expect(throws: RegistrationError.outdated) { _ = try await db.registerBatch(Registration(), items: paused) }
+    await #expect(throws: RegistrationError.empty) { _ = try await db.registerBatch(Registration(), items: current) }
+    #expect(try await db.scan(.materials).items.filter(InboxFilter.pending.matches) == current)
+}

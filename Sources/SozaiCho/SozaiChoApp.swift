@@ -605,7 +605,15 @@ final class LibraryModel: ObservableObject {
         guard !busy, library == .materials, registration == nil else { return }
         preview.stop()
         if resume, let paused {
-            registration = paused
+            let current = Dictionary(uniqueKeysWithValues: pending.map { ($0.id, $0) })
+            let refreshed = paused.assets.map { current[$0.id] ?? $0 }
+            let draft = RegistrationSession(refreshed, among: items, root: folders.paths[.materials])
+            draft.form = paused.form
+            draft.selection = paused.selection
+            draft.newTag = paused.newTag
+            draft.cursor = paused.cursor
+            draft.editing = paused.editing
+            registration = draft
             self.paused = nil
         } else if !batchItems.isEmpty {
             registration = RegistrationSession(batchItems, among: items, root: folders.paths[.materials])
