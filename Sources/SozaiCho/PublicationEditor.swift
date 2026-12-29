@@ -5,6 +5,7 @@ import SwiftUI
 private final class ReviewForm: ObservableObject {
     @Published var target: LicenseTarget?
     @Published var all = false
+    @Published var credits = false
     @Published var error: String?
     @Published var saving = false
 }
@@ -25,6 +26,11 @@ struct PublicationEditor: View {
             }
             if let error = form.error { Text(error).foregroundStyle(colors.warning) }
         }
+        .sheet(isPresented: $form.credits) {
+            if let check = version.checks[model.destination], let catalog = model.catalog {
+                CreditEditor(check: check, versionName: version.name, catalog: catalog, colors: colors)
+            }
+        }
         .sheet(item: $form.target) { target in
             if let catalog = model.catalog {
                 LicenseEditor(catalog: catalog, target: target) { Task { await model.reload() } }
@@ -39,6 +45,7 @@ struct PublicationEditor: View {
                 .font(.headline)
             Spacer()
             Toggle("確認済みも表示", isOn: $form.all)
+            Button("クレジット案") { form.credits = true }
         }
         Text("この版と投稿先で条件を確認した記録です。公開の可否はご自身で判断してください。")
             .font(.callout).foregroundStyle(colors.secondary)
