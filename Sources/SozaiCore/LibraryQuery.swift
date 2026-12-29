@@ -43,7 +43,10 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
             if terms.isEmpty { return true }
             var words = [item.file.lastPathComponent, media.name, item.title, item.tags,
                          item.author, item.source, item.acquired, item.note]
-            if let work = item.work { words += [work.name, work.memo, work.project] }
+            if let work = item.work {
+                words += [work.name, work.memo, work.project]
+                words += item.versions.flatMap { [$0.name, $0.video.lastPathComponent] }
+            }
             if let take = item.take { words += [take.label.name, take.label.note] }
             return terms.allSatisfy { term in
                 words.contains { $0.range(of: term, options: [.caseInsensitive, .widthInsensitive]) != nil }

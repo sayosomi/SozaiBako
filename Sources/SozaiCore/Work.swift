@@ -9,10 +9,13 @@ public struct WorkInfo: Codable, Equatable, Sendable {
     public var related: [URL] = []
 
     public init(video: URL) { name = video.deletingPathExtension().lastPathComponent }
-    public var hasProject: Bool { !project.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    public var hasProject: Bool {
+        let value = project.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !value.isEmpty && !value.lowercased().hasSuffix(".drt")
+    }
 }
 
-public enum WorkError: Error { case notVideo, otherLibrary, duplicate, invalidName }
+public enum WorkError: Error { case notVideo, otherLibrary, duplicate, invalidName, invalidProject }
 
 public enum WorkFilter: String, CaseIterable, Codable, Sendable {
     case candidates = "未登録の動画"
@@ -29,11 +32,16 @@ public enum WorkFilter: String, CaseIterable, Codable, Sendable {
 extension Catalog {
     func workList(_ scan: ScanResult) throws -> ScanResult {
         let registered = try works()
+        let versions = try versionList()
+        let grouped = Dictionary(grouping: versions, by: \.work)
+        let attached = Set(versions.map(\.id))
         let available = Set(scan.items.map(\.id))
         var output = [Asset]()
         for var item in try assets(in: .works) {
-            if let work = registered[item.id] { item.work = work }
-            else if !available.contains(item.id) { continue }
+            if let work = registered[item.id] {
+                item.work = work
+                item.versions = grouped[item.id] ?? []
+            } else if !available.contains(item.id) || attached.contains(item.id) { continue }
             output.append(item)
         }
         return ScanResult(state: scan.state, items: output)
@@ -45,15 +53,18 @@ extension Catalog {
         var detail = info
         detail.name = detail.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !detail.name.isEmpty else { throw WorkError.invalidName }
-        let existing = try works()
+        if detail.project.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasSuffix(".drt") {
+            throw WorkError.invalidProject
+        }
         if let id = editing {
+            let existing = try works()
             guard existing[id] != nil, try assets(in: .works).contains(where: { $0.id == id && $0.file == video })
             else { throw CatalogError.unknownRecord }
             try writeWork(detail, id: id)
             return id
         }
         let canonical = try workFile(video)
-        guard try !assets(in: .works).contains(where: { $0.file.path == canonical.path && existing[$0.id] != nil })
+        guard try !versionList().contains(where: { $0.video.path == canonical.path })
         else { throw WorkError.duplicate }
         return try registerWork(canonical, detail: detail)
     }

@@ -1,0 +1,98 @@
+import AVFoundation
+import SQLite3
+
+public struct WorkVersion: Identifiable, Equatable, Sendable {
+    public let id: Int64
+    public let work: Int64
+    public let video: URL
+    public let name: String
+    public let drt: URL?
+}
+
+public struct VideoInfo: Equatable, Sendable {
+    public let width: Int
+    public let height: Int
+    public let seconds: Double
+
+    public static func read(_ video: URL) async throws -> Self {
+        let source = AVURLAsset(url: video)
+        guard let track = try await source.loadTracks(withMediaType: .video).first
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
+        let rect = CGRect(origin: .zero, size: size).applying(transform)
+        let duration = try await source.load(.duration).seconds
+        guard rect.width > 0, rect.height > 0, rect.width < 1_000_000, rect.height < 1_000_000,
+              duration.isFinite, duration > 0 else { throw CocoaError(.fileReadCorruptFile) }
+        return Self(width: Int(rect.width.rounded()), height: Int(rect.height.rounded()), seconds: duration)
+    }
+}
+
+public enum VersionError: Error { case invalidTimeline, duplicateTimeline }
+
+extension Catalog {
+    public func versionList() throws -> [WorkVersion] {
+        try db.query("""
+            SELECT v.id,v.work,a.path,v.name,v.drt FROM versions v JOIN assets a ON v.id=a.id
+            ORDER BY v.work,(v.id=v.work) DESC,v.id
+            """) { row in
+                guard let file = sqlite3_column_text(row, 2), let name = sqlite3_column_text(row, 3),
+                      let timeline = sqlite3_column_text(row, 4) else { throw CatalogError.invalidRow }
+                let path = String(cString: timeline)
+                return WorkVersion(id: sqlite3_column_int64(row, 0), work: sqlite3_column_int64(row, 1),
+                                   video: URL(fileURLWithPath: String(cString: file), isDirectory: false),
+                                   name: String(cString: name),
+                                   drt: path.isEmpty ? nil : URL(fileURLWithPath: path, isDirectory: false))
+            }
+    }
+
+    func insertVersion(_ id: Int64, work: Int64, name: String, drt: URL?) throws {
+        let rows = try db.query("""
+            INSERT INTO versions(id,work,name,drt) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING RETURNING id
+            """, [String(id), String(work), name, drt?.path ?? ""]) { sqlite3_column_int64($0, 0) }
+        guard rows.first == id else { throw WorkError.duplicate }
+    }
+
+    private func validateTimeline(_ file: URL) throws -> URL {
+        guard file.isFileURL, file.pathExtension.lowercased() == "drt" else { throw VersionError.invalidTimeline }
+        let values = try file.resourceValues(forKeys: [.canonicalPathKey, .isRegularFileKey, .isSymbolicLinkKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true else { throw VersionError.invalidTimeline }
+        let path = values.canonicalPath ?? file.standardizedFileURL.path
+        let result = URL(fileURLWithPath: path, isDirectory: false)
+        if let area = try folders().owner(of: path), area != .works { throw VersionError.invalidTimeline }
+        if let area = try recordedArea(result), area != .works { throw VersionError.invalidTimeline }
+        return result
+    }
+
+    @discardableResult
+    public func saveVersion(work: Int64, video: URL, name: String, drt: URL?, editing: Int64? = nil) throws -> Int64 {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, !title.contains("\0") else { throw WorkError.invalidName }
+        let all = try versionList()
+        guard all.contains(where: { $0.work == work }) else { throw CatalogError.unknownRecord }
+        let current = all.first { $0.work == work && $0.id == editing }
+        let timeline = drt == current?.drt ? drt : try drt.map(validateTimeline)
+        if let timeline, all.contains(where: { $0.drt == timeline && $0.id != editing }) {
+            throw VersionError.duplicateTimeline
+        }
+        if let editing {
+            guard current?.video == video else { throw CatalogError.unknownRecord }
+            let rows = try db.query("UPDATE versions SET name=?,drt=? WHERE id=? AND work=? RETURNING id",
+                                    [title, timeline?.path ?? "", String(editing), String(work)]) {
+                sqlite3_column_int64($0, 0)
+            }
+            guard rows.first == editing else { throw CatalogError.unknownRecord }
+            return editing
+        }
+        let file = try workFile(video)
+        try db.execute("BEGIN IMMEDIATE")
+        do {
+            let id = try register(file, in: .works)
+            try insertVersion(id, work: work, name: title, drt: timeline)
+            try db.execute("COMMIT")
+            return id
+        } catch {
+            try db.execute("ROLLBACK")
+            throw error
+        }
+    }
+}
