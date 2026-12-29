@@ -19,12 +19,14 @@ public enum WorkError: Error { case notVideo, otherLibrary, duplicate, invalidNa
 
 public enum WorkFilter: String, CaseIterable, Codable, Sendable {
     case candidates = "未登録の動画"
+    case review = "公開前の要確認"
     case noHistory = "履歴未登録"
     case noProject = "編集データ未登録"
 
     public func matches(_ asset: Asset) -> Bool {
         switch self {
         case .candidates: asset.work == nil
+        case .review: asset.versions.contains { $0.checks.values.contains(where: \.needsReview) }
         case .noHistory: asset.versions.contains { $0.history.recorded == nil && $0.history.used.isEmpty }
         case .noProject: asset.work?.hasProject == false
         }
@@ -66,7 +68,7 @@ extension Catalog {
             return id
         }
         let canonical = try workFile(video)
-        guard try !versionList().contains(where: { $0.video.path == canonical.path })
+        guard try !rawVersions().contains(where: { $0.video.path == canonical.path })
         else { throw WorkError.duplicate }
         return try registerWork(canonical, detail: detail)
     }

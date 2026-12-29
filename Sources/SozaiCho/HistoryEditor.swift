@@ -64,7 +64,15 @@ struct HistoryEditor: View {
                     }.frame(maxWidth: 210).disabled(form.choosing)
                 }
                 if form.choosing { chooser(version) }
-                else { history(version) }
+                else {
+                    Picker("表示", selection: $model.reviewing) {
+                        Text("使用素材").tag(false)
+                        Text("公開前チェック").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden()
+                    if model.reviewing {
+                        PublicationEditor(model: model, version: version, colors: colors)
+                    } else { history(version) }
+                }
             } else { Text("作品情報を読み込めませんでした") }
             if let error = form.error { Text(error).foregroundStyle(colors.warning) }
             HStack {

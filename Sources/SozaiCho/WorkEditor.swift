@@ -152,7 +152,7 @@ struct WorkCard: View {
 
 struct WorkDetails: View {
     @ObservedObject var model: LibraryModel
-    let openUsage: () -> Void
+    let openUsage: (Bool) -> Void
     let editVersion: (WorkVersion?) -> Void
     let item: Asset
     let colors: Palette
@@ -171,7 +171,10 @@ struct WorkDetails: View {
             if let work = item.work {
                 VersionControls(model: model, item: item, colors: colors, edit: editVersion).disabled(model.busy)
                 if let version = model.version(for: item) {
-                    Button(action: openUsage) {
+                    Button { openUsage(true) } label: {
+                        Label("公開前チェック", systemImage: "checklist")
+                    }.foregroundStyle(colors.blue)
+                    Button { openUsage(false) } label: {
                         Label("使用素材を開く", systemImage: "list.bullet.rectangle")
                     }.foregroundStyle(colors.accent)
                     UsageSummary(history: version.history, colors: colors)

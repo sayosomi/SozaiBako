@@ -21,6 +21,8 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
     public var shorterThan: Int?
     public var workFilter: WorkFilter?
     public var usage: UsageFilter?
+    public var needsLicense: Bool?
+    public var uncheckedPlatform: Platform?
 
     public init() {}
 
@@ -33,6 +35,10 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
                     if !workFilter.matches(item) { return false }
                 } else if item.work == nil { return false }
             }
+            if needsLicense == true && item.reviewState == .checked { return false }
+            if let uncheckedPlatform, !item.versions.contains(where: {
+                $0.checks[uncheckedPlatform]?.needsReview == true
+            }) { return false }
             if let usage, !usage.matches(item) { return false }
             if let takeMark, !takeMark.matches(item) { return false }
             if let shorterThan {

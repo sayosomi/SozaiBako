@@ -47,12 +47,19 @@ struct SearchEditor: View {
                 Toggle("配布元未登録", isOn: $form.query.missingSource)
             }
             if model.library != .works {
+                Toggle("利用条件が未確認・再確認", isOn: Binding(
+                    get: { form.query.needsLicense == true }, set: { form.query.needsLicense = $0 ? true : nil }
+                ))
                 Picker("使用履歴", selection: $form.query.usage) {
                     Text("指定なし").tag(nil as UsageFilter?)
                     ForEach(UsageFilter.allCases, id: \.self) { filter in Text(filter.rawValue).tag(Optional(filter)) }
                 }
             }
             if model.library == .works {
+                Picker("投稿先の要確認", selection: $form.query.uncheckedPlatform) {
+                    Text("指定なし").tag(nil as Platform?)
+                    ForEach(Platform.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
+                }
                 Picker("表示", selection: $form.query.workFilter) {
                     Text("すべての作品").tag(nil as WorkFilter?)
                     ForEach(WorkFilter.allCases, id: \.self) { choice in
