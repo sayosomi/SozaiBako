@@ -156,7 +156,8 @@ struct LibraryView: View {
     private var disabledDetails: Set<KeyAction> {
         let covered = panel.compact && sidebarSettings.searching
         return Set(KeyAction.materialActions.filter {
-            covered || model.busy || $0.materialDetail(in: model.library, count: model.chosen.count) == nil
+            covered || model.busy || ($0 == .repeatTags && model.repeated.adding.isEmpty) ||
+            ($0 == .undoEdit && model.undoStack.isEmpty) || $0.materialDetail(in: model.library, count: model.chosen.count) == nil
         })
     }
 
@@ -175,14 +176,16 @@ struct LibraryView: View {
             }
         }
         if let detail = action.materialDetail(in: model.library, count: model.chosen.count) {
-            guard !model.busy, let item = model.selected else { return }
+            guard !disabledDetails.contains(action) else { return }
             panel.details = false
             switch detail {
+            case .repeatTags: Task { await model.saveTags() }
+            case .undoEdit: Task { await model.undoEdit() }
             case .edit(let field): model.editInfo(focus: field)
             case .license: editLicense()
             case .works:
                 model.preview.stop()
-                model.appearances = AppearanceSession(item)
+                if let item = model.selected { model.appearances = AppearanceSession(item) }
             }
             return
         }
@@ -698,6 +701,20 @@ struct LibraryView: View {
                 }
                     .foregroundStyle(colors.warning).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
+            if model.library == .materials, model.editMessage != nil || !model.undoStack.isEmpty {
+                HStack {
+                    if let message = model.editMessage {
+                        Button { model.editMessage = nil } label: {
+                            Label(message, systemImage: "xmark.circle").lineLimit(1)
+                        }
+                    }
+                    Spacer()
+                    if let last = model.undoStack.last {
+                        Button(keys.help("取り消す", .undoEdit)) { perform(.undoEdit) }
+                            .help(last.label).disabled(model.busy)
+                    }
+                }.font(.callout).foregroundStyle(colors.blue)
+            }
             if let notice = model.intakeNotice {
                 Button { model.dismissIntakeNotice() } label: {
                     Label(notice, systemImage: "xmark.circle").font(.callout)
@@ -924,6 +941,9 @@ struct LibraryView: View {
                 }
                 if model.library == .materials && !model.chosen.isEmpty {
                     let single = model.chosen.count == 1
+                    if !model.repeated.adding.isEmpty {
+                        detailAction(.repeatTags, "追加  " + model.repeated.adding.joined(separator: "・"), "arrow.uturn.forward")
+                    }
                     if !single { detailAction(.materialTags, "タグをまとめて編集", "tag") }
                     detailAction(.materialInfo, single ? "素材情報を編集" : "一括編集", "square.and.pencil")
                     let state = model.selected?.reviewState.rawValue ?? ""

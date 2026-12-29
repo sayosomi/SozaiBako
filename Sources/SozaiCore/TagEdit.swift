@@ -56,6 +56,12 @@ public struct TagEdit: Sendable {
     public private(set) var removing = Set<String>()
     public init() {}
 
+    public var additionsOnly: Self {
+        var result = Self()
+        result.adding = adding
+        return result
+    }
+
     public mutating func toggle(_ tag: String, remove: Bool = false) {
         if remove {
             adding.removeAll { $0 == tag }
@@ -74,17 +80,6 @@ public struct TagEdit: Sendable {
             guard old != next else { return nil }
             return AssetChange(item, [.tags: next.joined(separator: ", ")])
         }
-    }
-}
-
-/// プレビューを作成した時点の値を条件にして更新する。
-public struct AssetChange: Sendable {
-    public let asset: Asset
-    public let fields: [AssetField: String]
-
-    init(_ asset: Asset, _ fields: [AssetField: String]) {
-        self.asset = asset
-        self.fields = fields
     }
 }
 
@@ -110,39 +105,10 @@ extension Catalog {
             """, [kind.rawValue, kind.rawValue]) { _ in () }
     }
 
-    func atomicEdit(_ operation: () throws -> Void) throws {
-        try db.execute("BEGIN IMMEDIATE")
-        do {
-            try operation()
-            try Task.checkCancellation()
-            try db.execute("COMMIT")
-        } catch {
-            try db.execute("ROLLBACK")
-            throw error
-        }
-    }
-
-    func writeChanges(_ changes: [AssetChange]) throws {
-        for change in changes {
-            try Task.checkCancellation()
-            let item = change.asset
-            let keys = AssetField.allCases.filter { change.fields[$0] != nil }
-            guard !keys.isEmpty else { continue }
-            let columns = keys.map { $0.rawValue + "=?" }
-            let values = try keys.map { try $0.normalized(change.fields[$0]!) }
-            let expected = keys.map { $0.value(in: item) }
-            let sql = "UPDATE assets SET " + columns.joined(separator: ", ") +
-                " WHERE id=? AND area=? AND " + columns.joined(separator: " AND ") + " RETURNING id"
-            let rows = try db.query(sql, values + [String(item.id), item.library.rawValue] + expected) {
-                sqlite3_column_int64($0, 0)
-            }
-            guard rows.first == item.id else { throw CatalogError.unknownRecord }
-        }
-    }
-
-    public func applyTags(_ edit: TagEdit, to assets: [Asset]) throws {
+    @discardableResult
+    public func applyTags(_ edit: TagEdit, to assets: [Asset]) throws -> EditReceipt? {
         let changes = edit.changes(assets)
-        guard !changes.isEmpty else { return }
+        guard !changes.isEmpty else { return nil }
         try atomicEdit {
             try writeChanges(changes)
             for (kind, items) in Dictionary(grouping: changes, by: { $0.asset.media }) {
@@ -150,5 +116,6 @@ extension Catalog {
                 try rememberTags(added, kind: kind)
             }
         }
+        return EditReceipt(changes: changes)
     }
 }
