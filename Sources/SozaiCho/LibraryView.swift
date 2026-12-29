@@ -23,6 +23,7 @@ extension MediaType {
 }
 
 struct LibraryView: View {
+    @ObservedObject var keys: KeyController
     @FocusState private var searchFocused: Bool
     @StateObject private var panel = PanelController()
     @StateObject private var model = LibraryModel()
@@ -54,7 +55,14 @@ struct LibraryView: View {
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: PanelGeometry.minimum(compact: panel.compact).width,
                minHeight: PanelGeometry.minimum(compact: panel.compact).height)
-        .background(WindowReader(panel: panel))
+        .background(WindowReader(panel: panel, keys: keys))
+        .onReceive(keys.actions) { perform($0) }
+        .sheet(isPresented: $keys.editing) {
+            ShortcutEditor(keys: keys)
+        }
+        .onChange(of: keys.editing) { _, editing in
+            if editing { model.preview.stop() }
+        }
         .preferredColorScheme(appearance.scheme)
         .task { await model.open() }
         .onChange(of: model.selected?.file) { _, file in model.preview.keepOnly(file) }
@@ -68,9 +76,42 @@ struct LibraryView: View {
         }
         .sheet(item: $model.enlarged) { item in
             ImageOverlay(item: item, colors: colors) { model.enlarged = nil }
+                .onAppear { keys.showingImage = true }
+                .onDisappear { keys.showingImage = false }
         }
         .sheet(isPresented: $model.setup) {
             FolderSetup(model: model).buttonStyle(.automatic)
+        }
+    }
+
+    private func perform(_ action: KeyAction) {
+        guard !model.setup, !keys.editing else { return }
+        if model.enlarged != nil {
+            if action == .back { model.enlarged = nil }
+            return
+        }
+        switch action {
+        case .call: panel.call()
+        case .search: searchFocused = true
+        case .details:
+            if panel.compact { panel.details.toggle() } else { model.showsDetails.toggle() }
+        case .mode: panel.switchMode()
+        case .favorite:
+            if model.chosen.count == 1 { Task { await model.toggleFavorite() } }
+        case .preview:
+            if model.selected.map({ MediaType($0.file) }) == .image { model.enlargeSelection() }
+            else { model.togglePlayback() }
+        case .back:
+            if searchFocused { searchFocused = false }
+            else if panel.details { panel.details = false }
+            else if model.preview.file != nil { model.preview.stop() }
+            else if panel.compact { panel.hide() }
+            else { model.showsDetails = false }
+        default:
+            let width = panel.scroller?.contentView.bounds.width ?? 0
+            let cell: CGFloat = panel.compact ? 92 : 140
+            let columns = model.query.type == .image ? max(1, Int((width + 12) / (cell + 12))) : 1
+            model.move(action, columns: columns)
         }
     }
 
@@ -115,7 +156,7 @@ struct LibraryView: View {
                     .frame(width: 30, height: 30)
             }
             .accessibilityLabel(model.showsDetails ? "詳細を閉じる" : "詳細を表示")
-            .keyboardShortcut("i").help("詳細の表示を切り替える（⌘I）")
+            .help(keys.help("詳細の表示を切り替える", .details))
             modeButton
         }
         .padding(.leading, 80).padding(.trailing, 18)
@@ -128,8 +169,7 @@ struct LibraryView: View {
                 .frame(width: 28, height: 30)
         }
         .accessibilityLabel(panel.compact ? "通常表示" : "コンパクト表示")
-        .keyboardShortcut("m", modifiers: [.command, .shift])
-        .help("表示を切り替える（⇧⌘M）")
+        .help(keys.help("表示を切り替える", .mode))
     }
 
     private var compactHeader: some View {
@@ -141,6 +181,7 @@ struct LibraryView: View {
                 Divider()
                 Button("再読み込み") { Task { await model.reload() } }
                 Button("フォルダ設定") { model.setup = true }
+                Button("キー設定") { keys.editing = true }
             } label: {
                 Label(model.library.title, systemImage: model.library.icon).fixedSize()
             }
@@ -156,7 +197,7 @@ struct LibraryView: View {
             Button { panel.details.toggle() } label: {
                 Image(systemName: "info.circle").frame(width: 28, height: 30)
             }
-            .keyboardShortcut("i").accessibilityLabel("詳細を表示")
+            .accessibilityLabel("詳細を表示").help(keys.help("詳細を表示", .details))
             .popover(isPresented: $panel.details) {
                 details.frame(width: 250, height: 380).background(colors.surface)
                     .foregroundStyle(colors.text).buttonStyle(.plain)
@@ -199,6 +240,11 @@ struct LibraryView: View {
                 ForEach([MediaType.image, .audio, .video, .timeline], id: \.self) { category($0) }
             }
             Spacer()
+            Button { keys.editing = true } label: {
+                Label("キー設定", systemImage: "keyboard")
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)
+                    .frame(height: 26).contentShape(Rectangle())
+            }
             Button { model.setup = true } label: {
                 Label("フォルダ設定", systemImage: "folder.badge.gearshape")
                     .frame(maxWidth: .infinity, alignment: .leading).padding(10)
@@ -252,7 +298,7 @@ struct LibraryView: View {
                 Button { searchFocused = true } label: {
                     Image(systemName: "magnifyingglass").foregroundStyle(colors.secondary)
                 }
-                .keyboardShortcut("f").accessibilityLabel("検索")
+                .accessibilityLabel("検索").help(keys.help("検索", .search))
                 TextField("名前や種類で検索", text: $model.query.text)
                     .textFieldStyle(.plain).focused($searchFocused)
                     .onSubmit { searchFocused = false }
@@ -309,18 +355,18 @@ struct LibraryView: View {
                     Button { model.enlargeSelection() } label: {
                         Label("拡大", systemImage: "arrow.up.left.and.arrow.down.right")
                     }
-                    .keyboardShortcut(.space, modifiers: [])
-                    .help("大きく表示（Space）")
+                    .help(keys.help("大きく表示", .preview))
                 }
                 if let chosen = model.selected, [.audio, .video].contains(MediaType(chosen.file)) {
                     PlaybackControls(preview: model.preview, isVideo: MediaType(chosen.file) == .video,
-                                     toggle: model.togglePlayback)
+                                     hint: keys.help("再生・一時停止", .preview), toggle: model.togglePlayback)
                 }
                 if model.busy { ProgressView().controlSize(.small) }
             }
-            if panel.keyUnavailable {
-                Label("⌃⌥Space を登録できません。ほかのアプリとの競合を確認してください。",
-                      systemImage: "keyboard.badge.ellipsis")
+            if let message = keys.warning {
+                Button { keys.editing = true } label: {
+                    Label(message, systemImage: "keyboard")
+                }
                     .foregroundStyle(colors.warning).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
             if let warning {
@@ -375,6 +421,9 @@ struct LibraryView: View {
                         }
                     }
                     .scrollPosition(id: $model.scrollID, anchor: .top)
+                    .onChange(of: model.revealID) { _, id in
+                        if let id { proxy.scrollTo(id); model.revealID = nil }
+                    }
                     .onChange(of: model.query, initial: true) { _, _ in
                         if let selected { proxy.scrollTo(selected) }
                     }
@@ -504,7 +553,7 @@ struct LibraryView: View {
                 Button { panel.hide() } label: {
                     Label("隠す", systemImage: "chevron.down")
                 }
-                .help(panel.keyUnavailable ? "隠して戻る" : "隠して戻る（⌃⌥Space）")
+                .help(keys.help("隠して戻る", .call))
             } else {
                 ForEach(Appearance.allCases, id: \.self) { mode in
                     Button { appearance = mode } label: {
@@ -529,9 +578,9 @@ struct LibraryView: View {
             }
             Spacer()
             if !panel.compact {
-                Text("⌘ I　詳細の切り替え")
-            } else if !panel.keyUnavailable {
-                Text("⌃⌥Space")
+                Text(keys.help("詳細", .details))
+            } else {
+                Text(keys.label(.call))
             }
         }
         .font(.callout).foregroundStyle(colors.secondary)
