@@ -192,6 +192,10 @@ struct SearchEditor: View {
                     Text(type.name).tag(Optional(type))
                 }
             }
+            Picker("取り込み", selection: $model.query.inbox) {
+                Text("指定なし").tag(nil as InboxFilter?)
+                ForEach(InboxFilter.allCases, id: \.self) { filter in Text(filter.rawValue).tag(Optional(filter)) }
+            }
             Toggle("配布元未登録", isOn: $model.query.missingSource)
         }
         if model.library != .works {

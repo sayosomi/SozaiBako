@@ -396,6 +396,10 @@ struct LibraryView: View {
                     model.query = saved.query
                 }.help(saved.name)
             }
+        case .inbox(let filter):
+            sideRow(item, filter == .latest ? "tray.and.arrow.down" : "tray", model.query.inbox == filter, total) {
+                model.query.inbox = model.query.inbox == filter ? nil : filter
+            }
         case .usage(let filter):
             sideRow(item, "clock", model.query.usage == filter, total) {
                 model.query.usage = model.query.usage == filter ? nil : filter
@@ -695,6 +699,11 @@ struct LibraryView: View {
                     Label("配布元未登録", systemImage: "xmark.circle").foregroundStyle(colors.accent)
                 }
             }
+            if let filter = model.query.inbox {
+                Button { model.query.inbox = nil } label: {
+                    Label(filter.rawValue, systemImage: "xmark.circle").foregroundStyle(colors.accent)
+                }
+            }
             if let message = keys.warning {
                 Button { keys.editing = true } label: {
                     Label(message, systemImage: "keyboard")
@@ -714,6 +723,19 @@ struct LibraryView: View {
                             .help(last.label).disabled(model.busy)
                     }
                 }.font(.callout).foregroundStyle(colors.blue)
+            }
+            if model.library == .materials, !model.arrivals.isEmpty {
+                HStack {
+                    Label("\(model.arrivals.count) 件を取り込みました", systemImage: "tray.and.arrow.down")
+                        .lineLimit(1).foregroundStyle(colors.blue)
+                    Spacer()
+                    Button("あとで") { Task { await model.deferIntake() } }
+                    Button("今回を表示") {
+                        var query = LibraryQuery()
+                        query.inbox = .latest
+                        model.query = query
+                    }.foregroundStyle(colors.purple)
+                }.font(.callout).disabled(model.busy)
             }
             if let notice = model.intakeNotice {
                 Button { model.dismissIntakeNotice() } label: {

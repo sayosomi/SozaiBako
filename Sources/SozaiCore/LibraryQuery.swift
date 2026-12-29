@@ -16,6 +16,7 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
     public var text = ""
     public var type: MediaType?
     public var favoritesOnly = false
+    public var inbox: InboxFilter?
     public var missingSource = false
     public var takeMark: TakeMark?
     public var atLeast: Double?
@@ -57,6 +58,7 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
                 if let atLeast, seconds < atLeast { return false }
                 if let shorterThan, seconds >= shorterThan { return false }
             }
+            if let inbox, !inbox.matches(item) { return false }
             if missingSource && !item.source.isEmpty { return false }
             if favoritesOnly && !item.favorite { return false }
             let media = item.media

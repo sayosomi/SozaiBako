@@ -28,6 +28,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public let tags: String
     public let author: String
     public let acquired: String
+    public internal(set) var arrival: Arrival? = nil
     public internal(set) var take: TakeInfo? = nil
     public internal(set) var work: WorkInfo? = nil
     public internal(set) var versions: [WorkVersion] = []
@@ -137,6 +138,14 @@ public actor Catalog {
         default: throw CatalogError.unsupportedVersion
         }
         try connection.execute("""
+            CREATE TABLE IF NOT EXISTS inbox_roots (
+                id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, latest TEXT NOT NULL DEFAULT '',
+                notify INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS inbox (
+                folder INTEGER NOT NULL REFERENCES inbox_roots(id), asset INTEGER NOT NULL REFERENCES assets(id),
+                batch TEXT NOT NULL, pending INTEGER NOT NULL, PRIMARY KEY(folder,asset)
+            );
             CREATE TABLE IF NOT EXISTS source_history (asset INTEGER NOT NULL UNIQUE REFERENCES assets(id));
             CREATE TABLE IF NOT EXISTS tag_history (kind TEXT NOT NULL, tag TEXT NOT NULL, UNIQUE(kind, tag));
             CREATE TABLE IF NOT EXISTS takes (
@@ -267,7 +276,7 @@ public actor Catalog {
     }
 
     public func assets(in library: Library) throws -> [Asset] {
-        try db.query("SELECT id, path, source, note, favorite, title, tags, author, acquired FROM assets WHERE area=? ORDER BY id",
+        let items = try db.query("SELECT id, path, source, note, favorite, title, tags, author, acquired FROM assets WHERE area=? ORDER BY id",
                      [library.rawValue]) { row in
             func text(_ column: Int32) throws -> String {
                 guard let bytes = sqlite3_column_text(row, column) else { throw CatalogError.invalidRow }
@@ -280,6 +289,10 @@ public actor Catalog {
                              source: text(2), note: text(3), favorite: sqlite3_column_int(row, 4) != 0,
                              title: text(5), tags: text(6), author: text(7), acquired: text(8))
         }
+        if library == .materials, let root = try folders().paths[.materials] {
+            return try withIntake(items, root: root)
+        }
+        return items
     }
 }
 
@@ -295,6 +308,7 @@ extension Catalog {
     private func inventory(_ library: Library) throws -> ScanResult {
         let scope = try folders()
         let inventory = Inventory.read(library, folders: scope)
+        let root = library == .materials ? scope.paths[.materials] : nil
         func cached(_ state: FolderState) throws -> ScanResult {
             let known = try assets(in: library).filter { scope.owner(of: $0.file.path) == library }
             return ScanResult(state: state, items: known)
@@ -309,6 +323,8 @@ extension Catalog {
                 try Task.checkCancellation()
                 current.insert(try register(file, in: library))
             }
+            if let root { try trackIntake(root: root, ids: current) }
+            try Task.checkCancellation()
             try db.execute("COMMIT")
         } catch {
             try db.execute("ROLLBACK")

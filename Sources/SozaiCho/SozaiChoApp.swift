@@ -63,11 +63,13 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var results: [Library: ScanResult] = [:] {
         didSet {
+            arrivals = results[.materials]?.items.filter { $0.arrival?.notify == true } ?? []
             invalidateDurations()
             takeGroups = library == .footage ? TakeGroup.organize(items) : []
             updateList()
         }
     }
+    private(set) var arrivals = [Asset]()
     private(set) var revision = 0
     @Published private(set) var busy = false
     private(set) var catalog: Catalog?
@@ -588,6 +590,19 @@ final class LibraryModel: ObservableObject {
         panel.addButton(withTitle: "この項目をスキップ")
         panel.addButton(withTitle: "ここで中止")
         return panel.runModal() == .alertFirstButtonReturn
+    }
+
+    func deferIntake() async {
+        guard !busy, let catalog, let entry = arrivals.first?.arrival else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await catalog.deferIntake(entry)
+            busy = false
+            await reload()
+        } catch {
+            errorMessage = "通知を閉じられませんでした。"
+        }
     }
 
     func dismissIntakeNotice() { intakeNotice = nil }
