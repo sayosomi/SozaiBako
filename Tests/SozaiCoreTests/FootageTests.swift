@@ -58,3 +58,31 @@ func persistedTakeNotes() async throws {
     q.text += " 鳥"
     #expect(q.results(in: updated.items).map(\.id) == [group.id])
 }
+
+@Test("フォルダ登録後の初回解析前に切断しても共通メモを保存でき、復帰後に映像情報を補える")
+func notesBeforeFirstAnalysis() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let movie = try tmp.file("撮影/仮").deletingLastPathComponent().appending(path: "映像.mov")
+    try await makeMovie(movie, vertical: false)
+    let folder = movie.deletingLastPathComponent()
+    let away = tmp.root.appending(path: "不在")
+    let db = try Catalog(locations: tmp.locations)
+    var folders = LibraryFolders()
+    try folders.choose(folder, for: .footage)
+    try await db.save(folders)
+    _ = try await db.scan(.footage, analyzeFootage: false)
+    try FileManager.default.moveItem(at: folder, to: away)
+    let offline = try await db.scan(.footage)
+    #expect(offline.state == .unavailable)
+    let item = try #require(offline.items.first)
+    #expect(item.take?.duration == nil)
+    var label = TakeLabel()
+    label.note = "帰宅後に確認する"
+    try await db.updateGroup([item.id], label: label)
+    try FileManager.default.moveItem(at: away, to: folder)
+    let back = try await db.scan(.footage)
+    let info = try #require(back.items.first?.take)
+    #expect(info.label == label)
+    #expect(info.duration == 0.25)
+}

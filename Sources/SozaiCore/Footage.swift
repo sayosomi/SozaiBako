@@ -83,6 +83,9 @@ extension Catalog {
             if result.state == .ready {
                 let value = try await TakeInfo.read(items[i].file, previous: old)
                 if old != value { changes[id] = value }
+            } else if old == nil {
+                // 解析前にドライブを外してもメモを残せる。次の接続時に解析する。
+                changes[id] = TakeInfo(recorded: nil, duration: nil, modified: nil, bytes: nil)
             }
             items[i].take = changes[id] ?? old
         }

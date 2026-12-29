@@ -2,7 +2,7 @@ import AVFoundation
 import SozaiCore
 import Testing
 
-private func makeMovie(_ file: URL, vertical: Bool) async throws {
+func makeMovie(_ file: URL, vertical: Bool) async throws {
     let width = 320, height = 160
     let writer = try AVAssetWriter(url: file, fileType: .mov)
     let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
