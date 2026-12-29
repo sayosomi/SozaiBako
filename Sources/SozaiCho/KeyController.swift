@@ -128,6 +128,11 @@ final class KeyController: NSObject, ObservableObject {
         return blocked.isEmpty ? nil : "キー設定を確認してください（" + blocked.map(\.rawValue).joined(separator: "・") + "）"
     }
 
+    func listAction(_ event: NSEvent) -> KeyAction? {
+        config.localAction(code: event.keyCode, modifiers: KeyModifiers(event.modifierFlags), layout: layout,
+                           editing: false, composing: false)
+    }
+
     func label(_ action: KeyAction) -> String {
         guard let binding = config.bindings[action], issue(action) == nil else { return "" }
         return layout.name(binding)
