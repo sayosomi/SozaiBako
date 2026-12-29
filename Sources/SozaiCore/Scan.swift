@@ -61,7 +61,7 @@ struct Inventory {
     let state: FolderState
     let files: [URL]
 
-    static func read(_ library: Library, folders: LibraryFolders) -> Self {
+    static func read(_ library: Library, folders: LibraryFolders, timelines: Bool = false) -> Self {
         guard let root = folders.paths[library] else { return Self(state: .unconfigured, files: []) }
         let directory = URL(fileURLWithPath: root, isDirectory: true)
         do {
@@ -92,7 +92,9 @@ struct Inventory {
                 }
                 guard values.isRegularFile == true else { continue }
                 let type = MediaType(file)
-                if library == .materials ? type != .other : type == .video { found.append(file) }
+                if library == .materials ? type != .other : type == .video || (timelines && type == .timeline) {
+                    found.append(file)
+                }
             }
         } catch { failed = true }
         return failed ? Self(state: .unreadable, files: []) : Self(state: .ready, files: found)

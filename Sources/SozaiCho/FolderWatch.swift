@@ -2,29 +2,31 @@ import CoreServices
 import Foundation
 import SozaiCore
 
-/// FSEvents の個別パスを見て、撮影映像・作品の変更では通常素材を再走査しない。
+/// FSEvents の個別パスを見て、対象のライブラリだけを再走査する。
 @MainActor
 final class FolderWatch {
     private final class Handler {
         let folders: LibraryFolders
+        let library: Library
         let changed: @MainActor () -> Void
-        init(_ folders: LibraryFolders, changed: @escaping @MainActor () -> Void) {
+        init(_ folders: LibraryFolders, library: Library, changed: @escaping @MainActor () -> Void) {
             self.folders = folders
+            self.library = library
             self.changed = changed
         }
     }
 
     private var stream: FSEventStreamRef?
 
-    func observe(_ folders: LibraryFolders, changed: @escaping @MainActor () -> Void) -> Bool {
+    func observe(_ folders: LibraryFolders, library: Library = .materials, changed: @escaping @MainActor () -> Void) -> Bool {
         if let stream {
             FSEventStreamStop(stream)
             FSEventStreamInvalidate(stream)
             FSEventStreamRelease(stream)
             self.stream = nil
         }
-        guard let root = folders.paths[.materials] else { return true }
-        let handler = Handler(folders, changed: changed)
+        guard let root = folders.paths[library] else { return true }
+        let handler = Handler(folders, library: library, changed: changed)
         var context = FSEventStreamContext(
             version: 0, info: Unmanaged.passUnretained(handler).toOpaque(),
             retain: { ptr in
@@ -43,7 +45,7 @@ final class FolderWatch {
                 for i in 0..<count {
                     let path = String(cString: names[i])
                     if flags[i] & UInt32(kFSEventStreamEventFlagMustScanSubDirs) != 0 ||
-                        handler.folders.owner(of: path) == .materials {
+                        handler.folders.owner(of: path) == handler.library {
                         MainActor.assumeIsolated { handler.changed() }
                         break
                     }

@@ -36,6 +36,11 @@ extension Library {
 final class LibraryModel: ObservableObject {
     let preview = PreviewPlayer()
     private let watch = FolderWatch()
+    private let workWatch = FolderWatch()
+    private var detection: Task<Void, Never>?
+    @Published private(set) var exportReport = ExportReport()
+    @Published private(set) var exportError = false
+    @Published private(set) var workWatchUnavailable = false
     private var rescan: Task<Void, Never>?
     @Published private(set) var watchUnavailable = false
     @Published private(set) var intakeNotice: String?
@@ -263,13 +268,14 @@ final class LibraryModel: ObservableObject {
         await reload()
     }
 
-    func reload() async {
+    func reload(checkExports: Bool = true) async {
         guard let catalog, !busy else { return }
         busy = true
         defer { busy = false }
         do {
             revision += 1
             results[library] = try await catalog.scan(library)
+            if library == .works && checkExports { scheduleExports() }
             errorMessage = nil
         } catch {
             errorMessage = "フォルダを読み込めませんでした"
@@ -301,10 +307,37 @@ final class LibraryModel: ObservableObject {
     private func observe() {
         rescan?.cancel()
         watchUnavailable = !watch.observe(folders) { [weak self] in self?.scheduleRescan() }
+        workWatchUnavailable = !workWatch.observe(folders, library: .works) { [weak self] in self?.scheduleExports() }
+        exportReport = ExportReport()
+        exportError = false
+        scheduleExports()
+    }
+
+    private func scheduleExports() {
+        detection?.cancel()
+        guard folders.paths[.works] != nil else { return }
+        detection = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(550))
+                guard let self, let catalog = self.catalog else { return }
+                let report = try await catalog.detectExports()
+                try Task.checkCancellation()
+                self.exportReport = report
+                self.exportError = false
+                if report.retry { self.scheduleExports(); return }
+                while self.busy { try await Task.sleep(for: .milliseconds(150)) }
+                try Task.checkCancellation()
+                if self.library == .works { await self.reload(checkExports: false) }
+            } catch {
+                if !Task.isCancelled { self?.exportError = true }
+            }
+        }
     }
 
     func stopObserving() {
         rescan?.cancel()
+        detection?.cancel()
+        _ = workWatch.observe(LibraryFolders(), library: .works) {}
         _ = watch.observe(LibraryFolders()) {}
     }
 

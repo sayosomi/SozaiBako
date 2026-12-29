@@ -52,7 +52,7 @@ extension Catalog {
         guard rows.first == id else { throw WorkError.duplicate }
     }
 
-    private func validateTimeline(_ file: URL) throws -> URL {
+    func validateTimeline(_ file: URL) throws -> URL {
         guard file.isFileURL, file.pathExtension.lowercased() == "drt" else { throw VersionError.invalidTimeline }
         let values = try file.resourceValues(forKeys: [.canonicalPathKey, .isRegularFileKey, .isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true else { throw VersionError.invalidTimeline }
@@ -76,12 +76,23 @@ extension Catalog {
         }
         if let editing {
             guard current?.video == video else { throw CatalogError.unknownRecord }
-            let rows = try db.query("UPDATE versions SET name=?,drt=? WHERE id=? AND work=? RETURNING id",
-                                    [title, timeline?.path ?? "", String(editing), String(work)]) {
-                sqlite3_column_int64($0, 0)
+            try db.execute("BEGIN IMMEDIATE")
+            do {
+                if current?.drt != timeline {
+                    // 空の記録は明示的な解除。次の自動検出で元に戻さない。
+                    try recordExport(nil, version: editing)
+                }
+                let rows = try db.query("UPDATE versions SET name=?,drt=? WHERE id=? AND work=? RETURNING id",
+                                        [title, timeline?.path ?? "", String(editing), String(work)]) {
+                    sqlite3_column_int64($0, 0)
+                }
+                guard rows.first == editing else { throw CatalogError.unknownRecord }
+                try db.execute("COMMIT")
+                return editing
+            } catch {
+                try db.execute("ROLLBACK")
+                throw error
             }
-            guard rows.first == editing else { throw CatalogError.unknownRecord }
-            return editing
         }
         let file = try workFile(video)
         try db.execute("BEGIN IMMEDIATE")
