@@ -6,6 +6,8 @@ Mac 1 台、モニター 1 枚で DaVinci Resolve を使う個人向けの素材
 
 > **開発中**　以下は目標の使い方。実装済みの範囲は [GitHub の進捗](https://github.com/sayosomi/sozai-cho/milestones) で確認できる。
 
+[v0.1 の試し方と確認結果](docs/trial.md) に、起動から検索・試聴、Resolve へのドラッグと復帰までをまとめた。
+
 ## ビルドと起動
 
 macOS 14 以降、Swift 6 のある Command Line Tools または Xcode を使用する。手元では Apple Silicon の macOS 27.3.1 と Swift 6.4.2 で確認した。外部パッケージや有料の開発者登録は不要。
