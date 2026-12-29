@@ -88,6 +88,11 @@ struct LibraryView: View {
         .sheet(isPresented: Binding(get: { model.historyWork != nil }, set: { if !$0 { model.historyWork = nil } })) {
             HistoryEditor(model: model, colors: colors)
         }
+        .sheet(item: $model.licenseTarget) { target in
+            if let catalog = model.catalog {
+                LicenseEditor(catalog: catalog, target: target) { Task { await model.reload() } }
+            }
+        }
         .sheet(item: $model.versionSession) { session in
             VersionEditor(model: model, session: session)
         }
@@ -111,7 +116,7 @@ struct LibraryView: View {
     }
 
     private func perform(_ action: KeyAction) {
-        guard model.historyWork == nil, !model.setup, !keys.editing, model.info == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, !sidebarSettings.editing, !sidebarSettings.searching else { return }
+        guard model.licenseTarget == nil, model.historyWork == nil, !model.setup, !keys.editing, model.info == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, !sidebarSettings.editing, !sidebarSettings.searching else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
             return
@@ -765,6 +770,16 @@ struct LibraryView: View {
                     } label: {
                         Label(model.chosen.count > 1 ? "一括編集" : "素材情報を編集", systemImage: "square.and.pencil")
                             .foregroundStyle(colors.accent)
+                    }.disabled(model.busy)
+                }
+                if model.library != .works && !model.chosen.isEmpty {
+                    Button {
+                        panel.details = false
+                        model.preview.stop()
+                        model.licenseTarget = LicenseTarget(model.chosen)
+                    } label: {
+                        Label(model.chosen.count == 1 ? "利用条件 · " + (model.selected?.reviewState.rawValue ?? "") : "配布セットの利用条件",
+                              systemImage: "checklist").foregroundStyle(colors.accent)
                     }.disabled(model.busy)
                 }
                 if model.chosen.count > 1 {
