@@ -148,6 +148,10 @@ public actor Catalog {
                 id INTEGER PRIMARY KEY REFERENCES assets(id), work INTEGER NOT NULL REFERENCES works(id),
                 name TEXT NOT NULL DEFAULT '完成版', drt TEXT NOT NULL DEFAULT ''
             );
+            CREATE TABLE IF NOT EXISTS posts (
+                id INTEGER PRIMARY KEY, version INTEGER NOT NULL REFERENCES versions(id),
+                platform TEXT NOT NULL, info TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS credit_drafts (
                 version INTEGER NOT NULL REFERENCES versions(id), platform TEXT NOT NULL,
                 info TEXT NOT NULL, PRIMARY KEY(version,platform)

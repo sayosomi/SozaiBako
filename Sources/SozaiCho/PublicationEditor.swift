@@ -6,6 +6,7 @@ private final class ReviewForm: ObservableObject {
     @Published var target: LicenseTarget?
     @Published var all = false
     @Published var credits = false
+    @Published var posts = false
     @Published var error: String?
     @Published var saving = false
 }
@@ -25,6 +26,11 @@ struct PublicationEditor: View {
                 checklist(check)
             }
             if let error = form.error { Text(error).foregroundStyle(colors.warning) }
+        }
+        .sheet(isPresented: $form.posts) {
+            if let check = version.checks[model.destination], let catalog = model.catalog {
+                PostEditor(check: check, versionName: version.name, catalog: catalog, colors: colors)
+            }
         }
         .sheet(isPresented: $form.credits) {
             if let check = version.checks[model.destination], let catalog = model.catalog {
@@ -46,6 +52,7 @@ struct PublicationEditor: View {
             Spacer()
             Toggle("確認済みも表示", isOn: $form.all)
             Button("クレジット案") { form.credits = true }
+            Button("投稿記録") { form.posts = true }
         }
         Text("この版と投稿先で条件を確認した記録です。公開の可否はご自身で判断してください。")
             .font(.callout).foregroundStyle(colors.secondary)

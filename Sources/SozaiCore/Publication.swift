@@ -14,7 +14,7 @@ public extension SourceUse {
     }
 }
 
-public struct PublicationItem: Equatable, Identifiable, Sendable {
+public struct PublicationItem: Codable, Equatable, Identifiable, Sendable {
     public var id: String { source.id }
     public let source: SourceUse
     public let license: LicenseRecord?
@@ -22,7 +22,7 @@ public struct PublicationItem: Equatable, Identifiable, Sendable {
     public var state: ReviewState { license?.state ?? .unknown }
 }
 
-public struct PublicationCheck: Equatable, Sendable {
+public struct PublicationCheck: Codable, Equatable, Sendable {
     public let version: Int64
     public let platform: Platform
     public let warning: String?
