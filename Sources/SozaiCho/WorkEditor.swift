@@ -95,7 +95,14 @@ struct WorkEditor: View {
 }
 
 struct WorkCard: View {
+    private struct PosterRequest: Equatable {
+        let file: URL
+        let cover: URL?
+        let revision: Int
+    }
+
     let item: Asset
+    let revision: Int
     let colors: Palette
     let active: Bool
     @ObservedObject var preview: PreviewPlayer
@@ -111,7 +118,7 @@ struct WorkCard: View {
                         if preview.file == item.file {
                             PlaybackSurface(player: preview.player).background(.black)
                         } else if let cover = item.work?.cover {
-                            Picture(file: cover, colors: colors)
+                            Picture(file: cover, colors: colors).id(revision)
                         } else if let image = poster.poster?.image {
                             Image(decorative: image, scale: 1).resizable().scaledToFit()
                         } else {
@@ -131,7 +138,10 @@ struct WorkCard: View {
                 .strokeBorder(active ? colors.accent : colors.border, lineWidth: active ? 2 : 1))
             .contentShape(Rectangle())
         }
-        .task(id: item.file) { if item.work?.cover == nil { await poster.load(item.file) } }
+        .task(id: PosterRequest(file: item.file, cover: item.work?.cover, revision: revision)) {
+            if item.work?.cover == nil { await poster.load(item.file) }
+            else { poster.poster = nil }
+        }
         .help(item.file.path)
         .accessibilityAddTraits(active ? .isSelected : [])
         .overlay { drag }

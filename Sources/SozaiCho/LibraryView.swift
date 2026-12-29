@@ -574,7 +574,7 @@ struct LibraryView: View {
                         } else if model.library == .works {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: takeWidth), spacing: 12)], spacing: 14) {
                                 ForEach(items) { item in
-                                    WorkCard(item: item, colors: colors, active: chosenIDs.contains(item.id),
+                                    WorkCard(item: item, revision: model.revision, colors: colors, active: chosenIDs.contains(item.id),
                                              preview: model.preview, drag: drag(item)) { select(item) }
                                         .id(item.id)
                                 }
