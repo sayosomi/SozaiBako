@@ -316,41 +316,42 @@ struct LibraryView: View {
 
     @ViewBuilder
     private func sideButton(_ item: SideItem) -> some View {
+        let total = model.sidebarCount(item, book: sidebarSettings.book)
         switch item {
         case .saved(let id):
             if let saved = sidebarSettings.book.entry(id) {
-                sideRow(item, "bookmark", model.query == saved.query, saved.query.results(in: model.items).count) {
+                sideRow(item, "bookmark", model.query == saved.query, total) {
                     model.query = saved.query
                 }.help(saved.name)
             }
         case .usage(let filter):
-            sideRow(item, "clock", model.query.usage == filter, model.items.filter(filter.matches).count) {
+            sideRow(item, "clock", model.query.usage == filter, total) {
                 model.query.usage = model.query.usage == filter ? nil : filter
             }
         case .work(let filter):
             sideRow(item, filter == .noProject ? "archivebox" : "tray", model.query.workFilter == filter,
-                    model.items.filter(filter.matches).count) {
+                    total) {
                 model.query.workFilter = model.query.workFilter == filter ? nil : filter
             }
         case .mark(let mark):
             sideRow(item, mark == .rejected ? "xmark.circle" : "circle",
-                    model.query.takeMark == mark, model.items.filter(mark.matches).count) {
+                    model.query.takeMark == mark, total) {
                 model.query.takeMark = model.query.takeMark == mark ? nil : mark
             }
         case .favorites:
-            sideRow(item, "star", model.query.favoritesOnly, model.items.filter { $0.favorite && ($0.library != .works || $0.work != nil) }.count) {
+            sideRow(item, "star", model.query.favoritesOnly, total) {
                 model.query.favoritesOnly.toggle()
             }
         case .missing:
-            sideRow(item, "link", model.query.missingSource, model.items.filter { $0.source.isEmpty }.count) {
+            sideRow(item, "link", model.query.missingSource, total) {
                 model.query.missingSource.toggle()
             }
         case .all:
-            sideRow(item, model.library.icon, model.query == LibraryQuery(), LibraryQuery().results(in: model.items).count) {
+            sideRow(item, model.library.icon, model.query == LibraryQuery(), total) {
                 model.query = LibraryQuery()
             }
         case .kind(let type):
-            sideRow(item, type.icon, model.query.type == type, model.items.filter { MediaType($0.file) == type }.count) {
+            sideRow(item, type.icon, model.query.type == type, total) {
                 model.query.type = model.query.type == type ? nil : type
             }
         default: EmptyView()

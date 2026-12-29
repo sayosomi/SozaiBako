@@ -40,3 +40,33 @@ public struct SidebarLayout: Codable, Equatable, Sendable {
         return true
     }
 }
+
+/// 選択や入力のたびに保存済み検索を再実行しない。一覧が新しくなったら集計も作り直す。
+public struct SidebarCounts {
+    private let items: [Asset]
+    private var totals = [SideItem: (query: LibraryQuery, count: Int)]()
+
+    public init(_ items: [Asset]) { self.items = items }
+
+    public mutating func count(_ item: SideItem, book: SearchBook) -> Int {
+        var query = LibraryQuery()
+        switch item {
+        case .all: break
+        case .favorites: query.favoritesOnly = true
+        case .missing: query.missingSource = true
+        case .kind(let type): query.type = type
+        case .usage(let usage): query.usage = usage
+        case .mark(let mark): query.takeMark = mark
+        case .work(let filter): query.workFilter = filter
+        case .saved(let id):
+            guard let saved = book.entry(id), saved.library == items.first?.library else { return 0 }
+            query = saved.query
+        case .library, .kinds, .searches: return 0
+        }
+        // 「最近使用」は現在時刻に依存する。
+        if query.usage != .recent, let cached = totals[item], cached.query == query { return cached.count }
+        let count = query.results(in: items).count
+        totals[item] = (query, count)
+        return count
+    }
+}

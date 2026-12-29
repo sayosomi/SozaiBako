@@ -65,3 +65,35 @@ func starMigration() async throws {
     #expect(after.first?.favorite == false)
     await #expect(throws: CatalogError.unknownRecord) { try await again.toggleFavorite(id: 999) }
 }
+
+@Test("左パネルの集計は保存済み検索の上書きや削除、一覧の入れ替えに追従する")
+func sidebarCounts() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let db = try Catalog(locations: tmp.locations)
+    let id = try await db.register(tmp.file("風の音 1.wav"), in: .materials)
+    try await db.register(tmp.file("風の音 2.wav"), in: .materials)
+    try await db.register(tmp.file("森.png"), in: .materials)
+    var book = SearchBook()
+    var query = LibraryQuery()
+    query.text = "風 ＷＡＶ"
+    let key = try book.save(query, name: "音", in: .materials)
+    var counts = SidebarCounts(try await db.assets(in: .materials))
+    func count(_ item: SideItem) -> Int { counts.count(item, book: book) }
+    #expect(count(.all) == 3)
+    #expect(count(.favorites) == 0)
+    #expect(count(.kind(.image)) == 1)
+    #expect(count(.saved(key)) == 2)
+    #expect(count(.saved(key)) == 2)
+    query.text = "風 １"
+    try book.save(query, name: "音", in: .materials, replacing: key)
+    #expect(count(.saved(key)) == 1)
+    try await db.toggleFavorite(id: id)
+    counts = SidebarCounts(try await db.assets(in: .materials))
+    #expect(count(.favorites) == 1)
+    book.delete(key)
+    #expect(count(.saved(key)) == 0)
+    counts = SidebarCounts([])
+    #expect(count(.favorites) == 0)
+    #expect(count(.all) == 0)
+}
