@@ -63,7 +63,13 @@ final class LibraryModel: ObservableObject {
         guard !visible.isEmpty, let delta = action.delta(columns: columns) else { return }
         let current = selected?.id
         let index = visible.firstIndex(where: { $0.id == current })
-        let next = min(visible.count - 1, max(0, index.map { $0 + delta } ?? 0))
+        let next: Int
+        if library == .footage, let index,
+           let row = action.adjacentTake(from: index, columns: columns, groupSizes: groups.map({ $0.items.count })) {
+            next = row
+        } else {
+            next = min(visible.count - 1, max(0, index.map { $0 + delta } ?? 0))
+        }
         selection.select(visible[next].id, in: visible, extend: action.extendsSelection)
         revealID = visible[next].id
     }

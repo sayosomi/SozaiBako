@@ -104,3 +104,31 @@ extension Catalog {
         try saveTakes(updates, metadataOnly: false)
     }
 }
+
+public extension KeyAction {
+    /// 見出しごとに改行されるグリッドで、隣の行の同じ列（なければ行末）に移動する。
+    func adjacentTake(from index: Int, columns: Int, groupSizes: [Int]) -> Int? {
+        let down = self == .down || self == .extendDown
+        guard down || self == .up || self == .extendUp else { return nil }
+        let width = max(1, columns)
+        var base = 0
+        var previous: Range<Int>?
+        var wanted: Int?
+        for size in groupSizes where size > 0 {
+            let end = base + size
+            for start in stride(from: base, to: end, by: width) {
+                let row = start..<min(start + width, end)
+                if let wanted { return min(start + wanted, row.upperBound - 1) }
+                if row.contains(index) {
+                    let column = index - start
+                    if down { wanted = column }
+                    else if let previous { return min(previous.lowerBound + column, previous.upperBound - 1) }
+                    else { return index }
+                }
+                previous = row
+            }
+            base = end
+        }
+        return index
+    }
+}

@@ -86,3 +86,14 @@ func notesBeforeFirstAnalysis() async throws {
     #expect(info.label == label)
     #expect(info.duration == 0.25)
 }
+
+@Test("3列でも撮影グループの改行をまたいで隣の行に移動し、範囲選択でテイクを飛ばさない")
+func takeNavigation() {
+    let sizes = [1, 1, 4, 2]
+    #expect(KeyAction.down.adjacentTake(from: 0, columns: 3, groupSizes: sizes) == 1)
+    #expect(KeyAction.extendUp.adjacentTake(from: 1, columns: 3, groupSizes: sizes) == 0)
+    #expect(KeyAction.extendDown.adjacentTake(from: 4, columns: 3, groupSizes: sizes) == 5)
+    #expect(KeyAction.up.adjacentTake(from: 7, columns: 3, groupSizes: sizes) == 5)
+    #expect(KeyAction.down.adjacentTake(from: 7, columns: 3, groupSizes: sizes) == 7)
+    #expect(KeyAction.left.adjacentTake(from: 1, columns: 3, groupSizes: sizes) == nil)
+}
