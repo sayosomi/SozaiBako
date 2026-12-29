@@ -57,4 +57,12 @@ func versionsOfWork() async throws {
     let after = try await second.scan(.works).items
     #expect(after.first { $0.id == work }?.work?.hasProject == true)
     #expect(after.first { $0.id == work }?.versions == variants)
+
+    // 後からフォルダ設定を変更しても、完成版と再利用用を混ぜない。
+    let reusable = try tmp.file("完成/縦/使い回し.drt")
+    try folders.choose(vertical.deletingLastPathComponent(), for: .materials)
+    try await second.save(folders)
+    let partsList = try await second.scan(.materials)
+    #expect(partsList.items.map(\.file.lastPathComponent) == [reusable.lastPathComponent])
+    #expect(try await second.versionList() == variants)
 }

@@ -258,10 +258,11 @@ extension Catalog {
         }
         guard inventory.state == .ready else { return try cached(inventory.state) }
 
+        let completed = library == .materials ? Set(try versionList().compactMap { $0.drt?.path }) : []
         var current = Set<Int64>()
         try db.execute("BEGIN IMMEDIATE")
         do {
-            for file in inventory.files {
+            for file in inventory.files where !completed.contains(file.path) {
                 try Task.checkCancellation()
                 current.insert(try register(file, in: library))
             }

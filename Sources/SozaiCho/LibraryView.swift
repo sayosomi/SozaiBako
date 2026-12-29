@@ -751,7 +751,7 @@ struct LibraryView: View {
                     ForEach(model.chosen) { item in
                         HStack {
                             Label(item.rowTitle, systemImage: MediaType(item.file).icon)
-                                .lineLimit(1).truncationMode(.middle).help(item.file.path)
+                                .lineLimit(1).truncationMode(.middle).help(model.original(item).path)
                             if model.library == .footage {
                                 Spacer(minLength: 1)
                                 Button { select(item, flags: .command) } label: {
