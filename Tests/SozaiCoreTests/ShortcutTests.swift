@@ -74,7 +74,7 @@ func materialDetailKeys() {
                                    editing: false, composing: false) == action)
         #expect(action.materialDetail(in: .materials, count: 1) == detail)
         #expect(action.materialDetail(in: .materials, count: 0) == nil)
-        let bulk: MaterialDetail? = [.materialInfo, .materialLicense].contains(action) ? detail : nil
+        let bulk: MaterialDetail? = [.materialInfo, .materialLicense, .materialTags].contains(action) ? detail : nil
         #expect(action.materialDetail(in: .materials, count: 2) == bulk)
         for library in [Library.footage, .works] {
             #expect(action.materialDetail(in: library, count: 1) == nil)

@@ -137,6 +137,7 @@ public actor Catalog {
         default: throw CatalogError.unsupportedVersion
         }
         try connection.execute("""
+            CREATE TABLE IF NOT EXISTS tag_history (tag TEXT NOT NULL UNIQUE);
             CREATE TABLE IF NOT EXISTS takes (
                 id INTEGER PRIMARY KEY REFERENCES assets(id), metadata TEXT NOT NULL,
                 label TEXT NOT NULL DEFAULT '{"name":"","note":""}'
@@ -237,6 +238,9 @@ public actor Catalog {
                 let rows = try db.query("UPDATE assets SET \(columns) WHERE id=? RETURNING id",
                                         values + [String(id)]) { sqlite3_column_int64($0, 0) }
                 guard rows.first == id else { throw CatalogError.unknownRecord }
+            }
+            if let tags = changes[.tags] {
+                try rememberTags(try AssetField.tags.normalized(tags).components(separatedBy: ", ").filter { !$0.isEmpty })
             }
             try db.execute("COMMIT")
         } catch {
