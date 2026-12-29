@@ -2,7 +2,7 @@ import AVFoundation
 import SozaiCore
 import Testing
 
-private func writeTestSound(_ file: URL, frames: AVAudioFrameCount) throws {
+func writeTestSound(_ file: URL, frames: AVAudioFrameCount) throws {
     let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 2))
     let data = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
     data.frameLength = frames

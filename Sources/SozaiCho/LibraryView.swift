@@ -42,8 +42,14 @@ struct LibraryView: View {
                     sidebar.frame(width: 184).background(colors.surface)
                     border
                 }
-                collection
-                if !panel.compact && model.showsDetails {
+                if !panel.compact || !sidebarSettings.searching { collection }
+                if sidebarSettings.searching {
+                    if !panel.compact { border }
+                    SearchEditor(settings: sidebarSettings, model: model, colors: colors)
+                        .id(model.library)
+                        .frame(width: panel.compact ? nil : 284)
+                        .background(colors.surface)
+                } else if !panel.compact && model.showsDetails {
                     border
                     details.frame(width: 246).background(colors.surface)
                 }
@@ -67,6 +73,9 @@ struct LibraryView: View {
         }
         .preferredColorScheme(appearance.scheme)
         .task { await model.open() }
+        .task(id: durationRequest) {
+            if durationRequest != nil { await model.readDurations() }
+        }
         .onChange(of: model.selected.map(model.original)) { _, file in model.preview.keepOnly(file) }
         .onChange(of: model.setup) { _, open in if open { model.preview.stop() } }
         .onDisappear {
@@ -78,9 +87,6 @@ struct LibraryView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willMiniaturizeNotification)) { _ in
             model.preview.stop()
-        }
-        .sheet(isPresented: $sidebarSettings.searching) {
-            SearchEditor(settings: sidebarSettings, model: model).onAppear { model.preview.stop() }
         }
         .sheet(isPresented: $sidebarSettings.editing) {
             SidebarEditor(settings: sidebarSettings)
@@ -115,20 +121,51 @@ struct LibraryView: View {
         }
     }
 
+    private var durationRequest: Int? {
+        guard model.library != .footage else { return nil }
+        let showsCounts = !panel.compact && sidebarSettings.entries(in: model.library).contains(.searches)
+        let needsCounts = showsCounts && sidebarSettings.entries(.searches, in: model.library).contains {
+            guard case .saved(let id) = $0 else { return false }
+            return sidebarSettings.book.entry(id)?.query.hasLengthFilter == true
+        }
+        return model.query.needsDuration || needsCounts ? model.durationRevision : nil
+    }
+
+    private func toggleSearch() {
+        searchFocused = false
+        panel.details = false
+        sidebarSettings.searching.toggle()
+    }
+
+    private func toggleDetails() {
+        if sidebarSettings.searching {
+            sidebarSettings.searching = false
+            if !panel.compact { model.showsDetails = true; return }
+        }
+        if panel.compact { panel.details.toggle() } else { model.showsDetails.toggle() }
+    }
+
     private func perform(_ action: KeyAction) {
-        guard model.licenseTarget == nil, model.historyWork == nil, !model.setup, !keys.editing, model.info == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, !sidebarSettings.editing, !sidebarSettings.searching else { return }
+        guard model.licenseTarget == nil, model.historyWork == nil, !model.setup, !keys.editing, model.info == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, !sidebarSettings.editing else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
             return
+        }
+        if panel.compact && sidebarSettings.searching {
+            switch action {
+            case .search, .call, .conditions, .details, .back, .mode: break
+            default: return
+            }
         }
         switch action {
         case .call: panel.call()
         case .openWork:
             if model.library == .works { panel.details = false; model.openHistory(model.selected) }
-        case .conditions: sidebarSettings.searching = true
-        case .search: searchFocused = true
-        case .details:
-            if panel.compact { panel.details.toggle() } else { model.showsDetails.toggle() }
+        case .conditions: toggleSearch()
+        case .search:
+            if panel.compact { sidebarSettings.searching = false }
+            searchFocused = true
+        case .details: toggleDetails()
         case .mode: panel.switchMode()
         case .reject: Task { await model.toggleRejected() }
         case .favorite:
@@ -138,6 +175,7 @@ struct LibraryView: View {
             else { model.togglePlayback() }
         case .back:
             if searchFocused { searchFocused = false }
+            else if sidebarSettings.searching { sidebarSettings.searching = false }
             else if panel.details { panel.details = false }
             else if model.preview.file != nil { model.preview.stop() }
             else if model.canGoBack { Task { await model.goBack() } }
@@ -199,12 +237,12 @@ struct LibraryView: View {
                 Image(systemName: "arrow.clockwise").frame(width: 30, height: 30)
             }
             .accessibilityLabel("再読み込み").help("再読み込み").disabled(model.busy)
-            Button { model.showsDetails.toggle() } label: {
+            Button { toggleDetails() } label: {
                 Image(systemName: "sidebar.right")
-                    .foregroundStyle(model.showsDetails ? colors.accent : colors.secondary)
+                    .foregroundStyle(model.showsDetails && !sidebarSettings.searching ? colors.accent : colors.secondary)
                     .frame(width: 30, height: 30)
             }
-            .accessibilityLabel(model.showsDetails ? "詳細を閉じる" : "詳細を表示")
+            .accessibilityLabel(model.showsDetails && !sidebarSettings.searching ? "詳細を閉じる" : "詳細を表示")
             .help(keys.help("詳細の表示を切り替える", .details))
             modeButton
         }
@@ -245,7 +283,7 @@ struct LibraryView: View {
             }
             .accessibilityLabel(panel.pinned ? "固定を解除" : "最前面に固定")
             .help("最前面の切り替え")
-            Button { panel.details.toggle() } label: {
+            Button { toggleDetails() } label: {
                 Image(systemName: "info.circle").frame(width: 28, height: 30)
             }
             .accessibilityLabel("詳細を表示").help(keys.help("詳細を表示", .details))
@@ -321,6 +359,7 @@ struct LibraryView: View {
         case .saved(let id):
             if let saved = sidebarSettings.book.entry(id) {
                 sideRow(item, "bookmark", model.query == saved.query, total) {
+                    sidebarSettings.searching = false
                     model.query = saved.query
                 }.help(saved.name)
             }
@@ -418,11 +457,25 @@ struct LibraryView: View {
             .background(colors.surface, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(searchFocused ? colors.accent : colors.border))
-            Button { sidebarSettings.searching = true } label: {
+            Button { toggleSearch() } label: {
                 Image(systemName: "line.3.horizontal.decrease.circle").font(.title3)
-                    .foregroundStyle(colors.blue).frame(width: 27, height: 31).contentShape(Rectangle())
+                    .foregroundStyle(sidebarSettings.searching ? colors.accent : colors.blue).frame(width: 27, height: 31).contentShape(Rectangle())
             }
             .accessibilityLabel("検索条件").help(keys.help("検索条件と保存", .conditions))
+            Menu {
+                Picker("並べ替え", selection: $model.query.sort) {
+                    Text("標準順").tag(nil as LibrarySort?)
+                    ForEach(LibrarySort.allCases, id: \.self) { sort in
+                        Text(sort.rawValue).tag(Optional(sort))
+                    }
+                }.pickerStyle(.inline)
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+                    .foregroundStyle(model.query.sort == nil ? colors.secondary : colors.blue)
+                    .frame(width: 24, height: 30)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("並べ替え").help(model.query.sort?.rawValue ?? "並べ替え")
             Button {
                 searchFocused = false
                 model.query.favoritesOnly.toggle()
@@ -444,20 +497,46 @@ struct LibraryView: View {
         let selected = Set(model.chosen.map(\.id))
         let column = takeLayout == .grid ? GridItem(.adaptive(minimum: takeWidth), spacing: 12) : GridItem(.flexible())
         return LazyVGrid(columns: [column], spacing: 10) {
-            ForEach(model.groups) { section in
-                Section {
-                    ForEach(section.items) { item in
-                        TakeTile(item: item, style: takeLayout, active: selected.contains(item.id), colors: colors,
-                                 preview: model.preview, revision: model.revision, drag: drag(item)) {
-                            select(item)
+            if model.query.sort != nil {
+                ForEach(model.visible) { item in
+                    takeCell(item, selected: selected)
+                }
+            } else {
+                ForEach(model.groups) { section in
+                    Section {
+                        ForEach(section.items) { item in
+                            takeCell(item, selected: selected)
                         }
+                    } header: {
+                        TakeHeader(section: section, model: model, colors: colors)
                     }
-                } header: {
-                    TakeHeader(section: section, model: model, colors: colors)
                 }
             }
         }
         .scrollTargetLayout().background(scrollReference).padding(.bottom, 14)
+    }
+
+    private func takeCell(_ item: Asset, selected: Set<Int64>) -> some View {
+        TakeTile(item: item, style: takeLayout, active: selected.contains(item.id), colors: colors,
+                 preview: model.preview, revision: model.revision, drag: drag(item)) { select(item) }
+    }
+
+    private var criteria: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                if let mark = model.query.takeMark {
+                    Button { model.query.takeMark = nil } label: { Label(mark.rawValue, systemImage: "xmark.circle") }
+                }
+                if model.query.hasLengthFilter {
+                    Button { model.query.lengthRange = LengthRange() } label: {
+                        Label(model.query.lengthRange.label, systemImage: "xmark.circle")
+                    }
+                }
+                if let sort = model.query.sort {
+                    Button { model.query.sort = nil } label: { Label(sort.rawValue, systemImage: "xmark.circle") }
+                }
+            }.font(.callout).foregroundStyle(colors.blue)
+        }.fixedSize(horizontal: false, vertical: true)
     }
 
     private var collection: some View {
@@ -559,16 +638,7 @@ struct LibraryView: View {
                     Label(filter.rawValue, systemImage: "xmark.circle").foregroundStyle(colors.accent)
                 }
             }
-            if model.query.takeMark != nil || model.query.shorterThan != nil {
-                HStack {
-                    if let mark = model.query.takeMark {
-                        Button { model.query.takeMark = nil } label: { Label(mark.rawValue, systemImage: "xmark.circle") }
-                    }
-                    if let seconds = model.query.shorterThan {
-                        Button { model.query.shorterThan = nil } label: { Label("\(seconds) 秒未満", systemImage: "xmark.circle") }
-                    }
-                }.font(.callout).foregroundStyle(colors.accent)
-            }
+            if model.query.takeMark != nil || model.query.needsDuration { criteria }
             if model.query.missingSource {
                 Button { model.query.missingSource = false } label: {
                     Label("配布元未登録", systemImage: "xmark.circle").foregroundStyle(colors.accent)
@@ -596,7 +666,9 @@ struct LibraryView: View {
                 Label(warning, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(colors.warning).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
-            if items.isEmpty {
+            if model.readingLengths {
+                ProgressView("長さを確認中…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if items.isEmpty {
                 VStack(spacing: 14) {
                     Image(systemName: model.library.icon).font(.largeTitle).foregroundStyle(colors.secondary)
                     if model.query != LibraryQuery() {
@@ -893,7 +965,11 @@ struct LibraryView: View {
                 Text(appearance.title).font(.caption)
             }
             Spacer()
-            if model.chosen.isEmpty {
+            if panel.compact && sidebarSettings.searching {
+                Text(keys.help("検索条件", .conditions))
+            } else if model.readingLengths {
+                Text("長さを確認中…")
+            } else if model.chosen.isEmpty {
                 Text("選択なし")
             } else {
                 Label("\(model.chosen.count) 件をドラッグ", systemImage: "square.and.arrow.up")

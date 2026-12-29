@@ -18,7 +18,11 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
     public var favoritesOnly = false
     public var missingSource = false
     public var takeMark: TakeMark?
-    public var shorterThan: Int?
+    public var atLeast: Double?
+    public var shorterThan: Double?
+    public var sort: LibrarySort?
+    public var hasLengthFilter: Bool { atLeast != nil || shorterThan != nil }
+    public var needsDuration: Bool { hasLengthFilter || sort != nil }
     public var workFilter: WorkFilter?
     public var usage: UsageFilter?
     public var needsLicense: Bool?
@@ -26,10 +30,11 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
 
     public init() {}
 
-    public func results(in items: [Asset]) -> [Asset] {
+    public func results(in items: [Asset], durations: [Int64: Double] = [:]) -> [Asset] {
         if self == Self() && items.first?.library != .works { return items }
         let terms = text.split(whereSeparator: \.isWhitespace)
-        return items.filter { item in
+        func duration(_ item: Asset) -> Double? { item.take?.duration ?? durations[item.id] }
+        let matches = items.filter { item in
             if item.library == .works {
                 if let workFilter {
                     if !workFilter.matches(item) { return false }
@@ -41,8 +46,10 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
             }) { return false }
             if let usage, !usage.matches(item) { return false }
             if let takeMark, !takeMark.matches(item) { return false }
-            if let shorterThan {
-                guard let seconds = item.take?.duration, seconds < Double(shorterThan) else { return false }
+            if hasLengthFilter {
+                guard let seconds = duration(item) else { return false }
+                if let atLeast, seconds < atLeast { return false }
+                if let shorterThan, seconds >= shorterThan { return false }
             }
             if missingSource && !item.source.isEmpty { return false }
             if favoritesOnly && !item.favorite { return false }
@@ -59,6 +66,13 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
             return terms.allSatisfy { term in
                 words.contains { !$0.isEmpty && $0.range(of: term, options: [.caseInsensitive, .widthInsensitive]) != nil }
             }
+        }
+        guard let sort else { return matches }
+        // 同じ値は標準順のまま。長さがない画像や読み取れない原本は両方向とも末尾。
+        return matches.sorted { left, right in
+            guard let a = duration(left) else { return false }
+            guard let b = duration(right) else { return true }
+            return sort.ascending ? a < b : a > b
         }
     }
 }

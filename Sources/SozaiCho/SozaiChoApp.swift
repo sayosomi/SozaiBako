@@ -63,7 +63,7 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var results: [Library: ScanResult] = [:] {
         didSet {
-            sidebarCounts = SidebarCounts(items)
+            invalidateDurations()
             takeGroups = library == .footage ? TakeGroup.organize(items) : []
             updateList()
         }
@@ -72,8 +72,33 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var busy = false
     private(set) var catalog: Catalog?
     @Published private(set) var library: Library = .materials {
-        didSet { sidebarCounts = SidebarCounts(items) }
+        didSet { invalidateDurations(reset: true) }
     }
+    private let durationReader = DurationReader()
+    private(set) var durationRevision = 0
+    private var durationsLoaded = false
+    private var durations: [Int64: Double] = [:]
+    var readingLengths: Bool { library != .footage && query.needsDuration && !durationsLoaded }
+
+    private func invalidateDurations(reset: Bool = false) {
+        durationRevision += 1
+        durationsLoaded = false
+        if reset { durations = [:] }
+        sidebarCounts = SidebarCounts(items, durations: durations)
+    }
+
+    func readDurations() async {
+        guard !durationsLoaded, library != .footage else { return }
+        let generation = durationRevision
+        let files = Dictionary(uniqueKeysWithValues: items.map { ($0.id, original($0)) })
+        guard let values = try? await durationReader.read(files),
+              !Task.isCancelled, generation == durationRevision else { return }
+        durations = values
+        durationsLoaded = true
+        sidebarCounts = SidebarCounts(items, durations: values)
+        updateList()
+    }
+
     private var sidebarCounts = SidebarCounts([])
     func sidebarCount(_ item: SideItem, book: SearchBook) -> Int {
         sidebarCounts.count(item, book: book)
@@ -81,7 +106,7 @@ final class LibraryModel: ObservableObject {
     @Published var query = LibraryQuery() {
         didSet { updateList() }
     }
-    private(set) var visible: [Asset] = []
+    @Published private(set) var visible: [Asset] = []
     @Published var scrollID: Int64?
     @Published var revealID: Int64?
 
@@ -91,7 +116,7 @@ final class LibraryModel: ObservableObject {
         let index = visible.firstIndex(where: { $0.id == current })
         let next: Int
         if library == .footage, let index,
-           let row = action.adjacentTake(from: index, columns: columns, groupSizes: groups.map({ $0.items.count })) {
+           let row = action.adjacentTake(from: index, columns: columns, groupSizes: query.sort == nil ? groups.map({ $0.items.count }) : [visible.count]) {
             next = row
         } else {
             next = min(visible.count - 1, max(0, index.map { $0 + delta } ?? 0))
@@ -171,7 +196,14 @@ final class LibraryModel: ObservableObject {
     }
 
     @Published var versionSession: VersionSession?
-    @Published var activeVersions: [Int64: Int64] = [:]
+    @Published var activeVersions: [Int64: Int64] = [:] {
+        didSet {
+            if library == .works && oldValue != activeVersions {
+                invalidateDurations(reset: true)
+                updateList()
+            }
+        }
+    }
 
     func version(for item: Asset) -> WorkVersion? {
         item.versions.first { $0.id == activeVersions[item.id] } ?? item.versions.first
@@ -289,9 +321,9 @@ final class LibraryModel: ObservableObject {
 
     var items: [Asset] { results[library]?.items ?? [] }
     private func updateList() {
-        visible = query.results(in: items)
+        visible = query.results(in: items, durations: durations)
         groups = []
-        if library == .footage {
+        if library == .footage && query.sort == nil {
             let ids = Set(visible.map(\.id))
             groups = takeGroups.compactMap { group in
                 let filtered = group.items.filter { ids.contains($0.id) }
