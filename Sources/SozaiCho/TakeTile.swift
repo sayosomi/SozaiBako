@@ -100,6 +100,10 @@ struct TakeTile: View {
                 .accessibilityLabel((playing && preview.playing ? "一時停止 " : "再生 ") + item.rowTitle)
             }
             .font(.caption)
+            let size = item.take?.resolution ?? .unknown
+            Label(size.label, systemImage: size.portrait ? "rectangle.portrait" : "rectangle")
+                .font(.caption).monospacedDigit().foregroundStyle(colors.blue)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(7)
         .background(colors.surface, in: RoundedRectangle(cornerRadius: 10))

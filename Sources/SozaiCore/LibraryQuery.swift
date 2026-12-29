@@ -20,9 +20,10 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
     public var takeMark: TakeMark?
     public var atLeast: Double?
     public var shorterThan: Double?
+    public var resolutions: Set<VideoResolution>?
     public var sort: LibrarySort?
     public var hasLengthFilter: Bool { atLeast != nil || shorterThan != nil }
-    public var needsDuration: Bool { hasLengthFilter || sort != nil }
+    public var needsDuration: Bool { hasLengthFilter || sort?.byLength == true }
     public var workFilter: WorkFilter?
     public var usage: UsageFilter?
     public var needsLicense: Bool?
@@ -32,7 +33,11 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
 
     public func results(in items: [Asset], durations: [Int64: Double] = [:]) -> [Asset] {
         if self == Self() && items.first?.library != .works { return items }
-        let terms = text.split(whereSeparator: \.isWhitespace)
+        // 一覧の「1920 × 1080」を貼り付けても、縦横を別々の検索語に分けない。
+        let search = items.first?.library == .footage && !text.isEmpty
+            ? text.replacingOccurrences(of: #"(?<=\d)\s*[×xXｘＸ]\s*(?=\d)"#, with: "x", options: .regularExpression)
+            : text
+        let terms = search.split(whereSeparator: \.isWhitespace)
         func duration(_ item: Asset) -> Double? { item.take?.duration ?? durations[item.id] }
         let matches = items.filter { item in
             if item.library == .works {
@@ -46,6 +51,7 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
             }) { return false }
             if let usage, !usage.matches(item) { return false }
             if let takeMark, !takeMark.matches(item) { return false }
+            if let resolutions, !resolutions.contains(item.take?.resolution ?? .unknown) { return false }
             if hasLengthFilter {
                 guard let seconds = duration(item) else { return false }
                 if let atLeast, seconds < atLeast { return false }
@@ -62,16 +68,22 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
                 words += [work.name, work.memo, work.project]
                 words += item.versions.flatMap { [$0.name, $0.video.lastPathComponent] }
             }
-            if let take = item.take { words += [take.label.name, take.label.note] }
+            if let take = item.take {
+                words += [take.label.name, take.label.note]
+                words += (take.resolution ?? .unknown).terms
+            }
             return terms.allSatisfy { term in
                 words.contains { !$0.isEmpty && $0.range(of: term, options: [.caseInsensitive, .widthInsensitive]) != nil }
             }
         }
         guard let sort else { return matches }
-        // 同じ値は標準順のまま。長さがない画像や読み取れない原本は両方向とも末尾。
+        func key(_ item: Asset) -> Double? {
+            sort.byLength ? duration(item) : item.take?.resolution?.pixels
+        }
+        // 同じ値は標準順のまま。不明な項目は両方向とも末尾。
         return matches.sorted { left, right in
-            guard let a = duration(left) else { return false }
-            guard let b = duration(right) else { return true }
+            guard let a = key(left) else { return false }
+            guard let b = key(right) else { return true }
             return sort.ascending ? a < b : a > b
         }
     }
