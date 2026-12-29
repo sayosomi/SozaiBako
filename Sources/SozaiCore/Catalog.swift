@@ -1,0 +1,161 @@
+import Foundation
+import SQLite3
+
+public struct StorageLocations: Sendable {
+    public let support: URL
+    public let previews: URL
+
+    public init(supportRoot: URL, cacheRoot: URL) {
+        support = supportRoot.appending(path: "SozaiCho", directoryHint: .isDirectory)
+        previews = cacheRoot.appending(path: "SozaiCho/Previews", directoryHint: .isDirectory)
+    }
+
+    public static let standard = StorageLocations(
+        supportRoot: .applicationSupportDirectory, cacheRoot: .cachesDirectory
+    )
+}
+
+public struct Asset: Identifiable, Equatable, Sendable {
+    public let id: Int64
+    public let library: Library
+    public let file: URL
+    public let source: String
+    public let note: String
+}
+
+public enum CatalogError: Error, Equatable {
+    case database(Int32)
+    case invalidFile
+    case unknownRecord
+    case unsupportedVersion
+    case invalidRow
+}
+
+/// SQLite の接続は Catalog が所有し、actor の外には渡さない。
+private final class Database {
+    let handle: OpaquePointer
+
+    init(file: URL) throws {
+        var connection: OpaquePointer?
+        let status = sqlite3_open_v2(file.path, &connection, SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE, nil)
+        guard status == SQLITE_OK, let connection else {
+            sqlite3_close(connection)
+            throw CatalogError.database(status)
+        }
+        handle = connection
+        sqlite3_busy_timeout(connection, 1500)
+    }
+
+    deinit { sqlite3_close(handle) }
+
+    func execute(_ sql: String) throws {
+        let result = sqlite3_exec(handle, sql, nil, nil, nil)
+        guard result == SQLITE_OK else { throw CatalogError.database(result) }
+    }
+
+    func query<T>(_ sql: String, _ values: [String] = [],
+                  row: (OpaquePointer) throws -> T) throws -> [T] {
+        var statement: OpaquePointer?
+        let status = sqlite3_prepare_v2(handle, sql, -1, &statement, nil)
+        guard status == SQLITE_OK, let statement else { throw CatalogError.database(status) }
+        defer { sqlite3_finalize(statement) }
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        for (index, value) in values.enumerated() {
+            let code = sqlite3_bind_text(statement, Int32(index + 1), value, Int32(value.utf8.count), transient)
+            guard code == SQLITE_OK else { throw CatalogError.database(code) }
+        }
+        var rows: [T] = []
+        while true {
+            let code = sqlite3_step(statement)
+            switch code {
+            case SQLITE_ROW: rows.append(try row(statement))
+            case SQLITE_DONE: return rows
+            default: throw CatalogError.database(code)
+            }
+        }
+    }
+}
+
+public actor Catalog {
+    public nonisolated let locations: StorageLocations
+    private let db: Database
+
+    public init(locations: StorageLocations = .standard) throws {
+        self.locations = locations
+        try FileManager.default.createDirectory(at: locations.support, withIntermediateDirectories: true)
+        let connection = try Database(file: locations.support.appending(path: "Library.sqlite"))
+        let version = try connection.query("PRAGMA user_version") { sqlite3_column_int($0, 0) }.first
+        switch version {
+        case 0:
+            try connection.execute("""
+                BEGIN IMMEDIATE;
+                CREATE TABLE assets (
+                    id INTEGER PRIMARY KEY,
+                    area TEXT NOT NULL,
+                    path TEXT NOT NULL UNIQUE,
+                    source TEXT NOT NULL DEFAULT '',
+                    note TEXT NOT NULL DEFAULT ''
+                );
+                PRAGMA user_version = 1;
+                COMMIT;
+                """)
+        case 1: break
+        default: throw CatalogError.unsupportedVersion
+        }
+        db = connection
+    }
+
+    private var settings: URL { locations.support.appending(path: "Folders.json") }
+
+    public func folders() throws -> LibraryFolders {
+        do {
+            return try JSONDecoder().decode(LibraryFolders.self, from: Data(contentsOf: settings))
+        } catch CocoaError.fileReadNoSuchFile {
+            return LibraryFolders()
+        }
+    }
+
+    public func save(_ folders: LibraryFolders) throws {
+        try JSONEncoder().encode(folders).write(to: settings, options: .atomic)
+    }
+
+    public func preparePreviews() throws -> URL {
+        try FileManager.default.createDirectory(at: locations.previews, withIntermediateDirectories: true)
+        return locations.previews
+    }
+
+    /// 既存の入力欄を保持したまま、原本の場所に対して一意の ID を返す。
+    @discardableResult
+    public func register(_ file: URL, in library: Library) throws -> Int64 {
+        guard file.isFileURL, file.host == nil || file.host == "" || file.host == "localhost",
+              !file.hasDirectoryPath, !file.path.contains("\0") else { throw CatalogError.invalidFile }
+        let path = file.standardizedFileURL.path
+        let ids = try db.query("""
+            INSERT INTO assets(area, path) VALUES(?, ?)
+            ON CONFLICT(path) DO UPDATE SET area=excluded.area
+            RETURNING id
+            """, [library.rawValue, path]) { sqlite3_column_int64($0, 0) }
+        guard let id = ids.first else { throw CatalogError.invalidRow }
+        return id
+    }
+
+    public func update(id: Int64, source: String, note: String) throws {
+        let rows = try db.query("UPDATE assets SET source=?, note=? WHERE id=? RETURNING id",
+                                [source, note, String(id)]) { sqlite3_column_int64($0, 0) }
+        guard rows.first == id else { throw CatalogError.unknownRecord }
+    }
+
+    public func assets(in library: Library) throws -> [Asset] {
+        try db.query("SELECT id, path, source, note FROM assets WHERE area=? ORDER BY id",
+                     [library.rawValue]) { row in
+            func text(_ column: Int32) throws -> String {
+                guard let bytes = sqlite3_column_text(row, column) else { throw CatalogError.invalidRow }
+                let length = Int(sqlite3_column_bytes(row, column))
+                return String(decoding: UnsafeBufferPointer(start: bytes, count: length), as: UTF8.self)
+            }
+            return try Asset(id: sqlite3_column_int64(row, 0), library: library,
+                             file: URL(fileURLWithPath: text(1), isDirectory: false),
+                             source: text(2), note: text(3))
+        }
+    }
+}
