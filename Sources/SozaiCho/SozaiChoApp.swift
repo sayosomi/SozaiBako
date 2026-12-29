@@ -35,12 +35,16 @@ final class LibraryModel: ObservableObject {
     @Published var draft = LibraryFolders()
     @Published private(set) var folders = LibraryFolders()
     @Published private(set) var errorMessage: String?
-    @Published private(set) var results: [Library: ScanResult] = [:]
+    @Published private(set) var results: [Library: ScanResult] = [:] {
+        didSet { revision += 1 }
+    }
+    private(set) var revision = 0
     @Published private(set) var busy = false
     private(set) var catalog: Catalog?
     @Published var library: Library = .materials
     @Published var filter: MediaType?
     @Published var selectedID: Int64?
+    @Published var enlarged: Asset?
     @Published var showsDetails = true
     @Published private(set) var setupError: String?
     @Published var setup = false {
@@ -60,6 +64,12 @@ final class LibraryModel: ObservableObject {
     var selected: Asset? {
         let rows = visible
         return rows.first { $0.id == selectedID } ?? rows.first
+    }
+
+    func enlargeSelection() {
+        // ショートカットの登録時から選択が変わっている場合がある。
+        guard let selected, MediaType(selected.file) == .image else { return }
+        enlarged = selected
     }
 
     func switchTo(_ next: Library) async {

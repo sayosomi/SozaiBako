@@ -61,6 +61,9 @@ struct LibraryView: View {
         .frame(minWidth: 780, minHeight: 450)
         .preferredColorScheme(appearance.scheme)
         .task { await model.open() }
+        .sheet(item: $model.enlarged) { item in
+            ImageOverlay(item: item, colors: colors) { model.enlarged = nil }
+        }
         .sheet(isPresented: $model.setup) {
             FolderSetup(model: model).buttonStyle(.automatic)
         }
@@ -160,6 +163,13 @@ struct LibraryView: View {
                 Text(model.filter?.name ?? model.library.title).font(.title2.bold())
                 Text("\(items.count) 件").foregroundStyle(colors.secondary)
                 Spacer()
+                if let chosen = model.selected, MediaType(chosen.file) == .image {
+                    Button { model.enlargeSelection() } label: {
+                        Label("拡大", systemImage: "arrow.up.left.and.arrow.down.right")
+                    }
+                    .keyboardShortcut(.space, modifiers: [])
+                    .help("大きく表示（Space）")
+                }
                 if model.busy { ProgressView().controlSize(.small) }
             }
             .padding(.top, 20)
@@ -176,12 +186,21 @@ struct LibraryView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 7) {
-                        ForEach(items) { item in
-                            row(item, active: selected == item.id)
+                    if model.filter == .image {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 14) {
+                            ForEach(items) { item in
+                                tile(item, active: selected == item.id)
+                            }
                         }
+                        .padding(.bottom, 14)
+                    } else {
+                        LazyVStack(spacing: 7) {
+                            ForEach(items) { item in
+                                row(item, active: selected == item.id)
+                            }
+                        }
+                        .padding(.bottom, 14)
                     }
-                    .padding(.bottom, 14)
                 }
                 .id((model.filter?.rawValue ?? "") + model.library.rawValue)
             }
@@ -198,13 +217,40 @@ struct LibraryView: View {
         }
     }
 
+    private func tile(_ item: Asset, active: Bool) -> some View {
+        Button { model.selectedID = item.id } label: {
+            VStack(spacing: 6) {
+                Picture(file: item.file, colors: colors)
+                    .id(model.revision)
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay(RoundedRectangle(cornerRadius: 9)
+                        .strokeBorder(active ? colors.accent : colors.border, lineWidth: active ? 2 : 1))
+                    .overlay(alignment: .topTrailing) {
+                        if active {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(colors.accent)
+                                .background(colors.base, in: Circle()).padding(7)
+                        }
+                    }
+                Text(item.file.deletingPathExtension().lastPathComponent)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .help(item.file.lastPathComponent)
+    }
+
     private func row(_ item: Asset, active: Bool) -> some View {
         let type = MediaType(item.file)
         return Button { model.selectedID = item.id } label: {
             HStack(spacing: 11) {
-                Image(systemName: type.icon).font(.title3)
-                    .frame(width: 40, height: 40).foregroundStyle(type.tint(colors))
-                    .background(colors.raised, in: RoundedRectangle(cornerRadius: 8))
+                if type == .image {
+                    Picture(file: item.file, colors: colors).id(model.revision).frame(width: 40, height: 40)
+                } else {
+                    Image(systemName: type.icon).font(.title3)
+                        .frame(width: 40, height: 40).foregroundStyle(type.tint(colors))
+                        .background(colors.raised, in: RoundedRectangle(cornerRadius: 8))
+                }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.file.lastPathComponent).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                     Text(type.name).font(.caption).foregroundStyle(colors.secondary)
@@ -226,6 +272,13 @@ struct LibraryView: View {
                 Text(model.library.title + "の詳細").font(.headline)
                 if let item = model.selected {
                     let type = MediaType(item.file)
+                    if type == .image {
+                        Button { model.enlargeSelection() } label: {
+                            Picture(file: item.file, colors: colors)
+                                .id(model.revision).aspectRatio(1, contentMode: .fit)
+                        }
+                        .accessibilityLabel("画像を拡大")
+                    }
                     Text(item.file.lastPathComponent).font(.title3.bold()).textSelection(.enabled)
                     field("種類", type.name + "  ·  " + item.file.pathExtension.uppercased())
                     field("保存場所", item.file.deletingLastPathComponent().lastPathComponent)
