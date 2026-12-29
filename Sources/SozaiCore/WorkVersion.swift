@@ -7,12 +7,14 @@ public struct WorkVersion: Identifiable, Equatable, Sendable {
     public let video: URL
     public let name: String
     public let drt: URL?
+    public internal(set) var history = UsageHistory()
 }
 
 public struct VideoInfo: Equatable, Sendable {
     public let width: Int
     public let height: Int
     public let seconds: Double
+    public let frames: Double
 
     public static func read(_ video: URL) async throws -> Self {
         let source = AVURLAsset(url: video)
@@ -23,7 +25,9 @@ public struct VideoInfo: Equatable, Sendable {
         let duration = try await source.load(.duration).seconds
         guard rect.width > 0, rect.height > 0, rect.width < 1_000_000, rect.height < 1_000_000,
               duration.isFinite, duration > 0 else { throw CocoaError(.fileReadCorruptFile) }
-        return Self(width: Int(rect.width.rounded()), height: Int(rect.height.rounded()), seconds: duration)
+        let rate = try? await track.load(.nominalFrameRate)
+        return Self(width: Int(rect.width.rounded()), height: Int(rect.height.rounded()),
+                    seconds: duration, frames: duration * Double(rate ?? 0))
     }
 }
 
@@ -31,6 +35,15 @@ public enum VersionError: Error { case invalidTimeline, duplicateTimeline }
 
 extension Catalog {
     public func versionList() throws -> [WorkVersion] {
+        let history = try usageReports()
+        return try rawVersions().map { version in
+            var value = version
+            value.history = history[version.id] ?? UsageHistory()
+            return value
+        }
+    }
+
+    func rawVersions() throws -> [WorkVersion] {
         try db.query("""
             SELECT v.id,v.work,a.path,v.name,v.drt FROM versions v JOIN assets a ON v.id=a.id
             ORDER BY v.work,(v.id=v.work) DESC,v.id
