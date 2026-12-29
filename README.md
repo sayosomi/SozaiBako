@@ -4,7 +4,23 @@
 
 Mac 1 台、モニター 1 枚で DaVinci Resolve を使う個人向けの素材管理アプリ。素材を取り込むときの迷いと、編集中に素材を探す手間を減らす。あとから配布元や、どの作品で使ったかをたどれるようにする。
 
-> **設計段階・アプリ未実装**　画面のモックアップと、手元のタイムラインファイルを使った調査をもとに、合意した使い方を記録している。
+> **開発中**　以下は目標の使い方。実装済みの範囲は [GitHub の進捗](https://github.com/sayosomi/sozai-cho/milestones) で確認できる。
+
+## ビルドと起動
+
+macOS 14 以降、Swift 6 のある Command Line Tools または Xcode を使用する。手元では Apple Silicon の macOS 27.3.1 と Swift 6.4.2 で確認した。外部パッケージや有料の開発者登録は不要。
+
+リポジトリの直下で以下を実行する。起動後は ⌘Q で終了できる。
+
+```sh
+tools/test.sh
+tools/build-app.sh
+open .build/素材帖.app
+```
+
+- `Sources/SozaiCore` に画面から独立したデータと処理、`Sources/SozaiCho` に SwiftUI の画面と macOS 固有の操作を置く。テストは `Tests/SozaiCoreTests` に追加する。
+- テスト用スクリプトは、Command Line Tools の構成に応じて同梱の Swift Testing プラグインを読み込む。ビルドはこの Mac での動作確認用にローカル署名する。更新前に実行中のアプリは閉じておく。
+- [DRT](tools/drt/README.md)、[ドラッグ](tools/drag/README.md)、[ホットキー](tools/hotkey/README.md)、[表示負荷](tools/preview/README.md) の実験は独立したツール。本体のビルドに FFmpeg や Python は不要。
 
 ## ダウンロードから公開まで
 
