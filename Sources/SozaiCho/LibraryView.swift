@@ -238,7 +238,7 @@ struct LibraryView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Label("素材帖", systemImage: "square.3.layers.3d")
+            Label("SozaiBako", systemImage: "square.3.layers.3d")
                 .font(.headline).foregroundStyle(colors.text).frame(width: 92)
             Spacer(minLength: 0)
             HStack(spacing: 3) {

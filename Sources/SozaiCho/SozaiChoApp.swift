@@ -14,9 +14,9 @@ struct SozaiChoApp: App {
     }
 
     var body: some Scene {
-        Window("素材帖", id: "library") {
+        Window("SozaiBako", id: "library") {
             if restoreFailed {
-                Text("復元用コピーを開けません。素材帖を終了し、保管した SozaiCho フォルダに戻してください。")
+                Text("復元用コピーを開けません。SozaiBakoを終了し、保管した SozaiCho フォルダに戻してください。")
                     .padding(32)
             } else {
                 LibraryView(keys: keys)

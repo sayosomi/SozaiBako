@@ -20,7 +20,7 @@ final class BackupSession: ObservableObject {
     func write(_ catalog: Catalog) {
         guard !busy, let parent = choose("保存先を選ぶ", "台帳・規約・個人設定を新規フォルダに保存します。原本やプレビューは含みません。") else { return }
         let date = Date.now.ISO8601Format().replacingOccurrences(of: ":", with: "-")
-        let target = parent.appending(path: "素材帖 " + date, directoryHint: .isDirectory)
+        let target = parent.appending(path: "SozaiBako " + date, directoryHint: .isDirectory)
         run {
             let preferences = try PersonalSettings(.standard)
             try await catalog.backup(to: target, preferences: preferences)
@@ -30,7 +30,7 @@ final class BackupSession: ObservableObject {
     }
 
     func prepare() {
-        guard !busy, let source = choose("バックアップを選ぶ", "素材帖で保存したバックアップを選びます。現在の台帳は変更しません。"),
+        guard !busy, let source = choose("バックアップを選ぶ", "SozaiBakoで保存したバックアップを選びます。現在の台帳は変更しません。"),
               let parent = choose("復元用コピーの保存先を選ぶ", "空の作業フォルダを選びます。中に SozaiCho を作ります。") else { return }
         run {
             try await Task.detached { try Catalog.restore(from: source, into: parent) }.value
