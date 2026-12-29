@@ -94,15 +94,16 @@ struct SoundRow: View {
     }
 }
 
-struct SoundControls: View {
+struct PlaybackControls: View {
     @ObservedObject var preview: PreviewPlayer
+    let isVideo: Bool
     let toggle: () -> Void
 
     var body: some View {
         Button(action: toggle) {
-            Label(preview.playing ? "一時停止" : "試聴", systemImage: preview.playing ? "pause.fill" : "play.fill")
+            Label(preview.playing ? "一時停止" : (isVideo ? "再生" : "試聴"), systemImage: preview.playing ? "pause.fill" : "play.fill")
         }
-        .keyboardShortcut(.space, modifiers: []).help("試聴・一時停止（Space）")
+        .keyboardShortcut(.space, modifiers: []).help("再生・一時停止（Space）")
         if preview.file != nil {
             Button { preview.stop() } label: { Image(systemName: "stop.fill") }
                 .accessibilityLabel("停止").help("停止")
