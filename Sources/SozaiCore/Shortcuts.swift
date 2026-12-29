@@ -14,12 +14,20 @@ public struct KeyModifiers: OptionSet, Hashable, Codable, Sendable {
     }
 }
 
+public enum MaterialDetail: Equatable, Sendable {
+    case edit(AssetField)
+    case license
+    case works
+}
+
 public enum KeyAction: String, Codable, CaseIterable, Sendable {
     case openWork = "作品を開く"
     case reject = "撮影映像のNG"
     case conditions = "検索条件"
     case call = "呼び出し・非表示", search = "検索", preview = "プレビュー・試聴"
     case mode = "通常・コンパクト", details = "詳細", favorite = "お気に入り", back = "戻る"
+    case materialInfo = "素材情報を編集", materialSource = "配布元 URL", materialTags = "タグを編集"
+    case materialNote = "素材のメモ", materialLicense = "素材の利用条件", materialWorks = "使用作品"
     case left = "左へ", right = "右へ", up = "上へ", down = "下へ"
     case extendLeft = "左へ範囲選択", extendRight = "右へ範囲選択", extendUp = "上へ範囲選択", extendDown = "下へ範囲選択"
 
@@ -33,12 +41,35 @@ public enum KeyAction: String, Codable, CaseIterable, Sendable {
         case .preview: KeyBinding(.position(49))
         case .mode: KeyBinding(.character("m"), [.command, .shift])
         case .details: KeyBinding(.character("i"), .command)
+        case .materialInfo: KeyBinding(.character("e"))
+        case .materialSource: KeyBinding(.character("u"))
+        case .materialTags: KeyBinding(.character("t"))
+        case .materialNote: KeyBinding(.character("m"))
+        case .materialLicense: KeyBinding(.character("l"))
+        case .materialWorks: KeyBinding(.character("w"))
         case .favorite: KeyBinding(.character("s"))
         case .back: KeyBinding(.position(53))
         case .left, .extendLeft: KeyBinding(.position(123), self == .left ? [] : .shift)
         case .right, .extendRight: KeyBinding(.position(124), self == .right ? [] : .shift)
         case .up, .extendUp: KeyBinding(.position(126), self == .up ? [] : .shift)
         case .down, .extendDown: KeyBinding(.position(125), self == .down ? [] : .shift)
+        }
+    }
+
+    public static let materialActions: [KeyAction] = [
+        .materialInfo, .materialSource, .materialTags, .materialNote, .materialLicense, .materialWorks
+    ]
+
+    public func materialDetail(in library: Library, count: Int) -> MaterialDetail? {
+        guard library == .materials, count > 0 else { return nil }
+        switch self {
+        case .materialInfo: return .edit(.title)
+        case .materialLicense: return .license
+        case .materialSource where count == 1: return .edit(.source)
+        case .materialTags where count == 1: return .edit(.tags)
+        case .materialNote where count == 1: return .edit(.note)
+        case .materialWorks where count == 1: return .works
+        default: return nil
         }
     }
 
@@ -99,19 +130,22 @@ public struct KeyboardLayout: Sendable {
 
 public struct Shortcuts: Codable, Equatable, Sendable {
     public var bindings = Dictionary(uniqueKeysWithValues: KeyAction.allCases.map { ($0, $0.initial) })
-    private var revision: Int? = 4
+    private var revision: Int? = 5
     public init() {}
 
     public mutating func upgrade(layout: KeyboardLayout) {
         let old = revision ?? 1
-        for (version, action) in [(2, KeyAction.conditions), (3, KeyAction.reject), (4, KeyAction.openWork)] where old < version {
+        let added: [(Int, KeyAction)] = [
+            (2, .conditions), (3, .reject), (4, .openWork)
+        ] + KeyAction.materialActions.map { (5, $0) }
+        for (version, action) in added where old < version && bindings[action] == nil {
             let initial = action.initial
             if let code = layout.code(initial.match),
                matching(code: code, modifiers: initial.modifiers, layout: layout).isEmpty {
                 bindings[action] = initial
             }
         }
-        revision = max(old, 4)
+        revision = max(old, 5)
     }
 
     public func matching(code: UInt16, modifiers: KeyModifiers, layout: KeyboardLayout) -> [KeyAction] {

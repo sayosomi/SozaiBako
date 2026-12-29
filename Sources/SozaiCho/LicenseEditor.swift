@@ -6,14 +6,17 @@ struct LicenseTarget: Identifiable {
     let title: String
     let ids: [Int64]
     let key: LicenseKey?
+    let singleMaterial: Bool
 
     init(_ files: [Asset]) {
+        singleMaterial = files.count == 1 && files.first?.library == .materials
         ids = files.map(\.id)
         title = files.count == 1 ? files[0].rowTitle : "\(files.count) 件の素材"
         key = ids.count == 1 ? ids.first.map(LicenseKey.asset) : nil
     }
 
     init(_ source: SourceUse, version: Int64) {
+        singleMaterial = false
         ids = source.asset.map { [$0] } ?? []
         title = source.name
         key = source.licenseKey(version: version)
@@ -40,6 +43,7 @@ struct LicenseEditor: View {
     let saved: () -> Void
     @Environment(\.dismiss) private var dismiss
     @StateObject private var form = LicenseForm()
+    @FocusState private var dateFocused: Bool
 
     private var group: String? {
         guard let first = target.ids.first, let name = form.book?.memberships[first],
@@ -94,6 +98,8 @@ struct LicenseEditor: View {
                     HStack {
                         Text(form.record.state.rawValue)
                         TextField("確認日（2026-04-01）", text: $form.record.date).frame(width: 180)
+                            .focused($dateFocused)
+                            .onAppear { if target.singleMaterial { dateFocused = true } }
                         Button("今日") {
                             let formatter = DateFormatter()
                             formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -119,7 +125,11 @@ struct LicenseEditor: View {
                 Button("キャンセル") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 if form.book != nil {
-                    Button(form.mode == .link ? "所属を変更" : "保存") { save() }
+                    if target.singleMaterial, form.mode == .individual {
+                        Button("保存") { save() }.keyboardShortcut(.return, modifiers: .command)
+                    } else {
+                        Button(form.mode == .link ? "所属を変更" : "保存") { save() }
+                    }
                     if form.mode != .link {
                         Button("確認済みにして保存") { save(confirm: true) }.buttonStyle(.borderedProminent)
                     }

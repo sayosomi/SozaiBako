@@ -131,6 +131,7 @@ final class LibraryModel: ObservableObject {
     @Published var dragFailed = false
     @Published var enlarged: Asset?
     @Published var info: InfoSession?
+    @Published var appearances: AppearanceSession?
     @Published var groupSession: GroupSession?
     @Published var workSession: WorkSession?
     @Published var licenseTarget: LicenseTarget?
@@ -281,10 +282,10 @@ final class LibraryModel: ObservableObject {
         await reload()
     }
 
-    func editInfo() {
+    func editInfo(focus: AssetField = .title) {
         guard !busy, !chosen.isEmpty else { return }
         preview.stop()
-        info = InfoSession(chosen)
+        info = InfoSession(chosen, focus: focus)
     }
 
     func saveInfo(_ session: InfoSession) async {

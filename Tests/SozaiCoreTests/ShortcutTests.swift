@@ -53,3 +53,69 @@ func saveShortcuts() throws {
     restored.bindings[.preview] = KeyAction.preview.initial
     #expect(restored == Shortcuts())
 }
+
+private let detailKeys: [(UInt16, String, KeyAction, MaterialDetail)] = [
+    (14, "e", .materialInfo, .edit(.title)),
+    (32, "u", .materialSource, .edit(.source)),
+    (17, "t", .materialTags, .edit(.tags)),
+    (46, "m", .materialNote, .edit(.note)),
+    (37, "l", .materialLicense, .license),
+    (13, "w", .materialWorks, .works)
+]
+private let detailLayout = KeyboardLayout(Dictionary(uniqueKeysWithValues: detailKeys.map { ($0.0, $0.1) }))
+
+@Test("一覧から選んだ素材だけに詳細の6操作を送る。複数選択時は一括編集とセットの条件だけ")
+func materialDetailKeys() {
+    let config = Shortcuts()
+    #expect(Set(KeyAction.materialActions) == Set(detailKeys.map { $0.2 }))
+    for (code, letter, action, detail) in detailKeys {
+        #expect(config.bindings[action] == KeyBinding(.character(letter)))
+        #expect(config.localAction(code: code, modifiers: [], layout: detailLayout,
+                                   editing: false, composing: false) == action)
+        #expect(action.materialDetail(in: .materials, count: 1) == detail)
+        #expect(action.materialDetail(in: .materials, count: 0) == nil)
+        let bulk: MaterialDetail? = [.materialInfo, .materialLicense].contains(action) ? detail : nil
+        #expect(action.materialDetail(in: .materials, count: 2) == bulk)
+        for library in [Library.footage, .works] {
+            #expect(action.materialDetail(in: library, count: 1) == nil)
+            #expect(action.materialDetail(in: library, count: 2) == nil)
+        }
+        #expect(config.localAction(code: code, modifiers: [], layout: detailLayout,
+                                   editing: true, composing: false) == nil)
+        #expect(config.localAction(code: code, modifiers: [], layout: detailLayout,
+                                   editing: false, composing: true) == nil)
+    }
+    #expect(config.localAction(code: 46, modifiers: [.command, .shift], layout: detailLayout,
+                               editing: false, composing: false) == .mode)
+    #expect(KeyAction.details.materialDetail(in: .materials, count: 1) == nil)
+}
+
+@Test("旧設定の文字・位置・解除を保ち、空いている詳細キーだけを補う。再起動で解除を戻さない")
+func upgradeDetailKeys() throws {
+    var previous = Shortcuts()
+    for (_, _, action, _) in detailKeys { previous.bindings[action] = nil }
+    previous.bindings[.favorite] = KeyBinding(.character("e"))
+    previous.bindings[.preview] = KeyBinding(.position(32))
+    previous.bindings[.search] = nil
+    let data = try JSONEncoder().encode(previous)
+    var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    json["revision"] = 4
+    var upgraded = try JSONDecoder().decode(Shortcuts.self, from: JSONSerialization.data(withJSONObject: json))
+    upgraded.upgrade(layout: detailLayout)
+    for (action, key) in previous.bindings { #expect(upgraded.bindings[action] == key) }
+    #expect(upgraded.bindings[.search] == nil)
+    #expect(upgraded.bindings[.materialInfo] == nil)
+    #expect(upgraded.bindings[.materialSource] == nil)
+    for (_, _, action, _) in detailKeys.dropFirst(2) { #expect(upgraded.bindings[action] == action.initial) }
+
+    upgraded.bindings[.materialTags] = nil
+    upgraded.bindings[.materialNote] = KeyBinding(.position(46))
+    upgraded.bindings[.favorite] = nil
+    var reopened = try JSONDecoder().decode(Shortcuts.self, from: JSONEncoder().encode(upgraded))
+    reopened.upgrade(layout: detailLayout)
+    #expect(reopened == upgraded)
+    let switched = KeyboardLayout([46: "w", 13: "m"])
+    #expect(reopened.conflict(.materialNote, layout: switched)?.contains(KeyAction.materialWorks.rawValue) == true)
+    #expect(reopened.localAction(code: 46, modifiers: [], layout: switched,
+                                editing: false, composing: false) == nil)
+}

@@ -121,6 +121,13 @@ struct WindowReader: NSViewRepresentable {
     }
 }
 
+/// コンパクト表示の詳細だけをキー操作の対象に加える。
+struct DetailReference: NSViewRepresentable {
+    let keys: KeyController
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) { keys.detailView = view }
+}
+
 struct ScrollReference: NSViewRepresentable {
     let panel: PanelController
     func makeNSView(context: Context) -> NSView { NSView() }

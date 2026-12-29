@@ -13,7 +13,7 @@ struct ShortcutMenu: Commands {
                 Button(keys.help(action.rawValue, action)) {
                     keys.actions.send(action)
                 }
-                .disabled(keys.editing)
+                .disabled(keys.editing || keys.disabledDetails.contains(action))
             }
         }
     }
