@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src data:; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>素材帖｜コンパクト表示</title>
+    <link rel="stylesheet" href="compact.css" />
+  </head>
+  <body>
+    <nav>
+      <a href="materials.html">通常表示</a><button id="dense">3 列</button><button id="wide">2 列</button
+      ><button id="audio">BGM</button><button id="theme">ライトへ</button>
+    </nav>
+    <section class="panel main">
+      <header>
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="app center">
+          <svg
+            class="logo"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 7.3 12 3l9 4.3-9 4.2z" fill="currentColor" />
+            <path d="m3 11.9 9 4.3 9-4.3M3 16.6l9 4.3 9-4.3" stroke-width="2.1" /></svg
+          >素材帖
+        </div>
+        <div class="tools">
+          <svg
+            class=""
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M14.5 3l6.5 6.5-3.4 1-4.1 4.1-.6 5-8.5-8.5 5-.6 4.1-4.1z" fill="currentColor" />
+            <path d="m8.5 15.5-6 6" /></svg
+          ><svg
+            class=""
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M14 4h6v6M4 14v6h6M20 4l-6.7 6.7M4 20l6.7-6.7" />
+          </svg>
+        </div>
+      </header>
+      <div class="switch">
+        <span class="on"
+          ><svg
+            class=""
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m2.5 7.5 9.5-5 9.5 5-9.5 5zM2.5 12.2l9.5 5 9.5-5M2.5 16.8l9.5 5 9.5-5" /></svg
+          >素材</span
+        ><span
+          ><svg
+            class=""
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <path d="M2 8h20M2 16h20M7 4v4m5-4v4m5-4v4M7 16v4m5-4v4m5-4v4" /></svg
+          >撮影映像</span
+        ><span
+          ><svg
+            class=""
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="2" y="4.5" width="20" height="15" rx="3" />
+            <path d="M10 9v6l5-3z" fill="currentColor" stroke-width="1.2" /></svg
+          >作品</span
+        >
+      </div>
+      <div class="query">
+        <svg
+          class=""
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="10.5" cy="10.5" r="7.2" />
+          <path d="m16 16 5.5 5.5" stroke-width="2.5" /></svg
+        ><span>花模様</span
+        ><i
+          ><svg
+            class=""
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m6.5 6.5 11 11m0-11-11 11" stroke-width="2.5" /></svg
+        ></i>
+      </div>
+      <div class="filters">
+        <svg
+          class=""
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path
+            d="m12 2.5 3.05 6.1 6.75.97-4.9 4.78 1.17 6.72L12 17.87l-6.07 3.2 1.17-6.72-4.9-4.78 6.75-.97z"
+          />
+        </svg>
+        <div class="divider"></div>
+        <div class="filter">すべて</div>
+        <div class="filter chosen">画像</div>
+        <div class="filter">BGM</div>
+        <div class="filter">SE</div>
+        <div class="filter">ボイス</div>
+        <div class="runner">
+          <svg
+            class=""
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="5" cy="12" r="1.5" fill="currentColor" />
+            <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+            <circle cx="19" cy="12" r="1.5" fill="currentColor" />
+          </svg>
+        </div>
+      </div>
+      <div class="toolbar">
+        <div class="flex">9 件</div>
+        <div class="sort flex">
+          追加日順<svg
+            class=""
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m6 9 6 6 6-6" stroke-width="2.3" /></svg
+          ><svg
+            class="gridIcon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <g stroke-width="1.8">
+              <rect x="3.3" y="3.3" width="7" height="7" rx="1.3" />
+              <rect x="13.7" y="3.3" width="7" height="7" rx="1.3" />
+              <rect x="3.3" y="13.7" width="7" height="7" rx="1.3" />
+              <rect x="13.7" y="13.7" width="7" height="7" rx="1.3" />
+            </g>
+          </svg>
+        </div>
+      </div>
+      <div class="content grid">
+        <div class="tile">
+          <div class="pic">
+            <img alt="花びら" data-illustration="0" />
+            <div class="favmark">
+              <svg
+                class=""
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="m12 2.5 3.05 6.1 6.75.97-4.9 4.78 1.17 6.72L12 17.87l-6.07 3.2 1.17-6.72-4.9-4.78 6.75-.97z"
+                />
+              </svg>
+            </div>
+          </div>
+          <div class="caption">花びら</div>
+        </div>
+        <div class="tile chosen">
+          <div class="pic"><img alt="日だまり" data-illustration="1" /></div>
+          <div class="caption">日だまり</div>
+        </div>
+        <div class="tile">
+          <div class="pic"><img alt="すいれん" data-illustration="2" /></div>
+          <div class="caption">すいれん</div>
+        </div>
+        <div class="tile">
+          <div class="pic">
+            <img alt="風車" data-illustration="3" />
+            <div class="favmark">
+              <svg
+                class=""
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="m12 2.5 3.05 6.1 6.75.97-4.9 4.78 1.17 6.72L12 17.87l-6.07 3.2 1.17-6.72-4.9-4.78 6.75-.97z"
+                />
+              </svg>
+            </div>
+          </div>
+          <div class="caption">風車</div>
+        </div>
+        <div class="tile">
+          <div class="pic"><img alt="星の庭" data-illustration="4" /></div>
+          <div class="caption">星の庭</div>
+        </div>
+        <div class="tile">
+          <div class="pic">
+            <img alt="夜露" data-illustration="5" />
+            <div class="favmark">
+              <svg
+                class=""
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="m12 2.5 3.05 6.1 6.75.97-4.9 4.78 1.17 6.72L12 17.87l-6.07 3.2 1.17-6.72-4.9-4.78 6.75-.97z"
+                />
+              </svg>
+            </div>
+          </div>
+          <div class="caption">夜露</div>
+        </div>
+        <div class="tile">
+          <div class="pic"><img alt="もみじ" data-illustration="6" /></div>
+          <div class="caption">もみじ</div>
+        </div>
+        <div class="tile">
+          <div class="pic"><img alt="月の輪" data-illustration="7" /></div>
+          <div class="caption">月の輪</div>
+        </div>
+        <div class="tile">
+          <div class="pic"><img alt="春の風" data-illustration="8" /></div>
+          <div class="caption">春の風</div>
+        </div>
+      </div>
+      <footer>
+        <div class="keys"><kbd>← →</kbd>選択</div>
+        <div class="keys"><kbd>Space</kbd>プレビュー</div>
+        <div class="infobutton"><kbd>⌘ I</kbd>詳細</div>
+      </footer>
+    </section>
+    <section class="panel main">
+      <header>
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="app center">
+          <svg
+            class="logo"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 7.3 12 3l9 4.3-9 4.2z" fill="currentColor" />
+            <path d="m3 11.9 9 4.3 9-4.3M3 16.6l9 4.3 9-4.3" stroke-width="2.1" /></svg
+          >素材帖
+        </div>
+        <div class="tools">
+          <svg
+            class=""
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M14.5 3l6.5 6.5-3.4 1-4.1 4.1-.6 5-8.5-8.5 5-.6 4.1-4.1z" fill="currentColor" />
+            <path d="m8.5 15.5-6 6" /></svg
+          ><svg
+            class=""
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M14 4h6v6M4 14v6h6M20 4l-6.7 6.7M4 20l6.7-6.7" />
+          </svg>
+        </div>
+      </header>
+      <div class="switch">
+        <span class="on"
+          ><svg
+            class=""
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m2.5 7.5 9.5-5 9.5 5-9.5 5zM2.5 12.2l9.5 5 9.5-5M2.5 16.8l9.5 5 9.5-5" /></svg
+          >素材</span
+        ><span
+          ><svg
+            class=""
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <path d="M2 8h20M2 16h20M7 4v4m5-4v4m5-4v4M7 16v4m5-4v4m5-4v4" /></svg
+          >撮影映像</span
+        ><span
+          ><svg
+            class=""
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="2" y="4.5" width="20" height="15" rx="3" />
+            <path d="M10 9v6l5-3z" fill="currentColor" stroke-width="1.2" /></svg
+          >作品</span
+        >
+      </div>
+      <div class="query">
+        <svg
+          class=""
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="10.5" cy="10.5" r="7.2" />
+          <path d="m16 16 5.5 5.5" stroke-width="2.5" /></svg
+        ><span class="hint">素材を検索</span><b>⌘ F</b>
+      </div>
+      <div class="filters">
+        <svg
+          class=""
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path
+            d="m12 2.5 3.05 6.1 6.75.97-4.9 4.78 1.17 6.72L12 17.87l-6.07 3.2 1.17-6.72-4.9-4.78 6.75-.97z"
+          />
+        </svg>
+        <div class="divider"></div>
+        <div class="filter">すべて</div>
+        <div class="filter">画像</div>
+        <div class="filter chosen">BGM</div>
+        <div class="filter">SE</div>
+        <div class="filter">ボイス</div>
+        <div class="runner">
+          <svg
+            class=""
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="5" cy="12" r="1.5" fill="currentColor" />
+            <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+            <circle cx="19" cy="12" r="1.5" fill="currentColor" />
+          </svg>
+        </div>
+      </div>
+      <div class="toolbar">
+        <div class="flex">6 件</div>
+        <div class="sort flex">
+          追加日順<svg
+            class=""
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m6 9 6 6 6-6" stroke-width="2.3" /></svg
+          ><svg
+            class="gridIcon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13" stroke-width="2.4" />
+          </svg>
+        </div>
+      </div>
+      <div class="content tracks">
+        <div class="row">
+          <div class="play">
+            <svg
+              class=""
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6.5 4.8q0-1.1 1.1-.5l12 7q1 .65 0 1.4l-12 7q-1.1.65-1.1-.5z" />
+            </svg>
+          </div>
+          <div class="track">
+            <div class="title">
+              <span>デモ曲 A</span>
+              <div class="time">2:16</div>
+              <svg
+                class="star gold"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="m12 2.5 3.05 6.1 6.75.97-4.9 4.78 1.17 6.72L12 17.87l-6.07 3.2 1.17-6.72-4.9-4.78 6.75-.97z"
+                />
+              </svg>
+            </div>
+            <div class="wave"><svg viewBox="0 0 288 23" preserveAspectRatio="none"></svg></div>
+          </div>
+        </div>
+        <div class="row playing">
+          <div class="play">
+            <svg
+              class=""
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <g stroke="none">
+                <rect x="5" y="3.5" width="5.2" height="17" rx="1.2" />
+                <rect x="13.8" y="3.5" width="5.2" height="17" rx="1.2" />
+              </g>
+            </svg>
+          </div>
+          <div class="track">
+            <div class="title">
+              <span>デモ曲 B</span>
+              <div class="time">0:48 <b>/ 2:20</b></div>
+              <svg
+                class="star gold"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="m12 2.5 3.05 6.1 6.75.97-4.9 4.78 1.17 6.72L12 17.87l-6.07 3.2 1.17-6.72-4.9-4.78 6.75-.97z"
+                />
+              </svg>
+            </div>
+            <div class="wave"><svg viewBox="0 0 288 23" preserveAspectRatio="none"></svg></div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="play">
+            <svg
+              class=""
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6.5 4.8q0-1.1 1.1-.5l12 7q1 .65 0 1.4l-12 7q-1.1.65-1.1-.5z" />
+            </svg>
+          </div>
+          <div class="track">
+            <div class="title">
+              <span>デモ曲 C</span>
+              <div class="time">2:24</div>
+              <svg
+                class="star"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="m12 2.5 3.05 6.1 6.75.97-4.9 4.78 1.17 6.72L12 17.87l-6.07 3.2 1.17-6.72-4.9-4.78 6.75-.97z"
+                />
+              </svg>
+            </div>
+            <div class="wave"><svg viewBox="0 0 288 23" preserveAspectRatio="none"></svg></div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="play">
+            <svg
+              class=""
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6.5 4.8q0-1.1 1.1-.5l12 7q1 .65 0 1.4l-12 7q-1.1.65-1.1-.5z" />
+            </svg>
+          </div>
+          <div class="track">
+            <div class="title">
+              <span>デモ曲 D</span>
+              <div class="time">2:28</div>
+              <svg
+                class="star"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="m12 2.5 3.05 6.1 6.75.97-4.9 4.78 1.17 6.72L12 17.87l-6.07 3.2 1.17-6.72-4.9-4.78 6.75-.97z"
+                />
+              </svg>
+            </div>
+            <div class="wave"><svg viewBox="0 0 288 23" preserveAspectRatio="none"></svg></div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="play">
+            <svg
+              class=""
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6.5 4.8q0-1.1 1.1-.5l12 7q1 .65 0 1.4l-12 7q-1.1.65-1.1-.5z" />
+            </svg>
+          </div>
+          <div class="track">
+            <div class="title">
+              <span>デモ曲 E</span>
+              <div class="time">2:32</div>
+              <svg
+                class="star gold"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="m12 2.5 3.05 6.1 6.75.97-4.9 4.78 1.17 6.72L12 17.87l-6.07 3.2 1.17-6.72-4.9-4.78 6.75-.97z"
+                />
+              </svg>
+            </div>
+            <div class="wave"><svg viewBox="0 0 288 23" preserveAspectRatio="none"></svg></div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="play">
+            <svg
+              class=""
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6.5 4.8q0-1.1 1.1-.5l12 7q1 .65 0 1.4l-12 7q-1.1.65-1.1-.5z" />
+            </svg>
+          </div>
+          <div class="track">
+            <div class="title">
+              <span>デモ曲 F</span>
+              <div class="time">2:36</div>
+              <svg
+                class="star"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="m12 2.5 3.05 6.1 6.75.97-4.9 4.78 1.17 6.72L12 17.87l-6.07 3.2 1.17-6.72-4.9-4.78 6.75-.97z"
+                />
+              </svg>
+            </div>
+            <div class="wave"><svg viewBox="0 0 288 23" preserveAspectRatio="none"></svg></div>
+          </div>
+        </div>
+      </div>
+      <footer>
+        <div class="keys"><kbd>↑ ↓</kbd>選択</div>
+        <div class="keys"><kbd>Space</kbd>一時停止</div>
+        <div class="infobutton"><kbd>⌘ I</kbd>詳細</div>
+      </footer>
+    </section>
+    <script src="sample.js"></script>
+    <script src="compact.js"></script>
+  </body>
+</html>
