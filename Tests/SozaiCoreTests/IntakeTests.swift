@@ -84,3 +84,21 @@ func interruptedIntake() throws {
     #expect(try Data(contentsOf: destination) == Data("other".utf8))
     #expect(try FileManager.default.contentsOfDirectory(atPath: tmp.root.path) == ["new.png"])
 }
+
+@Test("別ライブラリの登録先とその親を、未接続の間に新しい素材で埋めない")
+func reservedDestination() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let db = try await inbox(tmp)
+    var folders = try await db.folders()
+    let work = try tmp.file("保管/納品/完成/test.mov")
+    try folders.choose(work.deletingLastPathComponent(), for: .works)
+    try await db.save(folders)
+    for name in ["撮影", "納品"] {
+        let reserved = tmp.root.appending(path: "保管/" + name)
+        try FileManager.default.moveItem(at: reserved, to: tmp.root.appending(path: name))
+        let source = try tmp.file("別/" + name + "/絵.png").deletingLastPathComponent()
+        await #expect(throws: IntakeError.separateLibrary) { try await db.accept(source) }
+        #expect(!FileManager.default.fileExists(atPath: reserved.path))
+    }
+}

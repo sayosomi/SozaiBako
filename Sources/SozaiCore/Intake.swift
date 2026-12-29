@@ -43,6 +43,17 @@ extension Catalog {
         }
 
         let final = destination.appendingPathComponent(source.lastPathComponent, isDirectory: directory)
+        // 録画などの参照先が一時的に消えても、その場所を別のセットで作り直さない。
+        let sensitive = try destination.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+        func key(_ path: String) -> String {
+            sensitive.volumeSupportsCaseSensitiveNames == true
+                ? path : path.folding(options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+        }
+        let end = key(final.path)
+        for (other, path) in folders.paths where other != .materials {
+            let reserved = key(path)
+            if reserved == end || reserved.hasPrefix(end + "/") { throw IntakeError.separateLibrary }
+        }
         if fm.fileExists(atPath: final.path) {
             let keys = try final.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
             if !directory, keys.isRegularFile == true, keys.isSymbolicLink != true,
