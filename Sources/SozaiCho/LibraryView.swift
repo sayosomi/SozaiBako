@@ -77,6 +77,9 @@ struct LibraryView: View {
             if durationRequest != nil { await model.readDurations() }
         }
         .onChange(of: model.selected.map(model.original)) { _, file in model.preview.keepOnly(file) }
+        .onChange(of: panel.compact && sidebarSettings.searching) { _, covered in
+            if covered { model.preview.stop() }
+        }
         .onChange(of: model.setup) { _, open in if open { model.preview.stop() } }
         .onDisappear {
             model.preview.stop()
