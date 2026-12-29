@@ -47,9 +47,10 @@ public enum CatalogError: Error, Equatable {
 final class Database {
     let handle: OpaquePointer
 
-    init(file: URL) throws {
+    init(file: URL, readOnly: Bool = false) throws {
         var connection: OpaquePointer?
-        let status = sqlite3_open_v2(file.path, &connection, SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE, nil)
+        let flags = readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE
+        let status = sqlite3_open_v2(file.path, &connection, flags, nil)
         guard status == SQLITE_OK, let connection else {
             sqlite3_close(connection)
             throw CatalogError.database(status)
@@ -93,14 +94,19 @@ public actor Catalog {
     let db: Database
 
     public init(locations: StorageLocations = .standard) throws {
+        guard !FileManager.default.fileExists(atPath: locations.support.appending(path: "Restore.json").path),
+              !FileManager.default.fileExists(atPath: locations.support.appending(path: "Settings.json").path),
+              !FileManager.default.fileExists(atPath: locations.support.appending(path: "Backup.json").path)
+        else { throw BackupError.incomplete }
         self.locations = locations
         try FileManager.default.createDirectory(at: locations.support, withIntermediateDirectories: true)
         let connection = try Database(file: locations.support.appending(path: "Library.sqlite"))
+        // 最後のテーブル作成まで一括で確定。途中で失敗した場合は接続の解放時にロールバックする。
+        try connection.execute("BEGIN IMMEDIATE")
         let version = try connection.query("PRAGMA user_version") { sqlite3_column_int($0, 0) }.first
         switch version {
         case 0:
             try connection.execute("""
-                BEGIN IMMEDIATE;
                 CREATE TABLE assets (
                     id INTEGER PRIMARY KEY,
                     area TEXT NOT NULL,
@@ -109,26 +115,21 @@ public actor Catalog {
                     note TEXT NOT NULL DEFAULT ''
                 );
                 PRAGMA user_version = 1;
-                COMMIT;
                 """)
             fallthrough
         case 1:
             try connection.execute("""
-                BEGIN IMMEDIATE;
                 ALTER TABLE assets ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;
                 PRAGMA user_version = 2;
-                COMMIT;
                 """)
             fallthrough
         case 2:
             try connection.execute("""
-                BEGIN IMMEDIATE;
                 ALTER TABLE assets ADD COLUMN title TEXT NOT NULL DEFAULT '';
                 ALTER TABLE assets ADD COLUMN tags TEXT NOT NULL DEFAULT '';
                 ALTER TABLE assets ADD COLUMN author TEXT NOT NULL DEFAULT '';
                 ALTER TABLE assets ADD COLUMN acquired TEXT NOT NULL DEFAULT '';
                 PRAGMA user_version = 3;
-                COMMIT;
                 """)
         case 3: break
         default: throw CatalogError.unsupportedVersion
@@ -171,7 +172,8 @@ public actor Catalog {
             CREATE TABLE IF NOT EXISTS exports (
                 version INTEGER PRIMARY KEY REFERENCES versions(id), pair TEXT NOT NULL
             );
-            INSERT OR IGNORE INTO versions(id,work) SELECT id,id FROM works
+            INSERT OR IGNORE INTO versions(id,work) SELECT id,id FROM works;
+            COMMIT;
             """)
         db = connection
     }

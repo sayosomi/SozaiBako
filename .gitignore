@@ -19,6 +19,10 @@ build/
 /thumbnails/
 /waveforms/
 /catalog.json
+Backup.json
+Folders.json
+Restore.json
+Settings.json
 *.sqlite*
 *.db
 *.db-*
