@@ -11,7 +11,7 @@
 ```sh
 tools/test.sh
 tools/build-app.sh --release
-open .build/素材帖.app
+open .build/SozaiBako.app
 ```
 
 1. 初回は「フォルダ設定」でテスト用の素材フォルダを指定する。自作の透過 PNG、短い WAV、MOV を入れておく。登録済みの場合はそのまま使える。「撮影映像」と「作品」は別枠で、未設定でも素材を試せる。
