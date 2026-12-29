@@ -31,6 +31,7 @@ extension Catalog {
     }
 
     func writeChanges(_ changes: [AssetChange], reversing: Bool = false) throws {
+        var byKind = [MediaType: [String]]()
         for change in changes {
             try Task.checkCancellation()
             let item = change.asset
@@ -46,7 +47,18 @@ extension Catalog {
                 sqlite3_column_int64($0, 0)
             }
             guard rows.first == item.id else { throw CatalogError.unknownRecord }
+            guard item.library == .materials else { continue }
+            if keys.contains(.source) || keys.contains(.author) {
+                _ = try db.query("INSERT OR REPLACE INTO source_history(asset) VALUES (?)", [String(item.id)]) { _ in () }
+            }
+            if !reversing, let index = keys.firstIndex(of: .tags) {
+                let old = Set(item.tagList)
+                for tag in after[index].components(separatedBy: ", ") where !tag.isEmpty && !old.contains(tag) {
+                    if byKind[item.media]?.contains(tag) != true { byKind[item.media, default: []].append(tag) }
+                }
+            }
         }
+        for (kind, names) in byKind { try rememberTags(names, kind: kind) }
     }
 
     public func undoEdit(_ receipt: EditReceipt) throws {

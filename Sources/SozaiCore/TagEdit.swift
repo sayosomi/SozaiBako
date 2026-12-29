@@ -109,13 +109,6 @@ extension Catalog {
     public func applyTags(_ edit: TagEdit, to assets: [Asset]) throws -> EditReceipt? {
         let changes = edit.changes(assets)
         guard !changes.isEmpty else { return nil }
-        try atomicEdit {
-            try writeChanges(changes)
-            for (kind, items) in Dictionary(grouping: changes, by: { $0.asset.media }) {
-                let added = edit.adding.filter { tag in items.contains { !$0.asset.tagList.contains(tag) } }
-                try rememberTags(added, kind: kind)
-            }
-        }
-        return EditReceipt(changes: changes)
+        return try applyInfo(changes)
     }
 }

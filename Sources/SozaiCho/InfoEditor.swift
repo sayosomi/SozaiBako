@@ -1,7 +1,7 @@
 import SozaiCore
 import SwiftUI
 
-private extension AssetField {
+extension AssetField {
     var label: String {
         switch self {
         case .title: "表示名"
@@ -26,7 +26,16 @@ private extension AssetField {
 
 @MainActor
 final class InfoSession: ObservableObject, Identifiable {
+    let assets: [Asset]
     @Published var draft: InfoDraft
+    @Published var replace = false
+    @Published var blanks = [AssetField: String]()
+    @Published var recent: [SourcePair] = []
+
+    var changes: [AssetChange] {
+        let fill = assets.count > 1 && !replace
+        return InfoAssist.changes(assets, fields: fill ? blanks : draft.changes, filling: fill)
+    }
     @Published var error: String?
     @Published var saving = false
     let heading: String
@@ -35,6 +44,7 @@ final class InfoSession: ObservableObject, Identifiable {
     let focus: AssetField?
 
     init(_ assets: [Asset], focus: AssetField) {
+        self.assets = assets
         draft = InfoDraft(assets)
         shoot = assets.first?.library == .footage
         self.focus = assets.count == 1 ? (shoot ? .note : focus) : nil
@@ -45,10 +55,9 @@ final class InfoSession: ObservableObject, Identifiable {
 struct InfoEditor: View {
     @ObservedObject var session: InfoSession
     @ObservedObject var model: LibraryModel
-    @FocusState private var focused: AssetField?
     private var bulk: Bool { session.draft.ids.count > 1 }
 
-    private var canSave: Bool { !model.busy && !session.saving && !session.draft.changes.isEmpty }
+    private var canSave: Bool { !model.busy && !session.saving && !session.changes.isEmpty }
 
     private func save() {
         guard canSave else { return }
@@ -58,18 +67,27 @@ struct InfoEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(session.heading).font(.title2.bold()).lineLimit(1).truncationMode(.middle)
-            Text(bulk ? "チェックした項目だけ、全件を同じ内容に置き換えます。空欄で保存すると消去します。"
-                 : "ファイル名や保存場所は変わりません。未入力のままでも構いません。")
-                .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
-            ForEach(session.shoot ? [.note] : AssetField.allCases, id: \.self) { key in
-                row(key)
+            if bulk {
+                Picker("一括編集", selection: $session.replace) {
+                    Text("空欄を補完・メモを追記").tag(false)
+                    Text("指定した項目を上書き").tag(true)
+                }.pickerStyle(.segmented).labelsHidden()
+            }
+            if bulk && session.replace {
+                Text("チェックした項目をすべて同じ内容に置き換えます。空欄は消去になります。")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                ForEach(AssetField.allCases, id: \.self) { row($0) }
+            } else {
+                InfoFields(values: bulk ? $session.blanks : $session.draft.fields, recent: session.recent,
+                           assets: session.assets, filling: bulk, focus: session.focus)
             }
             if !session.shoot {
-                Text("タグは読点かカンマで区切ります。配布元には公開ページの URL を使い、認証情報や期限付きリンクは含めないでください。")
+                Text("配布元には公開ページを使い、認証情報や期限付きリンクは含めないでください。利用条件の確認状態は変わりません。")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let error = session.error { Text(error).foregroundStyle(.red) }
             HStack {
+                if bulk { Text("\(session.changes.count) 件を変更").foregroundStyle(.secondary) }
                 Spacer()
                 Button("キャンセル") { model.info = nil }.keyboardShortcut(.cancelAction)
                 Button("保存", action: save)
@@ -77,9 +95,11 @@ struct InfoEditor: View {
                     .disabled(!canSave)
             }
         }
-        .onAppear { focused = session.focus }
+        .task {
+            if !session.shoot { session.recent = (try? await model.catalog?.recentSources(in: model.items)) ?? [] }
+        }
         .onKeyPress(keys: [.return], phases: .down) { press in
-            guard !bulk, !session.shoot, press.modifiers == .command else { return .ignored }
+            guard !session.replace, !session.shoot, press.modifiers == .command else { return .ignored }
             save()
             return .handled
         }
@@ -103,7 +123,6 @@ struct InfoEditor: View {
                       text: content, axis: key == .note ? .vertical : .horizontal)
                 .lineLimit(key == .note ? 3...5 : 1...1)
                 .textFieldStyle(.roundedBorder).accessibilityLabel(key.label)
-                .focused($focused, equals: key)
                 .disabled(bulk && !enabled.wrappedValue)
         }
     }

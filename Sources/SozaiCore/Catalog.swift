@@ -137,6 +137,7 @@ public actor Catalog {
         default: throw CatalogError.unsupportedVersion
         }
         try connection.execute("""
+            CREATE TABLE IF NOT EXISTS source_history (asset INTEGER NOT NULL UNIQUE REFERENCES assets(id));
             CREATE TABLE IF NOT EXISTS tag_history (kind TEXT NOT NULL, tag TEXT NOT NULL, UNIQUE(kind, tag));
             CREATE TABLE IF NOT EXISTS takes (
                 id INTEGER PRIMARY KEY REFERENCES assets(id), metadata TEXT NOT NULL,
