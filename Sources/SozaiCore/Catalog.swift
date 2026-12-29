@@ -22,7 +22,12 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public let source: String
     public let note: String
     public internal(set) var favorite: Bool
-    public var displayName: String { file.deletingPathExtension().lastPathComponent }
+    public let title: String
+    public let tags: String
+    public let author: String
+    public let acquired: String
+    public var displayName: String { title.isEmpty ? file.deletingPathExtension().lastPathComponent : title }
+    public var rowTitle: String { title.isEmpty ? file.lastPathComponent : title }
 }
 
 public enum CatalogError: Error, Equatable {
@@ -109,7 +114,18 @@ public actor Catalog {
                 PRAGMA user_version = 2;
                 COMMIT;
                 """)
-        case 2: break
+            fallthrough
+        case 2:
+            try connection.execute("""
+                BEGIN IMMEDIATE;
+                ALTER TABLE assets ADD COLUMN title TEXT NOT NULL DEFAULT '';
+                ALTER TABLE assets ADD COLUMN tags TEXT NOT NULL DEFAULT '';
+                ALTER TABLE assets ADD COLUMN author TEXT NOT NULL DEFAULT '';
+                ALTER TABLE assets ADD COLUMN acquired TEXT NOT NULL DEFAULT '';
+                PRAGMA user_version = 3;
+                COMMIT;
+                """)
+        case 3: break
         default: throw CatalogError.unsupportedVersion
         }
         db = connection
@@ -154,9 +170,28 @@ public actor Catalog {
     }
 
     public func update(id: Int64, source: String, note: String) throws {
-        let rows = try db.query("UPDATE assets SET source=?, note=? WHERE id=? RETURNING id",
-                                [source, note, String(id)]) { sqlite3_column_int64($0, 0) }
-        guard rows.first == id else { throw CatalogError.unknownRecord }
+        try edit([id], changes: [.source: source, .note: note])
+    }
+
+    public func edit(_ ids: [Int64], changes: [AssetField: String]) throws {
+        guard !ids.isEmpty, !changes.isEmpty else { return }
+        // 列名は列挙型の定数だけを使用する。値はすべてバインドする。
+        let keys = AssetField.allCases.filter { changes[$0] != nil }
+        let columns = keys.map { $0.rawValue + "=?" }.joined(separator: ", ")
+        let values = try keys.map { try $0.normalized(changes[$0] ?? "") }
+        try db.execute("BEGIN IMMEDIATE")
+        do {
+            for id in ids {
+                try Task.checkCancellation()
+                let rows = try db.query("UPDATE assets SET \(columns) WHERE id=? RETURNING id",
+                                        values + [String(id)]) { sqlite3_column_int64($0, 0) }
+                guard rows.first == id else { throw CatalogError.unknownRecord }
+            }
+            try db.execute("COMMIT")
+        } catch {
+            try db.execute("ROLLBACK")
+            throw error
+        }
     }
 
     @discardableResult
@@ -168,7 +203,7 @@ public actor Catalog {
     }
 
     public func assets(in library: Library) throws -> [Asset] {
-        try db.query("SELECT id, path, source, note, favorite FROM assets WHERE area=? ORDER BY id",
+        try db.query("SELECT id, path, source, note, favorite, title, tags, author, acquired FROM assets WHERE area=? ORDER BY id",
                      [library.rawValue]) { row in
             func text(_ column: Int32) throws -> String {
                 guard let bytes = sqlite3_column_text(row, column) else { throw CatalogError.invalidRow }
@@ -177,7 +212,8 @@ public actor Catalog {
             }
             return try Asset(id: sqlite3_column_int64(row, 0), library: library,
                              file: URL(fileURLWithPath: text(1), isDirectory: false),
-                             source: text(2), note: text(3), favorite: sqlite3_column_int(row, 4) != 0)
+                             source: text(2), note: text(3), favorite: sqlite3_column_int(row, 4) != 0,
+                             title: text(5), tags: text(6), author: text(7), acquired: text(8))
         }
     }
 }

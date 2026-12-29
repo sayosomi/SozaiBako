@@ -59,7 +59,7 @@ struct ImageOverlay: View {
     var body: some View {
         VStack(spacing: 14) {
             HStack {
-                Text(item.file.lastPathComponent).font(.headline).lineLimit(1).truncationMode(.middle)
+                Text(item.rowTitle).font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer()
                 Button("閉じる", action: close)
             }

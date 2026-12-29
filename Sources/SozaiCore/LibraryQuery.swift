@@ -16,6 +16,7 @@ public struct LibraryQuery: Equatable, Sendable {
     public var text = ""
     public var type: MediaType?
     public var favoritesOnly = false
+    public var missingSource = false
 
     public init() {}
 
@@ -23,15 +24,15 @@ public struct LibraryQuery: Equatable, Sendable {
         if self == Self() { return items }
         let terms = text.split(whereSeparator: \.isWhitespace)
         return items.filter { item in
+            if missingSource && !item.source.isEmpty { return false }
             if favoritesOnly && !item.favorite { return false }
             let media = MediaType(item.file)
             if let type, type != media { return false }
             if terms.isEmpty { return true }
-            // 表示名は拡張子を除いたファイル名。日本語の濁点は区別する。
-            let name = item.file.lastPathComponent
+            let words = [item.file.lastPathComponent, media.name, item.title, item.tags,
+                         item.author, item.source, item.acquired, item.note]
             return terms.allSatisfy { term in
-                name.range(of: term, options: [.caseInsensitive, .widthInsensitive]) != nil ||
-                media.name.contains(term)
+                words.contains { $0.range(of: term, options: [.caseInsensitive, .widthInsensitive]) != nil }
             }
         }
     }
