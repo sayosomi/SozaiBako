@@ -2,7 +2,7 @@ import AVFoundation
 import SozaiCore
 import SwiftUI
 
-private struct PlaybackSurface: NSViewRepresentable {
+struct PlaybackSurface: NSViewRepresentable {
     let player: AVPlayer
 
     func makeNSView(context: Context) -> NSView {
@@ -24,18 +24,18 @@ private struct PlaybackSurface: NSViewRepresentable {
 }
 
 @MainActor
-private final class PosterState: ObservableObject {
+final class PosterState: ObservableObject {
     @Published var poster: VideoPoster?
     @Published var failed = false
 
-    func load(_ file: URL) async {
-        poster = nil
+    func load(_ file: URL, sample: Int? = nil) async {
+        if sample == nil { poster = nil }
         failed = false
         do {
-            let result = try await VideoReader.shared.load(file)
+            let result = try await VideoReader.shared.load(file, sample: sample)
             if !Task.isCancelled { poster = result }
         } catch {
-            if !Task.isCancelled { failed = true }
+            if !Task.isCancelled { poster = nil; failed = true }
         }
     }
 }

@@ -52,3 +52,35 @@ func videoFrames() async throws {
     #expect(try Data(contentsOf: horizontal) == original)
     #expect(try FileManager.default.contentsOfDirectory(atPath: tmp.root.path).count == 3)
 }
+
+@Test("横方向の位置を短い動画の範囲内に収め、5場面から同じプレビューを再利用する")
+func filmPositions() async throws {
+    #expect(FilmSample.index(at: -1) == 0)
+    #expect(FilmSample.index(at: 1) == 14)
+    #expect(FilmSample.index(at: 0.5) == 7)
+    #expect(FilmSample.index(at: .nan) == 7)
+    let times = FilmSample.strip.map { FilmSample.seconds($0, duration: 0.25) }
+    #expect(times.count == 5 && Set(times).count == 5)
+    #expect(times == times.sorted())
+    #expect(times.allSatisfy { $0 > 0 && $0 < 0.25 })
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    try FileManager.default.createDirectory(at: tmp.root, withIntermediateDirectories: true)
+    let file = tmp.root.appending(path: "縦.mov")
+    try await makeMovie(file, vertical: true)
+    let reader = VideoReader()
+    for sample in FilmSample.strip {
+        let scene = try await reader.load(file, sample: sample)
+        #expect(scene.image.height == 320 && scene.image.width == 160)
+        let same = try await reader.load(file, sample: sample)
+        #expect(scene === same)
+    }
+    let first = try await reader.load(file, sample: 0)
+    let last = try await reader.load(file, sample: 14)
+    #expect(first !== last)
+    let pending = (0..<15).map { frame in Task { try await reader.load(file, sample: frame) } }
+    for task in pending { task.cancel() }
+    for task in pending { _ = try? await task.value }
+    let again = try await reader.load(file, sample: 6)
+    #expect(again.duration == 0.25)
+}

@@ -5,12 +5,15 @@ import SwiftUI
 struct DragSource: NSViewRepresentable {
     let files: () -> [URL]
     let failure: () -> Void
+    var scrub: ((Double?) -> Void)?
     var click: (NSEvent.ModifierFlags) -> Void = { _ in }
 
     func makeNSView(context: Context) -> FileDragView { FileDragView() }
 
     func updateNSView(_ view: FileDragView, context: Context) {
+        let changed = (view.source?.scrub != nil) != (scrub != nil)
         view.source = self
+        if changed { view.updateTrackingAreas() }
     }
 }
 
@@ -18,9 +21,30 @@ final class FileDragView: NSView, NSDraggingSource {
     var source: DragSource?
     private var start: CGPoint?
 
+    private var tracking: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking); self.tracking = nil }
+        guard source?.scrub != nil else { return }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited,
+                                  .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    private func point(_ event: NSEvent) {
+        guard let scrub = source?.scrub, bounds.width > 0 else { return }
+        scrub(convert(event.locationInWindow, from: nil).x / bounds.width)
+    }
+
+    override func mouseEntered(with event: NSEvent) { point(event) }
+    override func mouseMoved(with event: NSEvent) { point(event) }
+    override func mouseExited(with event: NSEvent) { source?.scrub?(nil) }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
+        point(event)
         start = event.locationInWindow
     }
 
@@ -36,6 +60,7 @@ final class FileDragView: NSView, NSDraggingSource {
         let p = event.locationInWindow
         guard let from = start, hypot(p.x - from.x, p.y - from.y) >= 3, let source else { return }
         start = nil
+        source.scrub?(nil)
         let urls = source.files()
         let payload = OriginalFiles.writers(for: urls)
         guard !payload.isEmpty else { source.failure(); return }

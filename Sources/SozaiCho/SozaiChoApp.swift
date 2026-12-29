@@ -76,7 +76,7 @@ final class LibraryModel: ObservableObject {
     @Published var info: InfoSession?
     @Published var groupSession: GroupSession?
     private(set) var takeGroups: [TakeGroup] = []
-    private(set) var takeHeaders: [Int64: TakeGroup] = [:]
+    private(set) var groups: [VisibleTakes] = []
 
     func saveGroup(_ session: GroupSession) async {
         guard session === groupSession, !busy, let catalog else { return }
@@ -135,11 +135,12 @@ final class LibraryModel: ObservableObject {
     var items: [Asset] { results[library]?.items ?? [] }
     private func updateList() {
         visible = query.results(in: items)
-        takeHeaders.removeAll(keepingCapacity: true)
+        groups = []
         if library == .footage {
             let ids = Set(visible.map(\.id))
-            for group in takeGroups {
-                if let first = group.items.first(where: { ids.contains($0.id) }) { takeHeaders[first.id] = group }
+            groups = takeGroups.compactMap { group in
+                let filtered = group.items.filter { ids.contains($0.id) }
+                return filtered.isEmpty ? nil : VisibleTakes(group: group, items: filtered)
             }
         }
         updateSelection()
