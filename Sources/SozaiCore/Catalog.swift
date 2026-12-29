@@ -146,6 +146,9 @@ public actor Catalog {
                 id INTEGER PRIMARY KEY REFERENCES assets(id), work INTEGER NOT NULL REFERENCES works(id),
                 name TEXT NOT NULL DEFAULT '完成版', drt TEXT NOT NULL DEFAULT ''
             );
+            CREATE TABLE IF NOT EXISTS exports (
+                version INTEGER PRIMARY KEY REFERENCES versions(id), pair TEXT NOT NULL
+            );
             INSERT OR IGNORE INTO versions(id,work) SELECT id,id FROM works
             """)
         db = connection

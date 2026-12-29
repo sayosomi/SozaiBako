@@ -547,6 +547,9 @@ struct LibraryView: View {
                     Label(notice, systemImage: "xmark.circle").font(.callout)
                 }.foregroundStyle(colors.blue)
             }
+            if model.library == .works {
+                ExportStatus(model: model, colors: colors)
+            }
             if model.library == .materials && model.watchUnavailable {
                 Text("自動検出を開始できません。手動で再読み込みしてください。")
                     .font(.callout).foregroundStyle(colors.warning)

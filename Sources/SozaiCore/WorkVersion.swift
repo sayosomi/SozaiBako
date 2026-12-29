@@ -52,7 +52,7 @@ extension Catalog {
         guard rows.first == id else { throw WorkError.duplicate }
     }
 
-    private func validateTimeline(_ file: URL) throws -> URL {
+    func validateTimeline(_ file: URL) throws -> URL {
         guard file.isFileURL, file.pathExtension.lowercased() == "drt" else { throw VersionError.invalidTimeline }
         let values = try file.resourceValues(forKeys: [.canonicalPathKey, .isRegularFileKey, .isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true else { throw VersionError.invalidTimeline }
@@ -64,30 +64,43 @@ extension Catalog {
     }
 
     @discardableResult
-    public func saveVersion(work: Int64, video: URL, name: String, drt: URL?, editing: Int64? = nil) throws -> Int64 {
+    public func saveVersion(work: Int64, video: URL, name: String, drt: URL?, editing: Int64? = nil,
+                            preserveTimeline: Bool = false) throws -> Int64 {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, !title.contains("\0") else { throw WorkError.invalidName }
         let all = try versionList()
         guard all.contains(where: { $0.work == work }) else { throw CatalogError.unknownRecord }
         let current = all.first { $0.work == work && $0.id == editing }
-        let timeline = drt == current?.drt ? drt : try drt.map(validateTimeline)
+        let requested = preserveTimeline && editing != nil ? current?.drt : drt
+        let timeline = requested == current?.drt ? requested : try requested.map(validateTimeline)
         if let timeline, all.contains(where: { $0.drt == timeline && $0.id != editing }) {
             throw VersionError.duplicateTimeline
         }
         if let editing {
             guard current?.video == video else { throw CatalogError.unknownRecord }
-            let rows = try db.query("UPDATE versions SET name=?,drt=? WHERE id=? AND work=? RETURNING id",
-                                    [title, timeline?.path ?? "", String(editing), String(work)]) {
-                sqlite3_column_int64($0, 0)
+            try db.execute("BEGIN IMMEDIATE")
+            do {
+                if !preserveTimeline {
+                    try confirmExport(video: video, drt: timeline, version: editing)
+                }
+                let rows = try db.query("UPDATE versions SET name=?,drt=? WHERE id=? AND work=? RETURNING id",
+                                        [title, timeline?.path ?? "", String(editing), String(work)]) {
+                    sqlite3_column_int64($0, 0)
+                }
+                guard rows.first == editing else { throw CatalogError.unknownRecord }
+                try db.execute("COMMIT")
+                return editing
+            } catch {
+                try db.execute("ROLLBACK")
+                throw error
             }
-            guard rows.first == editing else { throw CatalogError.unknownRecord }
-            return editing
         }
         let file = try workFile(video)
         try db.execute("BEGIN IMMEDIATE")
         do {
             let id = try register(file, in: .works)
             try insertVersion(id, work: work, name: title, drt: timeline)
+            if timeline != nil { try confirmExport(video: file, drt: timeline, version: id) }
             try db.execute("COMMIT")
             return id
         } catch {
