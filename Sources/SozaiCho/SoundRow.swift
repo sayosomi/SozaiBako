@@ -46,6 +46,7 @@ struct SoundRow: View {
             Button(action: select) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
+                        if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
                         Text(item.file.lastPathComponent).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 4)
                         if let wave = state.wave {

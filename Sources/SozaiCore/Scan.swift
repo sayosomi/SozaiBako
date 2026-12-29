@@ -6,7 +6,12 @@ public enum FolderState: Equatable, Sendable {
 
 public struct ScanResult: Sendable {
     public let state: FolderState
-    public let items: [Asset]
+    public private(set) var items: [Asset]
+
+    public mutating func setFavorite(_ value: Bool, id: Int64) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].favorite = value
+    }
 }
 
 public enum MediaType: String, Sendable {

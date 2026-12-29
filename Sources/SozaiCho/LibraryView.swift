@@ -2,16 +2,6 @@ import SozaiCore
 import SwiftUI
 
 extension MediaType {
-    var name: String {
-        switch self {
-        case .image: "画像"
-        case .audio: "音声"
-        case .video: "動画"
-        case .timeline: "タイムライン"
-        case .other: "その他"
-        }
-    }
-
     var icon: String {
         switch self {
         case .image: "photo"
@@ -33,6 +23,7 @@ extension MediaType {
 }
 
 struct LibraryView: View {
+    @FocusState private var searchFocused: Bool
     @StateObject private var model = LibraryModel()
     @Environment(\.colorScheme) private var system
     @AppStorage("appearance") private var appearance: Appearance = .automatic
@@ -143,11 +134,11 @@ struct LibraryView: View {
     }
 
     private func category(_ type: MediaType?) -> some View {
-        let active = type == model.filter
+        let active = type == model.query.type
         let total = model.items.filter { type == nil || MediaType($0.file) == type }.count
         return Button {
-            model.filter = type
-            model.selectedID = nil
+            model.query.type = type
+            searchFocused = false
         } label: {
             HStack {
                 Image(systemName: type?.icon ?? model.library.icon).frame(width: 17)
@@ -164,14 +155,65 @@ struct LibraryView: View {
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
+    private func select(_ item: Asset) {
+        searchFocused = false
+        model.selectedID = item.id
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 7) {
+                Button { searchFocused = true } label: {
+                    Image(systemName: "magnifyingglass").foregroundStyle(colors.secondary)
+                }
+                .keyboardShortcut("f").accessibilityLabel("検索")
+                TextField("名前や種類で検索", text: $model.query.text)
+                    .textFieldStyle(.plain).focused($searchFocused)
+                    .onSubmit { searchFocused = false }
+                if !model.query.text.isEmpty {
+                    Button { model.query.text = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(colors.secondary)
+                    }
+                    .accessibilityLabel("検索語を消す")
+                }
+            }
+            .padding(.horizontal, 10).frame(height: 31)
+            .background(colors.surface, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(searchFocused ? colors.accent : colors.border))
+            Button {
+                searchFocused = false
+                model.query.favoritesOnly.toggle()
+            } label: {
+                Label("お気に入り", systemImage: model.query.favoritesOnly ? "star.fill" : "star")
+                    .foregroundStyle(model.query.favoritesOnly ? colors.accent : colors.secondary)
+                    .padding(.horizontal, 8).frame(height: 31).fixedSize()
+                    .background(model.query.favoritesOnly ? colors.accent.opacity(0.14) : colors.surface,
+                                in: RoundedRectangle(cornerRadius: 8))
+            }
+            .accessibilityAddTraits(model.query.favoritesOnly ? .isSelected : [])
+            .help("お気に入りだけを表示")
+        }
+    }
+
     private var collection: some View {
         let items = model.visible
         let selected = model.selected?.id
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text(model.filter?.name ?? model.library.title).font(.title2.bold())
+                Text(model.query.type?.name ?? model.library.title).font(.title2.bold())
                 Text("\(items.count) 件").foregroundStyle(colors.secondary)
                 Spacer()
+                if let chosen = model.selected {
+                    Button { Task { await model.toggleFavorite() } } label: {
+                        Image(systemName: chosen.favorite ? "star.fill" : "star")
+                            .foregroundStyle(chosen.favorite ? colors.accent : colors.secondary)
+                            .frame(width: 24, height: 24).contentShape(Rectangle())
+                    }
+                    .disabled(model.busy)
+                    .accessibilityLabel(chosen.favorite ? "お気に入りから外す" : "お気に入りに追加")
+                    .help(chosen.favorite ? "お気に入りから外す" : "お気に入りに追加")
+                }
                 if let chosen = model.selected, MediaType(chosen.file) == .image {
                     Button { model.enlargeSelection() } label: {
                         Label("拡大", systemImage: "arrow.up.left.and.arrow.down.right")
@@ -185,7 +227,8 @@ struct LibraryView: View {
                 }
                 if model.busy { ProgressView().controlSize(.small) }
             }
-            .padding(.top, 20)
+            .padding(.top, 12)
+            searchBar
             if let warning {
                 Label(warning, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(colors.warning).font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -193,14 +236,19 @@ struct LibraryView: View {
             if items.isEmpty {
                 VStack(spacing: 14) {
                     Image(systemName: model.library.icon).font(.largeTitle).foregroundStyle(colors.secondary)
-                    Text(model.folders.paths[model.library] == nil ? "フォルダが未設定です" : "表示する項目がありません")
-                    Button("フォルダ設定を開く") { model.setup = true }.foregroundStyle(colors.blue)
+                    if model.query != LibraryQuery() {
+                        Text("条件に合う項目がありません")
+                        Button("絞り込みを解除") { model.query = LibraryQuery() }.foregroundStyle(colors.blue)
+                    } else {
+                        Text(model.folders.paths[model.library] == nil ? "フォルダが未設定です" : "表示する項目がありません")
+                        Button("フォルダ設定を開く") { model.setup = true }.foregroundStyle(colors.blue)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        if model.filter == .image {
+                        if model.query.type == .image {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 14) {
                                 ForEach(items) { item in
                                     tile(item, active: selected == item.id)
@@ -213,12 +261,12 @@ struct LibraryView: View {
                                     if MediaType(item.file) == .audio {
                                         SoundRow(item: item, active: selected == item.id, colors: colors,
                                                  preview: model.preview, revision: model.revision) {
-                                            model.selectedID = item.id
+                                            select(item)
                                         }
                                     } else if MediaType(item.file) == .video {
                                         VideoRow(item: item, active: selected == item.id, colors: colors,
                                                  preview: model.preview, revision: model.revision) {
-                                            model.selectedID = item.id
+                                            select(item)
                                         }
                                     } else {
                                         row(item, active: selected == item.id)
@@ -227,6 +275,9 @@ struct LibraryView: View {
                             }
                             .padding(.bottom, 14)
                         }
+                    }
+                    .onChange(of: model.query, initial: true) { _, _ in
+                        if let selected { proxy.scrollTo(selected) }
                     }
                     .onReceive(model.preview.$file) { file in
                         guard let file, MediaType(file) == .video,
@@ -237,7 +288,7 @@ struct LibraryView: View {
                         }
                     }
                 }
-                .id((model.filter?.rawValue ?? "") + model.library.rawValue)
+                .id((model.query.type?.rawValue ?? "") + model.library.rawValue)
             }
         }
         .padding(.horizontal, 18).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -253,7 +304,7 @@ struct LibraryView: View {
     }
 
     private func tile(_ item: Asset, active: Bool) -> some View {
-        Button { model.selectedID = item.id } label: {
+        Button { select(item) } label: {
             VStack(spacing: 6) {
                 Picture(file: item.file, colors: colors)
                     .id(model.revision)
@@ -266,8 +317,10 @@ struct LibraryView: View {
                                 .background(colors.base, in: Circle()).padding(7)
                         }
                     }
-                Text(item.file.deletingPathExtension().lastPathComponent)
-                    .lineLimit(1).truncationMode(.middle)
+                HStack(spacing: 4) {
+                    if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
+                    Text(item.displayName).lineLimit(1).truncationMode(.middle)
+                }
             }
             .contentShape(Rectangle())
         }
@@ -277,7 +330,7 @@ struct LibraryView: View {
 
     private func row(_ item: Asset, active: Bool) -> some View {
         let type = MediaType(item.file)
-        return Button { model.selectedID = item.id } label: {
+        return Button { select(item) } label: {
             HStack(spacing: 11) {
                 if type == .image {
                     Picture(file: item.file, colors: colors).id(model.revision).frame(width: 40, height: 40)
@@ -291,6 +344,7 @@ struct LibraryView: View {
                     Text(type.name).font(.caption).foregroundStyle(colors.secondary)
                 }
                 Spacer()
+                if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
                 if active { Image(systemName: "checkmark.circle.fill").foregroundStyle(colors.accent) }
             }
             .padding(10).background(colors.surface, in: RoundedRectangle(cornerRadius: 10))
