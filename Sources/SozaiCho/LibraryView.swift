@@ -77,6 +77,9 @@ struct LibraryView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willMiniaturizeNotification)) { _ in
             model.preview.stop()
         }
+        .sheet(item: $model.info) { session in
+            InfoEditor(session: session, model: model)
+        }
         .sheet(item: $model.enlarged) { item in
             ImageOverlay(item: item, colors: colors) { model.enlarged = nil }
                 .onAppear { keys.showingImage = true }
@@ -88,7 +91,7 @@ struct LibraryView: View {
     }
 
     private func perform(_ action: KeyAction) {
-        guard !model.setup, !keys.editing else { return }
+        guard !model.setup, !keys.editing, model.info == nil else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
             return
@@ -246,6 +249,14 @@ struct LibraryView: View {
                 .padding(.leading, 10).padding(.bottom, 5)
             category(nil)
             if model.library == .materials {
+                Button {
+                    model.query.missingSource.toggle()
+                } label: {
+                    Label("配布元未登録", systemImage: model.query.missingSource ? "checkmark.circle.fill" : "link")
+                        .foregroundStyle(model.query.missingSource ? colors.accent : colors.text)
+                        .padding(.horizontal, 9).frame(height: 31)
+                }
+                .accessibilityAddTraits(model.query.missingSource ? .isSelected : [])
                 Text("種類").font(.caption.bold()).foregroundStyle(colors.secondary)
                     .padding(.leading, 10).padding(.top, 20).padding(.bottom, 5)
                 ForEach([MediaType.image, .audio, .video, .timeline], id: \.self) { category($0) }
@@ -310,7 +321,7 @@ struct LibraryView: View {
                     Image(systemName: "magnifyingglass").foregroundStyle(colors.secondary)
                 }
                 .accessibilityLabel("検索").help(keys.help("検索", .search))
-                TextField("名前や種類で検索", text: $model.query.text)
+                TextField("名前・タグ・メモなど", text: $model.query.text)
                     .textFieldStyle(.plain).focused($searchFocused)
                     .onSubmit { searchFocused = false }
                 if !model.query.text.isEmpty {
@@ -373,6 +384,11 @@ struct LibraryView: View {
                                      hint: keys.help("再生・一時停止", .preview), toggle: model.togglePlayback)
                 }
                 if model.busy { ProgressView().controlSize(.small) }
+            }
+            if model.query.missingSource {
+                Button { model.query.missingSource = false } label: {
+                    Label("配布元未登録", systemImage: "xmark.circle").foregroundStyle(colors.accent)
+                }
             }
             if let message = keys.warning {
                 Button { keys.editing = true } label: {
@@ -517,7 +533,7 @@ struct LibraryView: View {
                         .background(colors.raised, in: RoundedRectangle(cornerRadius: 8))
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.file.lastPathComponent).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                    Text(item.rowTitle).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                     Text(type.name).font(.caption).foregroundStyle(colors.secondary)
                 }
                 Spacer()
@@ -537,10 +553,19 @@ struct LibraryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 Text(model.library.title + "の詳細").font(.headline)
+                if model.library == .materials && !model.chosen.isEmpty {
+                    Button {
+                        panel.details = false
+                        model.editInfo()
+                    } label: {
+                        Label(model.chosen.count > 1 ? "一括編集" : "素材情報を編集", systemImage: "square.and.pencil")
+                            .foregroundStyle(colors.accent)
+                    }.disabled(model.busy)
+                }
                 if model.chosen.count > 1 {
                     Text("\(model.chosen.count) 件を選択中").font(.title3.bold())
                     ForEach(model.chosen) { item in
-                        Label(item.file.lastPathComponent, systemImage: MediaType(item.file).icon)
+                        Label(item.rowTitle, systemImage: MediaType(item.file).icon)
                             .lineLimit(1).truncationMode(.middle).help(item.file.path)
                     }
                 } else if let item = model.selected {
@@ -552,12 +577,16 @@ struct LibraryView: View {
                         }
                         .accessibilityLabel("画像を拡大")
                     }
-                    Text(item.file.lastPathComponent).font(.title3.bold()).textSelection(.enabled)
+                    Text(item.rowTitle).font(.title3.bold()).textSelection(.enabled)
+                    if !item.title.isEmpty { field("ファイル名", item.file.lastPathComponent) }
                     field("種類", type.name + "  ·  " + item.file.pathExtension.uppercased())
                     field("保存場所", item.file.deletingLastPathComponent().lastPathComponent)
                         .help(item.file.deletingLastPathComponent().path)
                     rule
                     if model.library == .materials {
+                        if !item.tags.isEmpty { field("タグ", item.tags) }
+                        if !item.author.isEmpty { field("作者・配布者", item.author) }
+                        if !item.acquired.isEmpty { field("入手日", item.acquired) }
                         field("配布元", item.source.isEmpty ? "未登録" : item.source)
                     }
                     field("メモ", item.note.isEmpty ? "未登録" : item.note)

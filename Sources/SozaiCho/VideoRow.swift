@@ -80,7 +80,7 @@ struct VideoRow: View {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 4) {
                                 if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
-                                Text(item.file.lastPathComponent).fontWeight(.medium)
+                                Text(item.rowTitle).fontWeight(.medium)
                                     .lineLimit(1).truncationMode(.middle)
                             }
                             if preview.failed == item.file {

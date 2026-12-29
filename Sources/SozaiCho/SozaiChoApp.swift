@@ -70,6 +70,35 @@ final class LibraryModel: ObservableObject {
     private(set) var chosen: [Asset] = []
     @Published var dragFailed = false
     @Published var enlarged: Asset?
+    @Published var info: InfoSession?
+
+    func editInfo() {
+        guard !busy, !chosen.isEmpty else { return }
+        preview.stop()
+        info = InfoSession(chosen)
+    }
+
+    func saveInfo(_ session: InfoSession) async {
+        guard session === info, !busy, let catalog else { return }
+        session.saving = true
+        busy = true
+        defer { busy = false; session.saving = false }
+        do {
+            try await catalog.edit(session.draft.ids, changes: session.draft.changes)
+            info = nil
+        } catch InfoError.source {
+            session.error = "認証情報を含まない公開ページの URL を入力してください。"
+            return
+        } catch InfoError.date {
+            session.error = "入手日は 2026-04-01 の形式で入力してください。"
+            return
+        } catch {
+            session.error = "保存できませんでした。入力を残しています。"
+            return
+        }
+        busy = false
+        await reload()
+    }
     @Published var showsDetails = true
     @Published private(set) var setupError: String?
     @Published var setup = false {
