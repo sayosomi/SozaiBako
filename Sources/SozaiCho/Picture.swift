@@ -61,7 +61,7 @@ struct ImageOverlay: View {
             HStack {
                 Text(item.file.lastPathComponent).font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer()
-                Button("閉じる", action: close).keyboardShortcut(.cancelAction)
+                Button("閉じる", action: close)
             }
             Picture(file: item.file, colors: colors, size: .expanded)
         }

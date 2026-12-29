@@ -1,4 +1,3 @@
-import Carbon.HIToolbox
 import SozaiCore
 import SwiftUI
 
@@ -7,7 +6,6 @@ import SwiftUI
 final class PanelController: NSObject, ObservableObject {
     @Published private(set) var compact = false
     @Published var details = false
-    @Published private(set) var keyUnavailable = false
     @Published var pinned = UserDefaults.standard.object(forKey: "compact.pin") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(pinned, forKey: "compact.pin")
@@ -29,15 +27,11 @@ final class PanelController: NSObject, ObservableObject {
         center.addObserver(self, selector: #selector(closing), name: NSWindow.willCloseNotification, object: window)
         center.addObserver(self, selector: #selector(closing), name: NSApplication.willTerminateNotification, object: nil)
         center.addObserver(self, selector: #selector(save), name: NSApplication.willHideNotification, object: nil)
-        keyUnavailable = !CallKey.shared.install(key: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey)) {
-            [weak self] in self?.call()
-        }
         restore()
     }
 
     @objc private func closing() {
         save()
-        CallKey.shared.uninstall()
         NotificationCenter.default.removeObserver(self)
         window = nil
     }
@@ -113,12 +107,16 @@ final class PanelController: NSObject, ObservableObject {
 
 struct WindowReader: NSViewRepresentable {
     let panel: PanelController
+    let keys: KeyController
 
     func makeNSView(context: Context) -> NSView { NSView() }
 
     func updateNSView(_ view: NSView, context: Context) {
         DispatchQueue.main.async {
-            if let window = view.window { panel.attach(window) }
+            if let window = view.window {
+                panel.attach(window)
+                keys.attach(window, panel: panel)
+            }
         }
     }
 }

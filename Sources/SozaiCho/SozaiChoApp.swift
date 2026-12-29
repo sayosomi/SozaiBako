@@ -3,12 +3,14 @@ import SwiftUI
 
 @main
 struct SozaiChoApp: App {
+    @StateObject private var keys = KeyController()
     var body: some Scene {
         Window("素材帖", id: "library") {
-            LibraryView()
+            LibraryView(keys: keys)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1080, height: 706)
+        .commands { ShortcutMenu(keys: keys) }
     }
 }
 
@@ -48,6 +50,16 @@ final class LibraryModel: ObservableObject {
     }
     private(set) var visible: [Asset] = []
     @Published var scrollID: Int64?
+    @Published var revealID: Int64?
+
+    func move(_ action: KeyAction, columns: Int) {
+        guard !visible.isEmpty, let delta = action.delta(columns: columns) else { return }
+        let current = selected?.id
+        let index = visible.firstIndex(where: { $0.id == current })
+        let next = min(visible.count - 1, max(0, index.map { $0 + delta } ?? 0))
+        selection.select(visible[next].id, in: visible, extend: action.extendsSelection)
+        revealID = visible[next].id
+    }
     @Published var selection = AssetSelection() {
         didSet { updateSelection() }
     }
