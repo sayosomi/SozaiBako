@@ -13,10 +13,10 @@ struct LicenseTarget: Identifiable {
         key = ids.count == 1 ? ids.first.map(LicenseKey.asset) : nil
     }
 
-    init(_ source: SourceUse) {
+    init(_ source: SourceUse, version: Int64) {
         ids = source.asset.map { [$0] } ?? []
         title = source.name
-        key = source.asset.map(LicenseKey.asset) ?? .supplement(source.id)
+        key = source.licenseKey(version: version)
     }
 }
 

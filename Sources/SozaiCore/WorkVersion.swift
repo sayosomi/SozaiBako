@@ -8,6 +8,7 @@ public struct WorkVersion: Identifiable, Equatable, Sendable {
     public let name: String
     public let drt: URL?
     public internal(set) var history = UsageHistory()
+    public internal(set) var checks = [Platform: PublicationCheck]()
 }
 
 public struct VideoInfo: Equatable, Sendable {
@@ -34,7 +35,7 @@ public struct VideoInfo: Equatable, Sendable {
 public enum VersionError: Error { case invalidTimeline, duplicateTimeline }
 
 extension Catalog {
-    public func versionList() throws -> [WorkVersion] {
+    func versionsWithUsage() throws -> [WorkVersion] {
         let history = try usageReports(), edits = try usageEdits()
         return try rawVersions().map { version in
             var value = version
@@ -82,7 +83,7 @@ extension Catalog {
                             preserveTimeline: Bool = false) throws -> Int64 {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, !title.contains("\0") else { throw WorkError.invalidName }
-        let all = try versionList()
+        let all = try rawVersions()
         guard all.contains(where: { $0.work == work }) else { throw CatalogError.unknownRecord }
         let current = all.first { $0.work == work && $0.id == editing }
         let requested = preserveTimeline && editing != nil ? current?.drt : drt

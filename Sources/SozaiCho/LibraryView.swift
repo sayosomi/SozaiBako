@@ -543,6 +543,16 @@ struct LibraryView: View {
                     }
                 }.foregroundStyle(colors.accent)
             }
+            if let platform = model.query.uncheckedPlatform {
+                Button { model.query.uncheckedPlatform = nil } label: {
+                    Label(platform.rawValue + " 要確認", systemImage: "xmark.circle").foregroundStyle(colors.accent)
+                }
+            }
+            if model.query.needsLicense == true {
+                Button { model.query.needsLicense = nil } label: {
+                    Label("利用条件が未確認", systemImage: "xmark.circle").foregroundStyle(colors.accent)
+                }
+            }
             if let filter = model.query.workFilter {
                 Button { model.query.workFilter = nil } label: {
                     Label(filter.rawValue, systemImage: "xmark.circle").foregroundStyle(colors.accent)
@@ -801,9 +811,9 @@ struct LibraryView: View {
                         }
                     }
                 } else if let item = model.selected, model.library == .works {
-                    WorkDetails(model: model, openUsage: {
+                    WorkDetails(model: model, openUsage: { review in
                         panel.details = false
-                        model.openHistory(item)
+                        model.openHistory(item, review: review)
                     }, editVersion: { version in
                         panel.details = false
                         model.preview.stop()

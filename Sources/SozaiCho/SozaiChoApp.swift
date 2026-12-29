@@ -88,6 +88,8 @@ final class LibraryModel: ObservableObject {
     @Published var groupSession: GroupSession?
     @Published var workSession: WorkSession?
     @Published var licenseTarget: LicenseTarget?
+    @Published var reviewing = false
+    @Published var destination = Platform.youtube
     @Published var historyWork: Int64?
     private struct Location {
         let library: Library
@@ -100,9 +102,13 @@ final class LibraryModel: ObservableObject {
     @Published private var trail = [Location]()
     var canGoBack: Bool { !trail.isEmpty }
 
-    func openHistory(_ work: Asset?) {
+    func openHistory(_ work: Asset?, review: Bool = false) {
         guard let work, work.work != nil, !busy else { return }
         preview.stop()
+        reviewing = review
+        let focus = review ? query.firstReview(in: work, preferred: version(for: work)?.id) : nil
+        destination = focus?.platform ?? query.uncheckedPlatform ?? .youtube
+        if let focus { activeVersions[work.id] = focus.version }
         historyWork = work.id
     }
 

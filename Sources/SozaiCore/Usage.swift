@@ -8,6 +8,7 @@ public struct SourceUse: Codable, Equatable, Identifiable, Sendable {
     public let library: Library?
     public let reason: String?
     public internal(set) var count: Int
+    public internal(set) var supplement: UUID?
     public internal(set) var title: String?
     public var name: String { title ?? path.map { ($0 as NSString).lastPathComponent } ?? id }
 }

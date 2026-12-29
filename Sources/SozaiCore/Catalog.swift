@@ -148,6 +148,10 @@ public actor Catalog {
                 id INTEGER PRIMARY KEY REFERENCES assets(id), work INTEGER NOT NULL REFERENCES works(id),
                 name TEXT NOT NULL DEFAULT '完成版', drt TEXT NOT NULL DEFAULT ''
             );
+            CREATE TABLE IF NOT EXISTS review_marks (
+                version INTEGER NOT NULL REFERENCES versions(id), platform TEXT NOT NULL,
+                source TEXT NOT NULL, info TEXT NOT NULL, PRIMARY KEY(version,platform,source)
+            );
             CREATE TABLE IF NOT EXISTS licenses (key TEXT PRIMARY KEY, info TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS license_sets (id INTEGER PRIMARY KEY REFERENCES assets(id), name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS usage_edits (
@@ -271,7 +275,7 @@ extension Catalog {
         }
         guard inventory.state == .ready else { return try cached(inventory.state) }
 
-        let completed = library == .materials ? Set(try versionList().compactMap { $0.drt?.path }) : []
+        let completed = library == .materials ? Set(try rawVersions().compactMap { $0.drt?.path }) : []
         var current = Set<Int64>()
         try db.execute("BEGIN IMMEDIATE")
         do {

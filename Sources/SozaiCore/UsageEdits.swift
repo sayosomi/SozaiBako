@@ -66,7 +66,7 @@ extension Catalog {
     }
 
     public func editUsage(_ version: Int64, replacing key: String? = nil, action: UsageAction) throws {
-        guard let current = try versionList().first(where: { $0.id == version }) else { throw CatalogError.unknownRecord }
+        guard let current = try versionsWithUsage().first(where: { $0.id == version }) else { throw CatalogError.unknownRecord }
         let history = current.history
         var edits = history.edits ?? [:]
         let id = key ?? UUID().uuidString
@@ -86,7 +86,7 @@ extension Catalog {
         case .named(let text):
             let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { throw WorkError.invalidName }
-            replacement = SourceUse(id: id, path: nil, asset: nil, library: nil, reason: nil, count: count, title: name)
+            replacement = SourceUse(id: id, path: nil, asset: nil, library: nil, reason: nil, count: count, supplement: UUID(), title: name)
         case .exclude, .reset:
             guard key != nil else { throw CatalogError.unknownRecord }
             replacement = nil
@@ -105,7 +105,7 @@ extension Catalog {
         let book = try licenses()
         if works.isEmpty && book.records.isEmpty { return scan }
         var index = [Int64: [AppearanceInWork]]()
-        for version in try versionList() {
+        for version in try versionsWithUsage() {
             guard let info = works[version.work] else { continue }
             for entry in version.history.used {
                 guard let id = entry.asset else { continue }
