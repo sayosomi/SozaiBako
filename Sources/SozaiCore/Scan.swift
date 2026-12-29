@@ -14,7 +14,7 @@ public struct ScanResult: Sendable {
     }
 }
 
-public enum MediaType: String, Sendable {
+public enum MediaType: String, Codable, Sendable {
     case image, audio, video, timeline, other
 
     public init(_ file: URL) {
