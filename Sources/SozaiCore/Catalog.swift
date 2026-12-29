@@ -21,6 +21,8 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public let file: URL
     public let source: String
     public let note: String
+    public internal(set) var favorite: Bool
+    public var displayName: String { file.deletingPathExtension().lastPathComponent }
 }
 
 public enum CatalogError: Error, Equatable {
@@ -99,7 +101,15 @@ public actor Catalog {
                 PRAGMA user_version = 1;
                 COMMIT;
                 """)
-        case 1: break
+            fallthrough
+        case 1:
+            try connection.execute("""
+                BEGIN IMMEDIATE;
+                ALTER TABLE assets ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;
+                PRAGMA user_version = 2;
+                COMMIT;
+                """)
+        case 2: break
         default: throw CatalogError.unsupportedVersion
         }
         db = connection
@@ -149,8 +159,16 @@ public actor Catalog {
         guard rows.first == id else { throw CatalogError.unknownRecord }
     }
 
+    @discardableResult
+    public func toggleFavorite(id: Int64) throws -> Bool {
+        let result = try db.query("UPDATE assets SET favorite=NOT favorite WHERE id=? RETURNING favorite",
+                                  [String(id)]) { sqlite3_column_int($0, 0) != 0 }
+        guard let value = result.first else { throw CatalogError.unknownRecord }
+        return value
+    }
+
     public func assets(in library: Library) throws -> [Asset] {
-        try db.query("SELECT id, path, source, note FROM assets WHERE area=? ORDER BY id",
+        try db.query("SELECT id, path, source, note, favorite FROM assets WHERE area=? ORDER BY id",
                      [library.rawValue]) { row in
             func text(_ column: Int32) throws -> String {
                 guard let bytes = sqlite3_column_text(row, column) else { throw CatalogError.invalidRow }
@@ -159,7 +177,7 @@ public actor Catalog {
             }
             return try Asset(id: sqlite3_column_int64(row, 0), library: library,
                              file: URL(fileURLWithPath: text(1), isDirectory: false),
-                             source: text(2), note: text(3))
+                             source: text(2), note: text(3), favorite: sqlite3_column_int(row, 4) != 0)
         }
     }
 }

@@ -37,13 +37,16 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var folders = LibraryFolders()
     @Published private(set) var errorMessage: String?
     @Published private(set) var results: [Library: ScanResult] = [:] {
-        didSet { revision += 1 }
+        didSet { updateList() }
     }
     private(set) var revision = 0
     @Published private(set) var busy = false
     private(set) var catalog: Catalog?
-    @Published var library: Library = .materials
-    @Published var filter: MediaType?
+    @Published private(set) var library: Library = .materials
+    @Published var query = LibraryQuery() {
+        didSet { updateList() }
+    }
+    private(set) var visible: [Asset] = []
     @Published var selectedID: Int64?
     @Published var enlarged: Asset?
     @Published var showsDetails = true
@@ -58,9 +61,21 @@ final class LibraryModel: ObservableObject {
     }
 
     var items: [Asset] { results[library]?.items ?? [] }
-    var visible: [Asset] {
-        guard let filter else { return items }
-        return items.filter { MediaType($0.file) == filter }
+    private func updateList() {
+        visible = query.results(in: items)
+    }
+
+    func toggleFavorite() async {
+        guard !busy, let catalog, let selected else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let value = try await catalog.toggleFavorite(id: selected.id)
+            results[selected.library]?.setFavorite(value, id: selected.id)
+            errorMessage = nil
+        } catch {
+            errorMessage = "お気に入りの変更を保存できませんでした"
+        }
     }
     var selected: Asset? {
         let rows = visible
@@ -82,7 +97,7 @@ final class LibraryModel: ObservableObject {
         guard !busy else { return }
         library = next
         selectedID = nil
-        filter = nil
+        query = LibraryQuery()
         if results[next] == nil { await reload() }
     }
 
@@ -91,6 +106,7 @@ final class LibraryModel: ObservableObject {
         busy = true
         defer { busy = false }
         do {
+            revision += 1
             results[library] = try await catalog.scan(library)
             errorMessage = nil
         } catch {
@@ -138,6 +154,7 @@ final class LibraryModel: ObservableObject {
         do {
             try await catalog.save(draft)
             folders = draft
+            revision += 1
             results = [:]
             errorMessage = nil
             setupError = nil

@@ -77,8 +77,11 @@ struct VideoRow: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 6))
                         }
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(item.file.lastPathComponent).fontWeight(.medium)
-                                .lineLimit(1).truncationMode(.middle)
+                            HStack(spacing: 4) {
+                                if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
+                                Text(item.file.lastPathComponent).fontWeight(.medium)
+                                    .lineLimit(1).truncationMode(.middle)
+                            }
                             if preview.failed == item.file {
                                 Text("再生できません").foregroundStyle(colors.warning).font(.caption)
                             } else if let poster = state.poster {
