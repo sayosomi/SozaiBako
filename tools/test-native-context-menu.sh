@@ -21,6 +21,6 @@ if [[ ${#objects[@]} -eq 0 || ! -d "$module_dir" ]]; then
     echo 'Run tools/test.sh with the same scratch path first.' >&2
     exit 1
 fi
-swiftc -parse-as-library -I "$module_dir" Sources/SozaiCho/NativeFileMenu.swift Sources/SozaiCho/DragSource.swift Sources/SozaiCho/PostingFields.swift \
+swiftc -parse-as-library -I "$module_dir" Sources/SozaiCho/NativeFileMenu.swift Sources/SozaiCho/DragSource.swift Sources/SozaiCho/PostingFields.swift Sources/SozaiCho/TagInput.swift Sources/SozaiCho/RegistrationSession.swift \
     Tests/NativeContextMenu/main.swift "${objects[@]}" -lsqlite3 -o "$scratch/native-context-menu-check"
 "$scratch/native-context-menu-check"

@@ -120,10 +120,16 @@ func materialGroupProjectedTargets() async throws {
     let adopted = try #require(menu.adoptedSelection(for:.editInfo,selection:selection,visible:view.rows,activeVersions:[:],projection:view))
     #expect(adopted.items(in:view.rows).map(\.id) == [rep.id])
     let targets = try #require(menu.currentTargets(library:.materials,selection:adopted,visible:view.rows,activeVersions:[:],projection:view))
-    var tag = TagEdit(); tag.toggle("new-tag")
-    _ = try await db.applyInfo(tag.changes(targets))
+    var tag = TagEdit(); tag.addTags(try #require(TagText.input(#"new-tag 春 "two words""#)))
+    let tagReceipt = try #require(try await db.applyTags(tag, to:targets, materialGroupClaims:menu.materialGroupClaims))
     let afterTag = try await db.assets(in:.materials)
     #expect(afterTag.filter { $0.tagList.contains("new-tag") }.map(\.id) == [hitA.id,hitB.id])
+    #expect(afterTag.filter { $0.tagList.contains("two words") && $0.tagList.contains("春") }.map(\.id) == [hitA.id,hitB.id])
+    var exact = LibraryQuery(); exact.expression = #"tag:="two words""#
+    #expect(exact.results(in:afterTag).map(\.id) == [hitA.id,hitB.id])
+    try await db.undoEdit(tagReceipt)
+    #expect(try await db.assets(in:.materials).allSatisfy { !$0.tagList.contains("new-tag") })
+    _ = try await db.applyTags(tag, to:targets, materialGroupClaims:menu.materialGroupClaims)
     let actual = afterTag.filter { [hitA.id,hitB.id].contains($0.id) }
     _ = try await db.applyInfo(InfoAssist.changes(actual,fields:[.note:"selected"],filling:false))
     #expect(try await db.assets(in:.materials).filter { $0.note == "selected" }.map(\.id) == [hitA.id,hitB.id])

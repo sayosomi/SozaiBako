@@ -28,41 +28,29 @@ final class RegistrationSession: ObservableObject, Identifiable {
     var suggestions: [String] {
         let options = choices.suggestions(newTag, recent: recentTags)
         let partial = choices.counts.filter { $0.value < assets.count }.keys.sorted()
-        let more = newTag.isEmpty ? partial : partial.filter { $0.localizedCaseInsensitiveContains(newTag) }
-        return Array((more + options.recent + options.more).filter { !form.tags.contains($0) }.prefix(6))
+        let more: [String]
+        if newTag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { more = partial }
+        else if let tokens = TagText.input(newTag), tokens.count == 1 {
+            more = partial.filter { $0.localizedCaseInsensitiveContains(tokens[0]) }
+        } else { more = [] }
+        var seen = Set(form.tags)
+        return Array((more + options.recent + options.more).filter { seen.insert($0).inserted }.prefix(6))
     }
 
-    func add(_ tag: String) {
-        form.add(tag)
+    func addInput() {
+        guard form.add(newTag, resolving: choices.canonical) else { return }
         newTag = ""
     }
-}
 
-struct RegistrationNotice: View {
-    @ObservedObject var model: LibraryModel
-    @ObservedObject var keys: KeyController
-    let colors: Palette
+    var formForSave: Registration? {
+        guard TagText.input(newTag) != nil else { return nil }
+        var result = form
+        result.add(newTag, resolving: choices.canonical)
+        return result
+    }
 
-    var body: some View {
-        if let paused = model.paused {
-            HStack {
-                Text("下書き · \(paused.selection.selected.count) 件選択").lineLimit(1)
-                Spacer()
-                Button("下書きを破棄") { model.paused = nil }.help("保存済みの素材情報は変わりません")
-                Button("再開") { model.beginRegistration(resume: true) }.foregroundStyle(colors.purple)
-            }.font(.callout).disabled(model.busy)
-        } else if !model.batchItems.isEmpty {
-            let count = model.batchItems.count
-            HStack(spacing: 8) {
-                Text("新着 · \(count) 件")
-                    .lineLimit(1).foregroundStyle(colors.blue).help(InboxFilter.hint)
-                Spacer(minLength: 0)
-                if !model.query.filtersInbox { Button("閉じる") { Task { await model.deferIntake() } } }
-                Button("まとめて入力") { model.beginRegistration() }
-                    .help(keys.help("まとめて入力", .openWork)).fontWeight(.semibold).foregroundStyle(colors.base)
-                    .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(colors.purple, in: RoundedRectangle(cornerRadius: 6))
-            }.font(.callout).disabled(model.busy)
-        }
+    func choose(_ tag: String) {
+        form.addTag(tag)
+        newTag = ""
     }
 }

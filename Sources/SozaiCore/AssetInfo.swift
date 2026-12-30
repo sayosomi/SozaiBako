@@ -31,11 +31,7 @@ public enum AssetField: String, CaseIterable, Sendable {
         switch self {
         case .note: return input
         case .tags:
-            var seen = Set<String>()
-            return text.components(separatedBy: CharacterSet(charactersIn: ",，、\n"))
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty && seen.insert($0).inserted }
-                .joined(separator: ", ")
+            return TagText.storage(TagText.stored(text))
         case .source:
             guard let url = URLComponents(string: text), ["https", "http"].contains(url.scheme?.lowercased()),
                   url.host?.isEmpty == false, url.password == nil, url.user == nil,
@@ -73,7 +69,9 @@ public struct InfoDraft: Sendable {
         for key in AssetField.allCases {
             guard let first = assets.first else { break }
             let value = key.value(in: first)
-            if assets.allSatisfy({ key.value(in: $0) == value }) { shared[key] = value }
+            if assets.allSatisfy({ key.value(in: $0) == value }) {
+                shared[key] = key == .tags ? TagText.display(first.tagList) : value
+            }
             else { varied.insert(key) }
         }
         initial = shared
@@ -81,11 +79,19 @@ public struct InfoDraft: Sendable {
         fields = shared
     }
 
+    public var invalidTags: Bool {
+        (ids.count == 1 || enabled.contains(.tags)) && TagText.input(fields[.tags] ?? "") == nil
+    }
+
     public var changes: [AssetField: String] {
         var values = [AssetField: String]()
         for key in AssetField.allCases {
             let text = fields[key] ?? ""
-            if ids.count > 1 ? enabled.contains(key) : initial[key] != text { values[key] = text }
+            if ids.count > 1 ? enabled.contains(key) : initial[key] != text {
+                if key == .tags {
+                    if let tags = TagText.input(text) { values[key] = TagText.storage(tags) }
+                } else { values[key] = text }
+            }
         }
         return values
     }

@@ -3,8 +3,7 @@ import SQLite3
 
 extension Asset {
     public var tagList: [String] {
-        tags.components(separatedBy: CharacterSet(charactersIn: ",，、\n"))
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        TagText.stored(tags)
     }
 }
 
@@ -35,17 +34,20 @@ public struct TagChoices: Sendable {
         counts = found
     }
 
+    public func canonical(_ name: String) -> String {
+        all.contains(name) ? name : all.first { $0.compare(name, options: [.caseInsensitive, .widthInsensitive]) == .orderedSame } ?? name
+    }
+
     public func suggestions(_ query: String, recent: [String]) -> (recent: [String], more: [String]) {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if q.isEmpty {
+        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let first = Array(recent.filter { counts[$0] == nil && frequent.contains($0) }.prefix(4))
             return (first, Array(frequent.lazy.filter { counts[$0] == nil && !first.contains($0) }.prefix(8)))
         }
-        guard !q.contains(where: { ",，、\n".contains($0) }) else { return ([], []) }
+        guard let tags = TagText.input(query), tags.count == 1, let q = tags.first else { return ([], []) }
         func same(_ value: String) -> Bool {
             value.compare(q, options: [.caseInsensitive, .widthInsensitive]) == .orderedSame
         }
-        let exact = all.first(where: same) ?? q
+        let exact = canonical(q)
         let rest = all.lazy.filter { counts[$0] == nil && !same($0) && $0.localizedCaseInsensitiveContains(q) }
         return ([], (counts[exact] == nil ? [exact] : []) + rest.prefix(11))
     }
@@ -73,12 +75,20 @@ public struct TagEdit: Sendable {
         }
     }
 
+    /// テキストの確定では繰り返し入力しても追加を取り消さない。
+    public mutating func addTags(_ tags: [String]) {
+        for tag in tags {
+            removing.remove(tag)
+            if !adding.contains(tag) { adding.append(tag) }
+        }
+    }
+
     public func changes(_ assets: [Asset]) -> [AssetChange] {
         assets.compactMap { item in
             let old = item.tagList
             let next = old.filter { !removing.contains($0) } + adding.filter { !old.contains($0) }
             guard old != next else { return nil }
-            return AssetChange(item, [.tags: next.joined(separator: ", ")])
+            return AssetChange(item, [.tags: TagText.storage(next)])
         }
     }
 }

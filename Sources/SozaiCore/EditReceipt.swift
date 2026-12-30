@@ -57,7 +57,7 @@ extension Catalog {
             }
             if !reversing, let index = keys.firstIndex(of: .tags) {
                 let old = Set(item.tagList)
-                for tag in after[index].components(separatedBy: ", ") where !tag.isEmpty && !old.contains(tag) {
+                for tag in TagText.stored(after[index]) where !tag.isEmpty && !old.contains(tag) {
                     if byKind[item.media]?.contains(tag) != true { byKind[item.media, default: []].append(tag) }
                 }
             }

@@ -202,5 +202,34 @@ struct NativeContextMenuCheck {
             }
         }
         print("PASS production credit buttons render distinct selected/unselected appearances in light and dark")
+        let tagTarget = currentGroupedScan.items[0]
+        let tagSession = TagSession([tagTarget], among: currentGroupedScan.items)
+        let coordinator = TagSearch.Coordinator(tagSession)
+        let tagField = NSTextField(), fieldEditor = NSTextView()
+        func enterTags(_ text: String) {
+            tagField.stringValue = text
+            coordinator.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: tagField))
+            precondition(coordinator.control(tagField, textView: fieldEditor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        }
+        enterTags(#"BGM 静か　春 "two words" 春"#)
+        precondition(tagSession.query.isEmpty && tagSession.edit.adding == ["BGM","静か","春","two words"])
+        enterTags("春 BGM")
+        precondition(tagSession.edit.adding == ["BGM","静か","春","two words"])
+        enterTags(#""未完"#)
+        precondition(tagSession.query == #""未完"# && tagSession.edit.adding.count == 4)
+        print("PASS native tag field Return adds all space-separated and quoted tags, deduplicates and retains invalid draft")
+        let registration = RegistrationSession([tagTarget], among: currentGroupedScan.items, root: nil)
+        registration.newTag = #"BGM 静か　春 "two words" 春"#
+        registration.addInput()
+        precondition(registration.form.tags == ["BGM","静か","春","two words"] && registration.newTag.isEmpty)
+        registration.choose("old multiword")
+        precondition(registration.form.tags.last == "old multiword")
+        registration.newTag = "追加　タグ"
+        precondition(registration.formForSave?.tags.suffix(2) == ["追加","タグ"])
+        registration.newTag = #""未完"#
+        precondition(registration.formForSave == nil)
+        print("PASS registration uses the same parser for explicit Add/Return and pending input on Save, exact candidate preserved")
+
+
     }
 }

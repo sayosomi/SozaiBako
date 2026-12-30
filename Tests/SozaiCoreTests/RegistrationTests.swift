@@ -43,7 +43,7 @@ func intakeFifty() async throws {
     form.fields[.source] = "https://example.org/pics"
     form.fields[.author] = "作者"
     form.fields[.note] = "追記"
-    form.add("春, 桜、背景，春")
+    form.add("春　桜、背景，春")
     form.terms = "規約を後で確認"
     let targets = before.filter { selection.selected.contains($0.id) }
     let receipt = try await db.registerBatch(form, items: targets)

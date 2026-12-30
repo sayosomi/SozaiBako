@@ -1346,7 +1346,7 @@ struct LibraryView: View {
                     }
                     if model.library == .materials {
                         materialField(.materialSource, "配布元 URL", "link", item.source)
-                        materialField(.materialTags, "タグ", "tag", item.tags)
+                        materialField(.materialTags, "タグ", "tag", TagText.display(item.tagList))
                         materialField(.materialNote, "メモ", "note.text", item.note)
                         if !item.author.isEmpty { field("作者・配布者", item.author) }
                         if !item.acquired.isEmpty { field("入手日", item.acquired) }

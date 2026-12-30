@@ -1,82 +1,6 @@
 import SozaiCore
 import SwiftUI
 
-@MainActor
-final class TagSession: ObservableObject, Identifiable {
-    let assets: [Asset]
-    let choices: TagChoices
-    let materialGroupClaims: MaterialGroupClaims?
-    @Published var recent: [String] = []
-    @Published var query = "" { didSet { cursor = 0 } }
-    @Published var cursor = 0
-    @Published var edit = TagEdit()
-    @Published var error: String?
-
-    init(_ assets: [Asset], among items: [Asset], materialGroupClaims: MaterialGroupClaims? = nil) {
-        self.assets = assets
-        self.materialGroupClaims = materialGroupClaims
-        choices = TagChoices(assets, among: items)
-    }
-
-    var options: (recent: [String], more: [String]) { choices.suggestions(query, recent: recent) }
-
-    func choose(_ tag: String) {
-        edit.toggle(tag)
-        query = ""
-    }
-
-    func navigate(_ step: Int) {
-        let list = options.recent + options.more
-        guard !list.isEmpty else { return }
-        cursor = (cursor + step + list.count) % list.count
-        if step == 0 { choose(list[cursor]) }
-    }
-}
-
-// フィールドエディタが処理した日本語の変換操作は候補選択に使わない。
-private struct TagSearch: NSViewRepresentable {
-    @ObservedObject var session: TagSession
-
-    func makeCoordinator() -> Coordinator { Coordinator(session) }
-    func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField()
-        field.placeholderString = "タグを検索・新しく作成"
-        field.setAccessibilityLabel("タグを検索・新しく作成")
-        field.bezelStyle = .roundedBezel
-        field.delegate = context.coordinator
-        field.lineBreakMode = .byTruncatingTail
-        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        return field
-    }
-
-    func updateNSView(_ field: NSTextField, context: Context) {
-        if (field.currentEditor() as? NSTextView)?.hasMarkedText() != true && field.stringValue != session.query {
-            field.stringValue = session.query
-        }
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, NSTextFieldDelegate {
-        let session: TagSession
-        init(_ session: TagSession) { self.session = session }
-
-        func controlTextDidChange(_ notification: Notification) {
-            if let field = notification.object as? NSTextField { session.query = field.stringValue }
-        }
-
-        func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard !textView.hasMarkedText() else { return false }
-            switch selector {
-            case #selector(NSResponder.moveUp(_:)): session.navigate(-1)
-            case #selector(NSResponder.moveDown(_:)): session.navigate(1)
-            case #selector(NSResponder.insertNewline(_:)): session.navigate(0)
-            default: return false
-            }
-            return true
-        }
-    }
-}
-
 struct TagPicker: View {
     @ObservedObject var session: TagSession
     @Environment(\.colorScheme) private var scheme
@@ -93,7 +17,8 @@ struct TagPicker: View {
             if !options.more.isEmpty {
                 group(session.query.isEmpty ? "同じ種類でよく使うタグ" : "検索・追加", options.more, active)
             } else if order.isEmpty {
-                Text(session.query.isEmpty ? "新しいタグは上の欄に入力して ↩ で追加" : "すでに付いているタグか、区切り文字を含んでいます")
+                Text(session.query.isEmpty ? "新しいタグは上の欄に入力して ↩ で追加" :
+                     TagText.input(session.query) == nil ? "引用符を閉じるか、区切り文字を確認してください" : "↩ で入力したタグをまとめて追加")
                     .foregroundStyle(.secondary)
             }
             let added = session.edit.adding.filter { session.choices.counts[$0] == nil }
@@ -132,7 +57,7 @@ struct TagEditor: View {
         let changes = session.edit.changes(session.assets)
         VStack(alignment: .leading, spacing: 12) {
             Label("タグを編集  ·  \(session.assets.count) 件", systemImage: "tag").font(.title2.bold())
-            Text("↑ ↓ で候補を移動　↩ で追加　⌘↩ で保存").foregroundStyle(.secondary)
+            Text("スペース区切り・↑ ↓ で候補を移動　↩ で追加　⌘↩ で保存").foregroundStyle(.secondary)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     TagPicker(session: session)
@@ -147,7 +72,7 @@ struct TagEditor: View {
                                 HStack {
                                     Text(change.asset.rowTitle).lineLimit(1).truncationMode(.middle)
                                     Spacer()
-                                    Text(tags.isEmpty ? "なし" : tags).foregroundStyle(colors.blue)
+                                    Text(tags.isEmpty ? "なし" : TagText.display(TagText.stored(tags))).foregroundStyle(colors.blue)
                                 }
                             }
                         }
