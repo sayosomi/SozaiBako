@@ -39,7 +39,7 @@ extension Catalog {
             return TrashResult(outcome: .blocked, files: results,
                 issues: [TrashIssue(nil, "他の移動・復元操作中か、台帳の保存場所が変わっています。")])
         }
-        defer { close(lease) }
+        defer { releaseTrashOperationLease(lease) }
         try db.execute("BEGIN IMMEDIATE")
         defer { try? db.execute("ROLLBACK") }
         // 台帳・選択範囲・親の実体・候補・すべての原本を再確認してから最初の移動へ。

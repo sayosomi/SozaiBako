@@ -49,11 +49,23 @@ extension Catalog {
     func acquireTrashOperationLease() -> Int32? {
         let fd = open(locations.support.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { return nil }
-        guard trashLedgerMatches(fd: fd), flock(fd, LOCK_EX | LOCK_NB) == 0, trashLedgerMatches(fd: fd) else {
+        guard trashLedgerMatches(fd: fd), flock(fd, LOCK_EX | LOCK_NB) == 0 else {
             close(fd)
             return nil
         }
+        guard trashLedgerMatches(fd: fd) else {
+            releaseTrashOperationLease(fd)
+            return nil
+        }
         return fd
+    }
+
+    /// flock は open-file description に紐付く。別スレッドで fork した子が exec 前に
+    /// O_CLOEXEC の fd を一時的に継承している場合、親の close だけでは lock が残り得る。
+    /// 自身が保持する lock を操作終了時に明示的に解除してから fd を閉じる。
+    func releaseTrashOperationLease(_ fd: Int32) {
+        while flock(fd, LOCK_UN) != 0 && errno == EINTR {}
+        close(fd)
     }
 
     func trashLedgerMatches(fd: Int32) -> Bool {
