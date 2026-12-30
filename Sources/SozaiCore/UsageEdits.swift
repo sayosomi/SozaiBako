@@ -65,6 +65,19 @@ extension Catalog {
         return Dictionary(uniqueKeysWithValues: rows)
     }
 
+    /// 履歴の当時の分類は書き換えず、同じ台帳IDの現在の設定先を開く。
+    public func currentUsageLibrary(asset id: Int64) throws -> Library? {
+        let rows = try db.query("SELECT area,path FROM assets WHERE id=?", [String(id)]) { row -> (Library, URL) in
+            guard let area = sqlite3_column_text(row, 0), let library = Library(rawValue: String(cString: area)),
+                  let path = sqlite3_column_text(row, 1) else { throw CatalogError.invalidRow }
+            return (library, URL(fileURLWithPath: String(cString: path)))
+        }
+        guard let (previous, file) = rows.first, previous != .works,
+              let source = try folders().ownerRoot(of: file.path), source.library != .works,
+              source.accepts(MediaType(file)) else { return nil }
+        return source.library
+    }
+
     public func editUsage(_ version: Int64, replacing key: String? = nil, action: UsageAction) throws {
         guard let current = try versionsWithUsage().first(where: { $0.id == version }) else { throw CatalogError.unknownRecord }
         let history = current.history
@@ -119,6 +132,6 @@ extension Catalog {
             result.reviewState = book.effective(.asset(item.id))?.state ?? .unknown
             result.appearances = (index[item.id] ?? []).sorted { $0.date > $1.date }
             return result
-        }, transferContext: scan.transferContext, trashConflicts: scan.trashConflicts)
+        }, transferContext: scan.transferContext, trashConflicts: scan.trashConflicts, rootStates: scan.rootStates)
     }
 }

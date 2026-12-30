@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import SozaiCore
 import SwiftUI
 
@@ -71,5 +72,71 @@ struct NativeDetailsNavigationCheck {
         precondition(model.currentRegisteredDetails(details) == nil && !model.followDetail(details,value:author))
         precondition(model.query.expression == prior && !model.canGoBack && model.preview.file == nil)
         print("PASS actual LibraryModel + production detail action component: exact replacement, separate URL/open and copy, Back restores expanded member and prior query, stale multi-selection refused")
+        // 同じ実モデルで写真フォルダを追加し、撮影タブの静止画操作を確認。
+        let photos = originals.appending(path:"photos"), movies = root.appending(path:"movies")
+        try FileManager.default.createDirectory(at:photos,withIntermediateDirectories:true)
+        try FileManager.default.createDirectory(at:movies,withIntermediateDirectories:true)
+        let photoURL = photos.appending(path:"shot.png"), movieURL = movies.appending(path:"take.mp4")
+        let context = CGContext(data:nil,width:128,height:64,bitsPerComponent:8,bytesPerRow:0,
+            space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.setFillColor(red:0.4,green:0.2,blue:0.1,alpha:1)
+        context.fill(CGRect(x:0,y:0,width:128,height:64))
+        let writer = CGImageDestinationCreateWithURL(photoURL as CFURL,"public.png" as CFString,1,nil)!
+        CGImageDestinationAddImage(writer,context.makeImage()!,nil)
+        precondition(CGImageDestinationFinalize(writer))
+        try Data("synthetic video".utf8).write(to:movieURL)
+        let beforePhoto = try await db.scan(.materials).items.first { $0.file.lastPathComponent == "shot.png" }!
+        try folders.chooseRoot(photos,for:.photos)
+        try folders.choose(movies,for:.footage)
+        model.draft = folders
+        await model.apply()
+        await model.switchTo(.footage)
+        precondition(model.library == .footage && model.items.count == 2 && model.results[.footage]?.rootStates == [.footage:.ready,.photos:.ready])
+        model.query.type = .image
+        let photo = model.visible.first!
+        precondition(photo.id == beforePhoto.id)
+        precondition(model.visible.count == 1 && MediaType(photo.file) == .image && photo.take?.duration == nil && photo.companions.isEmpty)
+        model.activateRow(photo.id,compact:true)
+        model.togglePlayback()
+        precondition(model.preview.file == nil && model.selected?.id == photo.id)
+        model.enlargeSelection()
+        precondition(model.enlarged?.id == photo.id)
+        model.enlarged = nil
+        let thumbnail = try await ImageReader().load(photo.file,size:.thumbnail,requireCanonical:true)
+        precondition(thumbnail.width == 128 && thumbnail.height == 64)
+        await model.toggleRejected()
+        precondition(model.selected?.take?.rejected == false)
+        await model.toggleFavorite()
+        precondition(model.selected?.favorite == true)
+        model.query.type = .video
+        precondition(model.visible.count == 1 && MediaType(model.visible[0].file) == .video)
+        model.query = LibraryQuery()
+        model.selection.setMultiple(true,in:model.visible)
+        model.selection.selectGroup(model.visible)
+        let files = TransferPlan(targets:model.operationTargets(dragging:true),original:model.original).bodies
+        precondition(Set(files.map(\.lastPathComponent)) == ["shot.png","take.mp4"])
+        precondition(OriginalFiles.writers(for:files).count == 2)
+        let offline = root.appending(path:"offline-photos")
+        try FileManager.default.moveItem(at:photos,to:offline)
+        await model.reload()
+        precondition(model.results[.footage]?.rootStates == [.footage:.ready,.photos:.unavailable])
+        model.selection.setMultiple(false,in:model.visible)
+        model.query.type = .image
+        let cached = model.visible.first!
+        precondition(cached.id == photo.id && model.originalUnavailable(cached) && !model.canReadOriginal(cached))
+        model.activateRow(cached.id,compact:true)
+        model.enlargeSelection()
+        precondition(model.enlarged == nil && model.preview.file == nil)
+        precondition(model.fileOpeningPlan([cached.file],library:.footage).unavailable == [cached.file])
+        try FileManager.default.moveItem(at:offline,to:photos)
+        await model.reload()
+        precondition(model.visible.first?.id == photo.id && model.visible.first?.favorite == true && model.canReadOriginal(model.visible.first!))
+        await model.switchTo(.materials)
+        await model.followUsage(beforePhoto.id)
+        precondition(model.library == .footage && model.selected?.id == beforePhoto.id && model.canGoBack)
+        await model.goBack()
+        precondition(model.library == .materials)
+        print("PASS actual LibraryModel shooting photo root settings, filter, static thumbnail and enlarged preview, no video playback/NG, mixed originals, offline opening refusal and same-ID reconnect/history navigation")
+
     }
 }

@@ -12,6 +12,10 @@ public struct ScanResult: Sendable {
     var workExportFiles: [URL] = []
     public internal(set) var trashConflicts: [URL] = []
     public internal(set) var materialGroups: [MaterialGroupSnapshot] = []
+    public internal(set) var rootStates: [FolderRoot: FolderState] = [:]
+
+    public func state(for root: FolderRoot) -> FolderState { rootStates[root] ?? state }
+    public func isReady(_ asset: Asset) -> Bool { state(for: FolderRoot.of(asset)) == .ready }
 
     /// 原本の移動を確認した行だけを、再走査失敗時の表示から外す。
     public mutating func removeMovedBodies(_ result: TrashResult, plan: TrashPlan) {
@@ -65,21 +69,35 @@ public enum FolderError: Error {
 public extension LibraryFolders {
     /// ディスク上の表記で保存する。末尾のスラッシュは比較に含めない。
     mutating func choose(_ folder: URL, for library: Library) throws {
+        try chooseRoot(folder, for: FolderRoot(library: library))
+    }
+
+    mutating func chooseRoot(_ folder: URL, for root: FolderRoot) throws {
         guard folder.isFileURL else { throw FolderError.invalidDirectory }
         let values = try folder.resourceValues(forKeys: [.isDirectoryKey, .canonicalPathKey])
         guard values.isDirectory == true else { throw FolderError.invalidDirectory }
         let actual = values.canonicalPath ?? folder.standardizedFileURL.path
-        guard !paths.contains(where: { $0.key != library && $0.value == actual })
+        guard !rootPaths.contains(where: { $0.key != root && $0.value == actual })
             else { throw FolderError.duplicateDirectory }
-        paths[library] = actual
+        if root == .photos { photoPath = actual }
+        else { paths[root.library] = actual }
     }
 
     /// 入れ子のフォルダは最も深い設定に所属する。接続されていない場合も照合可能。
-    func owner(of path: String) -> Library? {
-        paths.filter { _, root in
-            path == root || path.hasPrefix(root == "/" ? root : root + "/")
-        }.max { $0.value.count < $1.value.count }?.key
+    func ownerRoot(of path: String) -> FolderRoot? {
+        var owner: FolderRoot?, length = -1
+        func consider(_ source: FolderRoot, _ root: String) {
+            guard path == root || path.hasPrefix(root == "/" ? root : root + "/") else { return }
+            if root.count > length { owner = source; length = root.count }
+            else if root.count == length { owner = nil }
+        }
+        for (library, root) in paths { consider(FolderRoot(library: library), root) }
+        if let photoPath { consider(.photos, photoPath) }
+        return owner
     }
+
+    func owner(of path: String) -> Library? { ownerRoot(of: path)?.library }
+
 }
 
 struct Inventory {
@@ -88,16 +106,21 @@ struct Inventory {
     var companionFiles: [URL] = []
 
     static func read(_ library: Library, folders: LibraryFolders, timelines: Bool = false) -> Self {
-        guard let root = folders.paths[library] else { return Self(state: .unconfigured, files: []) }
-        return readDirectory(URL(fileURLWithPath: root, isDirectory: true), library: library,
+        readRoot(FolderRoot(library: library), folders: folders, timelines: timelines)
+    }
+
+    static func readRoot(_ source: FolderRoot, folders: LibraryFolders, timelines: Bool = false) -> Self {
+        guard let root = folders.path(for: source) else { return Self(state: .unconfigured, files: []) }
+        return readDirectory(URL(fileURLWithPath: root, isDirectory: true), source: source,
                              folders: folders, timelines: timelines, shallow: false)
     }
 
     /// 付属の照合に必要なのは同じ階層だけ。通常走査と同じ対象外条件で、祖先も確認する。
     static func readSiblings(of body: URL, in library: Library, folders: LibraryFolders, timelines: Bool = false) -> Self {
-        guard let root = folders.paths[library] else { return Self(state: .unconfigured, files: []) }
+        guard let source = folders.ownerRoot(of: body.path), source.library == library,
+              let root = folders.path(for: source) else { return Self(state: .unconfigured, files: []) }
         let directory = body.deletingLastPathComponent()
-        guard folders.owner(of: directory.path) == library else {
+        guard folders.ownerRoot(of: directory.path) == source else {
             return Self(state: .unreadable, files: [])
         }
         var ancestor = directory
@@ -107,7 +130,7 @@ struct Inventory {
                 else { return Self(state: .unreadable, files: []) }
                 if ancestor.path == root { break }
                 guard values.isHidden != true, !ancestor.lastPathComponent.hasPrefix("."),
-                      values.isPackage != true, folders.owner(of: ancestor.path) == library
+                      values.isPackage != true, folders.ownerRoot(of: ancestor.path) == source
                 else { return Self(state: .unreadable, files: []) }
                 let parent = ancestor.deletingLastPathComponent()
                 guard parent.path != ancestor.path else { return Self(state: .unreadable, files: []) }
@@ -116,7 +139,7 @@ struct Inventory {
         } catch CocoaError.fileReadNoSuchFile {
             return Self(state: .unavailable, files: [])
         } catch { return Self(state: .unreadable, files: []) }
-        return readDirectory(directory, library: library, folders: folders, timelines: timelines, shallow: true)
+        return readDirectory(directory, source: source, folders: folders, timelines: timelines, shallow: true)
     }
 
     /// 設定パスと実体のパスが異なる場合は、空の正常な走査として確定しない。
@@ -132,7 +155,7 @@ struct Inventory {
         return values
     }
 
-    private static func readDirectory(_ directory: URL, library: Library, folders: LibraryFolders,
+    private static func readDirectory(_ directory: URL, source: FolderRoot, folders: LibraryFolders,
                                       timelines: Bool, shallow: Bool) -> Self {
         do {
             guard try checkedDirectory(directory) != nil
@@ -160,16 +183,16 @@ struct Inventory {
                 let values = try file.resourceValues(forKeys: keys)
                 if values.isSymbolicLink == true { continue }
                 if values.isDirectory == true {
-                    if !shallow, folders.owner(of: file.path) != library { walker.skipDescendants() }
+                    if !shallow, folders.ownerRoot(of: file.path) != source { walker.skipDescendants() }
                     continue
                 }
                 guard values.isRegularFile == true else { continue }
-                guard folders.owner(of: file.path) == library else { continue }
-                if CompanionPolicy(library: library)?.acceptsCompanion(file) == true {
+                guard folders.ownerRoot(of: file.path) == source else { continue }
+                if source != .photos, CompanionPolicy(library: source.library)?.acceptsCompanion(file) == true {
                     companions.append(file)
                 }
                 let type = MediaType(file)
-                if library == .materials ? type != .other : type == .video || (timelines && type == .timeline) {
+                if source.accepts(type, timelines: timelines) {
                     found.append(file)
                 }
             }

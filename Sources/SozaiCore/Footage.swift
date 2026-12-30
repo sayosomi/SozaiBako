@@ -1,9 +1,23 @@
 import AVFoundation
+import ImageIO
 
 public struct TakeLabel: Codable, Equatable, Sendable {
     public var name = ""
     public var note = ""
     public init() {}
+}
+
+public enum PhotoDateSource: String, Codable, Sendable {
+    case exif, fileCreated, fileModified, unknown
+
+    public var label: String {
+        switch self {
+        case .exif: "撮影日時"
+        case .fileCreated: "ファイル作成日時"
+        case .fileModified: "ファイル更新日時"
+        case .unknown: "撮影日時不明"
+        }
+    }
 }
 
 public struct TakeInfo: Equatable, Codable, Sendable {
@@ -14,7 +28,8 @@ public struct TakeInfo: Equatable, Codable, Sendable {
     public internal(set) var rejected = false
     let modified: Date?
     let bytes: Int?
-    private enum CodingKeys: CodingKey { case recorded, duration, resolution, modified, bytes }
+    public internal(set) var photoDateSource: PhotoDateSource? = nil
+    private enum CodingKeys: CodingKey { case recorded, duration, resolution, modified, bytes, photoDateSource }
 
     static func read(_ file: URL, previous: Self?) async throws -> Self {
         let fileInfo = try? URL(fileURLWithPath: file.path).resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
@@ -38,6 +53,61 @@ public struct TakeInfo: Equatable, Codable, Sendable {
                     resolution: resolution, label: previous?.label ?? TakeLabel(), rejected: previous?.rejected ?? false,
                     modified: fileInfo?.contentModificationDate, bytes: fileInfo?.fileSize)
     }
+
+    /// 写真には動画のデコーダを使わず、EXIFの撮影日時と静止画の寸法だけを取得する。
+    static func readPhoto(_ file: URL, previous: Self?) throws -> Self {
+        try Task.checkCancellation()
+        guard OriginalFiles.readableCanonical(file) else { throw CocoaError(.fileReadUnknown) }
+        let info = try file.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey, .fileSizeKey])
+        if let previous, previous.photoDateSource != nil,
+           let modified = info.contentModificationDate, let bytes = info.fileSize,
+           previous.modified == modified, previous.bytes == bytes { return previous }
+        var date: Date?, resolution: VideoResolution?
+        if let source = CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+           let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] {
+            if let exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any],
+               let text = exif[kCGImagePropertyExifDateTimeOriginal as String] as? String {
+                date = photoDate(text, offset: exif[kCGImagePropertyExifOffsetTimeOriginal as String] as? String)
+            }
+            if let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
+               let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
+               width > 0, height > 0 {
+                let orientation = properties[kCGImagePropertyOrientation as String] as? Int ?? 1
+                resolution = (5...8).contains(orientation) ? VideoResolution(width: height, height: width) :
+                    VideoResolution(width: width, height: height)
+            }
+        }
+        let kind: PhotoDateSource
+        if date != nil { kind = .exif }
+        else if let created = info.creationDate { date = created; kind = .fileCreated }
+        else if let modified = info.contentModificationDate { date = modified; kind = .fileModified }
+        else { kind = .unknown }
+        try Task.checkCancellation()
+        return Self(recorded: date, duration: nil, resolution: resolution,
+                    label: previous?.label ?? TakeLabel(), rejected: false,
+                    modified: info.contentModificationDate, bytes: info.fileSize, photoDateSource: kind)
+    }
+
+    static func photoDate(_ text: String, offset: String?) -> Date? {
+        var zone = TimeZone.current
+        if let offset {
+            let parts = offset.dropFirst().split(separator: ":")
+            guard let sign = offset.first, sign == "+" || sign == "-", offset.count == 6,
+                  parts.count == 2, parts.allSatisfy({ $0.count == 2 }), let hours = Int(parts[0]), let minutes = Int(parts[1]),
+                  (0...23).contains(hours), (0...59).contains(minutes),
+                  let supplied = TimeZone(secondsFromGMT: (sign == "-" ? -1 : 1) * (hours * 3600 + minutes * 60))
+            else { return nil }
+            zone = supplied
+        }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.calendar = Calendar(identifier: .gregorian)
+        format.timeZone = zone
+        format.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        guard let date = format.date(from: text), format.string(from: date) == text else { return nil }
+        return date
+    }
+
 }
 
 public struct TakeGroup: Identifiable, Sendable {
@@ -53,6 +123,20 @@ public struct TakeGroup: Identifiable, Sendable {
 
     /// 日付の新しいグループから表示し、グループ内の連番は撮影順で渡す。
     public static func organize(_ items: [Asset], calendar: Calendar = .current) -> [Self] {
+        let photos = items.filter { $0.media == .image }
+        let videos = items.filter { $0.media != .image }
+        // 写真を追加しても既存映像の区切り・共通メモ範囲を組み替えない。
+        guard !photos.isEmpty, !videos.isEmpty else { return organizeKind(items, calendar: calendar) }
+        let grouped = organizeKind(videos, calendar: calendar) + organizeKind(photos, calendar: calendar)
+        return grouped.enumerated().sorted {
+            let a = $0.element.start ?? .distantPast, b = $1.element.start ?? .distantPast
+            return a == b ? $0.offset < $1.offset : a > b
+        }.map(\.element)
+    }
+
+    public var photos: Bool { items.first?.media == .image }
+
+    private static func organizeKind(_ items: [Asset], calendar: Calendar) -> [Self] {
         let sorted = items.sorted {
             let a = $0.take?.recorded ?? .distantFuture, b = $1.take?.recorded ?? .distantFuture
             if a != b { return a < b }
@@ -79,6 +163,7 @@ public struct TakeGroup: Identifiable, Sendable {
 
 extension Catalog {
     func prepareTakes(_ result: ScanResult) async throws -> ScanResult {
+        let scope = try folders()
         let saved = try takeRecords()
         var changes = [Int64: TakeInfo]()
         var items = result.items
@@ -86,18 +171,27 @@ extension Catalog {
             try Task.checkCancellation()
             let id = items[i].id
             let old = saved[id]
-            if result.state == .ready {
-                let value = try await TakeInfo.read(items[i].file, previous: old)
+            let photo = items[i].media == .image
+            if result.isReady(items[i]) {
+                let value: TakeInfo
+                if photo {
+                    // 列挙直後の消失・切断では既存の撮影情報を保持する。
+                    value = (try? TakeInfo.readPhoto(items[i].file, previous: old)) ??
+                        old ?? TakeInfo(recorded: nil, duration: nil, modified: nil, bytes: nil, photoDateSource: .unknown)
+                    try Task.checkCancellation()
+                } else { value = try await TakeInfo.read(items[i].file, previous: old) }
                 if old != value { changes[id] = value }
             } else if old == nil {
                 // 解析前にドライブを外してもメモを残せる。次の接続時に解析する。
-                changes[id] = TakeInfo(recorded: nil, duration: nil, modified: nil, bytes: nil)
+                changes[id] = TakeInfo(recorded: nil, duration: nil, modified: nil, bytes: nil,
+                                       photoDateSource: photo ? .unknown : nil)
             }
             items[i].take = changes[id] ?? old
         }
+        guard try folders() == scope else { throw CancellationError() }
         if !changes.isEmpty { try saveTakes(changes, metadataOnly: true) }
         return ScanResult(state: result.state, items: TakeGroup.organize(items).flatMap(\.items),
-                          transferContext: result.transferContext, trashConflicts: result.trashConflicts)
+                          transferContext: result.transferContext, trashConflicts: result.trashConflicts, rootStates: result.rootStates)
     }
 
     public func updateGroup(_ ids: [Int64], label: TakeLabel) throws {

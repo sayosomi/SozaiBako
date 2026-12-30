@@ -70,7 +70,7 @@ struct SearchEditor: View {
                         companionControls.disabled(model.query.problem != nil)
                         Divider()
                     }
-                    lengthControls.disabled(model.query.problem != nil)
+                    lengthControls.disabled(model.query.problem != nil || (model.library == .footage && model.query.type == .image))
                     Divider()
                     if model.library == .footage {
                         resolutionControls.disabled(model.query.problem != nil)
@@ -288,10 +288,15 @@ struct SearchEditor: View {
             }
         }
         if model.library == .footage {
+            Picker("種類", selection: $model.query.type) {
+                Text("すべて").tag(nil as MediaType?)
+                Text("映像").tag(Optional(MediaType.video))
+                Text("写真").tag(Optional(MediaType.image))
+            }
             Picker("印", selection: $model.query.takeMark) {
                 Text("すべて").tag(nil as TakeMark?)
                 ForEach(TakeMark.allCases, id: \.self) { mark in Text(mark.rawValue).tag(Optional(mark)) }
-            }
+            }.disabled(model.query.type == .image)
         }
         Toggle("お気に入りのみ", isOn: $model.query.favoritesOnly)
     }

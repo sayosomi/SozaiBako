@@ -7,11 +7,11 @@ import SozaiCore
 final class FolderWatch {
     private final class Handler {
         let folders: LibraryFolders
-        let library: Library
+        let root: FolderRoot
         let changed: @MainActor () -> Void
-        init(_ folders: LibraryFolders, library: Library, changed: @escaping @MainActor () -> Void) {
+        init(_ folders: LibraryFolders, root: FolderRoot, changed: @escaping @MainActor () -> Void) {
             self.folders = folders
-            self.library = library
+            self.root = root
             self.changed = changed
         }
     }
@@ -19,14 +19,18 @@ final class FolderWatch {
     private var stream: FSEventStreamRef?
 
     func observe(_ folders: LibraryFolders, library: Library = .materials, changed: @escaping @MainActor () -> Void) -> Bool {
+        observeRoot(folders, root: FolderRoot(library: library), changed: changed)
+    }
+
+    func observeRoot(_ folders: LibraryFolders, root: FolderRoot, changed: @escaping @MainActor () -> Void) -> Bool {
         if let stream {
             FSEventStreamStop(stream)
             FSEventStreamInvalidate(stream)
             FSEventStreamRelease(stream)
             self.stream = nil
         }
-        guard let root = folders.paths[library] else { return true }
-        let handler = Handler(folders, library: library, changed: changed)
+        guard let path = folders.path(for: root) else { return true }
+        let handler = Handler(folders, root: root, changed: changed)
         var context = FSEventStreamContext(
             version: 0, info: Unmanaged.passUnretained(handler).toOpaque(),
             retain: { ptr in
@@ -45,12 +49,12 @@ final class FolderWatch {
                 for i in 0..<count {
                     let path = String(cString: names[i])
                     if flags[i] & UInt32(kFSEventStreamEventFlagMustScanSubDirs) != 0 ||
-                        handler.folders.owner(of: path) == handler.library {
+                        handler.folders.ownerRoot(of: path) == handler.root {
                         MainActor.assumeIsolated { handler.changed() }
                         break
                     }
                 }
-            }, &context, [root] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
+            }, &context, [path] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
             0.65, FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagWatchRoot))
         }
         guard let created else { return false }

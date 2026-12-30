@@ -122,8 +122,10 @@ extension LibraryModel {
 
     func fileOpeningPlan(_ files: [URL], library: Library) -> FileOpeningPlan {
         // 管理先の走査が失敗したときは、古い台帳表示からその管理先のファイルを開かない。
-        var unavailable = results[library]?.state == .ready ? Set<URL>() :
-            Set(files.filter { folders.owner(of: $0.path) == library })
+        var unavailable = Set(files.filter { file in
+            guard let root = folders.ownerRoot(of: file.path), root.library == library else { return false }
+            return results[library]?.state(for: root) != .ready
+        })
         if library == .materials, let materialProjection {
             let blocked = Set(materialProjection.groups.flatMap(\.members).filter(materialProjection.isUnavailable).map(\.file))
             unavailable.formUnion(files.filter { blocked.contains($0) })

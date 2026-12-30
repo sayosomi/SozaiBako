@@ -73,7 +73,7 @@ extension Catalog {
             item.workFileGroups = (item.versions.isEmpty ? [item.file] : item.versions.map(\.video)).map(group)
             output.append(item)
         }
-        return ScanResult(state: scan.state, items: output, workTransferContext: context, trashConflicts: Array(Set(scan.trashConflicts + extraConflicts)).sorted { $0.path < $1.path })
+        return ScanResult(state: scan.state, items: output, workTransferContext: context, trashConflicts: Array(Set(scan.trashConflicts + extraConflicts)).sorted { $0.path < $1.path }, rootStates: scan.rootStates)
     }
 
     /// ほかのライブラリの原本を作品に移し替えない。編集時にはオフラインの動画も許容する。

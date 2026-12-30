@@ -135,8 +135,8 @@ struct HistoryEditor: View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
                 let title = entry.name + (entry.count > 1 ? "  × \(entry.count)" : "")
-                if let area = entry.library, let id = entry.asset {
-                    Button(title) { Task { await model.follow(area, id: id) } }
+                if entry.library != nil, let id = entry.asset {
+                    Button(title) { Task { await model.followUsage(id) } }
                         .buttonStyle(.plain).foregroundStyle(colors.blue).disabled(model.busy)
                 } else { Text(title) }
                 if let path = entry.path { Text(path).font(.caption).foregroundStyle(colors.secondary).help(path) }

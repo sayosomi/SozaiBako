@@ -600,7 +600,7 @@ struct LibraryView: View {
                                    original: item.map(model.original), compact: panel.compact, multiple: model.selection.multiple, transfer: shown), files: {
             clearDragFailure()
             let targets = model.operationTargets(item, dragging: true)
-            guard shown == transferPlan(item), !targets.contains(where: { model.materialProjection?.isUnavailable($0) == true }) else {
+            guard shown == transferPlan(item), !targets.contains(where: { model.originalUnavailable($0) || ($0.library == .footage && !model.canReadOriginal($0)) }) else {
                 model.dragFailureReason = "代表または選択した原本を確認できません。再読み込みしてください。"
                 return []
             }
@@ -629,7 +629,7 @@ struct LibraryView: View {
                                            compact: panel.compact, multiple: model.selection.multiple, transfer: plan), files: {
                     clearDragFailure()
                     let targets = model.operationTargets(dragging: true)
-                    guard !targets.contains(where: { model.materialProjection?.isUnavailable($0) == true }) else {
+                    guard !targets.contains(where: { model.originalUnavailable($0) || ($0.library == .footage && !model.canReadOriginal($0)) }) else {
                         model.dragFailureReason = "代表または選択した原本が不在です。"; return []
                     }
                     if !inclusive {
@@ -787,12 +787,20 @@ struct LibraryView: View {
         .scrollTargetLayout().background(scrollReference).padding(.bottom, 14)
     }
 
+    @ViewBuilder
     private func takeCell(_ item: Asset, selected: Set<Int64>) -> some View {
-        TakeTile(item: item, style: takeLayout, active: selected.contains(item.id),
-                 multiple: model.selection.multiple, colors: colors,
-                 preview: model.preview, revision: model.revision, drag: drag(item),
-                 activate: { activate(item) }, select: { select(item) })
-            .contextMenu { bodyMenuRows(item) }
+        if MediaType(item.file) == .image {
+            if takeLayout == .grid { tile(item, active: selected.contains(item.id)) }
+            else { row(item, active: selected.contains(item.id)) }
+        } else {
+            TakeTile(item: item, style: takeLayout, active: selected.contains(item.id),
+                     multiple: model.selection.multiple, available: !model.originalUnavailable(item), colors: colors,
+                     preview: model.preview, revision: model.revision, drag: drag(item),
+                     activate: { activate(item) }, select: { select(item) }, togglePlayback: {
+                         if model.selectedRow?.id == item.id { model.togglePlayback() }
+                     })
+                .contextMenu { bodyMenuRows(item) }
+        }
     }
 
     @ViewBuilder
@@ -870,9 +878,21 @@ struct LibraryView: View {
             if panel.compact && model.library == .materials { compactKinds }
             if model.library == .footage {
                 HStack(spacing: 4) {
+                    ForEach([nil, .video, .image] as [MediaType?], id: \.self) { kind in
+                        Button { model.query.type = kind } label: {
+                            Text(kind == .video ? "映像" : kind == .image ? "写真" : "すべて")
+                                .font(.callout).padding(.horizontal, 9).frame(height: 26)
+                                .foregroundStyle(model.query.type == kind ? colors.accent : colors.secondary)
+                                .background(model.query.type == kind ? colors.accent.opacity(0.12) : .clear,
+                                            in: RoundedRectangle(cornerRadius: 5))
+                        }.accessibilityAddTraits(model.query.type == kind ? .isSelected : [])
+                    }
+                }.padding(3).background(colors.surface, in: RoundedRectangle(cornerRadius: 8))
+                HStack(spacing: 4) {
                     ForEach(TakeLayout.allCases, id: \.self) { layout in
                         Button { takeLayout = layout } label: {
-                            Label(layout.rawValue, systemImage: layout.icon)
+                            Label(layout == .strip && model.query.type == .image ? "リスト" : layout.rawValue,
+                                  systemImage: layout == .strip && model.query.type == .image ? "list.bullet" : layout.icon)
                                 .font(.callout).padding(.horizontal, 9).frame(height: 26)
                                 .foregroundStyle(takeLayout == layout ? colors.accent : colors.secondary)
                                 .background(takeLayout == layout ? colors.accent.opacity(0.12) : .clear,
@@ -913,7 +933,7 @@ struct LibraryView: View {
                     Text(TakeSummary(model.chosen).label).font(.callout).monospacedDigit().foregroundStyle(colors.blue)
                 }
                 if !model.chosen.isEmpty, (model.chosen.count == 1 || model.library == .materials), let chosen = model.selected {
-                    if let take = chosen.take {
+                    if let take = chosen.take, MediaType(chosen.file) == .video {
                         Button { Task { await model.toggleRejected() } } label: {
                             Text("NG").fontWeight(.semibold)
                                 .foregroundStyle(take.rejected ? colors.warning : colors.secondary)
@@ -988,7 +1008,7 @@ struct LibraryView: View {
                 ExportStatus(model: model, colors: colors)
             }
             if model.library == .materials && model.watchUnavailable ||
-                model.library == .footage && model.footageWatchUnavailable {
+                model.library == .footage && (model.footageWatchUnavailable || model.photoWatchUnavailable) {
                 Text("自動検出を開始できません。手動で再読み込みしてください。")
                     .font(.callout).foregroundStyle(colors.warning)
             }
@@ -1017,7 +1037,7 @@ struct LibraryView: View {
                             Button("未登録の動画を見る") { model.query.workFilter = .candidates }
                         }
                     } else {
-                        Text(model.folders.paths[model.library] == nil ? "フォルダが未設定です" : "表示する項目がありません")
+                        Text(!model.folders.configured(model.library) ? "フォルダが未設定です" : "表示する項目がありません")
                         Button("フォルダ設定を開く") { model.setup = true }.foregroundStyle(colors.blue)
                     }
                 }
@@ -1097,6 +1117,12 @@ struct LibraryView: View {
     private var warning: String? {
         if model.dragFailed { return model.dragFailureReason ?? "渡せない原本があります。接続と保存場所を確認してください。" }
         if let message = model.errorMessage { return message }
+        if model.library == .footage, let result = model.results[.footage] {
+            let missing = [FolderRoot.footage, .photos].filter {
+                result.state(for: $0) == .unavailable || result.state(for: $0) == .unreadable
+            }
+            if !missing.isEmpty { return missing.map(\.title).joined(separator: "・") + "：接続または読み取り不可。台帳の記録を表示しています。" }
+        }
         switch model.results[model.library]?.state {
         case .unavailable: return "未接続または場所が不明です。台帳の記録を表示しています。"
         case .unreadable: return "読み取りに失敗しました。台帳の記録を表示しています。"
@@ -1107,8 +1133,13 @@ struct LibraryView: View {
     private func tile(_ item: Asset, active: Bool) -> some View {
         Button { activate(item) } label: {
             VStack(spacing: 6) {
-                Picture(file: item.file, colors: colors)
-                    .id(model.revision)
+                Group {
+                    if model.originalUnavailable(item) {
+                        colors.raised.overlay { Text("原本不在").foregroundStyle(colors.secondary) }
+                    } else {
+                        Picture(file: item.file, colors: colors, requireCanonical: item.library == .footage).id(model.revision)
+                    }
+                }
                     .aspectRatio(1, contentMode: .fit)
                     .overlay(RoundedRectangle(cornerRadius: 9)
                         .strokeBorder(active ? colors.accent : colors.border, lineWidth: active ? 2 : 1))
@@ -1138,7 +1169,10 @@ struct LibraryView: View {
         return Button { activate(item) } label: {
             HStack(spacing: 11) {
                 if type == .image {
-                    Picture(file: item.file, colors: colors).id(model.revision).frame(width: 40, height: 40)
+                    Group {
+                        if model.originalUnavailable(item) { Image(systemName: "photo").foregroundStyle(colors.secondary) }
+                        else { Picture(file: item.file, colors: colors, requireCanonical: item.library == .footage).id(model.revision) }
+                    }.frame(width: 40, height: 40)
                 } else {
                     Image(systemName: type.icon).font(.title3)
                         .frame(width: 40, height: 40).foregroundStyle(type.tint(colors))
@@ -1146,7 +1180,7 @@ struct LibraryView: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.rowTitle).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                    Text(type.name).font(.caption).foregroundStyle(colors.secondary)
+                    Text(item.library == .footage && type == .image ? "写真" : type.name).font(.caption).foregroundStyle(colors.secondary)
                 }
                 Spacer()
                 if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
@@ -1329,11 +1363,14 @@ struct LibraryView: View {
                 } else if let item = model.selected {
                     let type = MediaType(item.file)
                     if type == .image {
-                        Button { model.enlargeSelection() } label: {
-                            Picture(file: item.file, colors: colors)
-                                .id(model.revision).aspectRatio(1, contentMode: .fit)
+                        if model.originalUnavailable(item) {
+                            Text("原本不在").foregroundStyle(colors.warning)
+                        } else {
+                            Button { model.enlargeSelection() } label: {
+                                Picture(file: item.file, colors: colors, requireCanonical: item.library == .footage)
+                                    .id(model.revision).aspectRatio(1, contentMode: .fit)
+                            }.accessibilityLabel("画像を拡大")
                         }
-                        .accessibilityLabel("画像を拡大")
                     }
                     Text(item.rowTitle).font(.title3.bold()).textSelection(.enabled)
                     field("種類", type.name + "  ·  " + item.file.pathExtension.uppercased())
@@ -1365,7 +1402,7 @@ struct LibraryView: View {
                     }
                     if let take = item.take {
                         field("解像度", take.resolution?.label ?? "不明")
-                        field("撮影日時", take.recorded?.formatted(date: .numeric, time: .standard) ?? "不明")
+                        field(take.photoDateSource?.label ?? "撮影日時", take.recorded?.formatted(date: .numeric, time: .standard) ?? "不明")
                         if !take.label.name.isEmpty { field("撮影グループ", take.label.name) }
                         if !take.label.note.isEmpty { field("共通メモ", take.label.note) }
                     }

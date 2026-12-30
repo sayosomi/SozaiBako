@@ -194,7 +194,7 @@ enum SearchPredicate: Sendable {
         case .number(let field, let number):
             if field == "count" && item.library == .works { return false }
             let value: Double? = switch field {
-            case "duration": row.duration
+            case "duration": [.video, .audio].contains(item.media) ? row.duration : nil
             case "size": (item.take?.bytes ?? row.info?.bytes).map(Double.init)
             case "width": row.resolution.map { Double($0.width) }
             case "height": row.resolution.map { Double($0.height) }

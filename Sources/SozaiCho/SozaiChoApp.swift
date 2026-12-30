@@ -5,7 +5,7 @@ extension Library {
     var title: String {
         switch self {
         case .materials: "素材"
-        case .footage: "撮影映像"
+        case .footage: "撮影"
         case .works: "作品"
         }
     }
@@ -19,6 +19,19 @@ extension Library {
     }
 }
 
+extension FolderRoot {
+    var title: String {
+        switch self {
+        case .materials: "素材"
+        case .footage: "撮影映像"
+        case .photos: "撮影写真"
+        case .works: "作品"
+        }
+    }
+
+    var icon: String { self == .photos ? "photo" : library.icon }
+}
+
 @MainActor
 final class LibraryModel: ObservableObject {
     private let locations: StorageLocations
@@ -29,6 +42,7 @@ final class LibraryModel: ObservableObject {
     private let watch = FolderWatch()
     private let workWatch = FolderWatch()
     private let footageWatch = FolderWatch()
+    private let photoWatch = FolderWatch()
     private var detection: Task<Void, Never>?
     @Published private(set) var exportReport = ExportReport()
     @Published private(set) var exportError = false
@@ -36,6 +50,7 @@ final class LibraryModel: ObservableObject {
     private var rescan: Task<Void, Never>?
     @Published private(set) var watchUnavailable = false
     @Published private(set) var footageWatchUnavailable = false
+    @Published private(set) var photoWatchUnavailable = false
     @Published private(set) var intakeNotice: String?
     @Published var draft = LibraryFolders()
     @Published private(set) var folders = LibraryFolders()
@@ -218,6 +233,22 @@ final class LibraryModel: ObservableObject {
             revealID = selectedRow?.id
         }
         return true
+    }
+
+    func followUsage(_ id: Int64) async {
+        guard !busy, let catalog else { return }
+        let previous = historyWork
+        do {
+            let current = try await catalog.currentUsageLibrary(asset: id)
+            guard !busy, historyWork == previous else { return }
+            guard let current else {
+                errorMessage = "使用素材の現在の登録先を確認できません。フォルダの設定・接続を確認してください。"
+                return
+            }
+            await follow(current, id: id)
+        } catch {
+            errorMessage = "使用素材の現在の登録先を確認できません。"
+        }
     }
 
     func follow(_ area: Library, id: Int64, version: Int64? = nil) async {
@@ -610,7 +641,7 @@ final class LibraryModel: ObservableObject {
 
     private func updateSelection() {
         chosen = operationTargets()
-        preview.keepOnly(selectedRow.map(original))
+        preview.keepOnly(selectedRow.flatMap { originalUnavailable($0) ? nil : original($0) })
         dragFailed = false
         dragFailureReason = nil
     }
@@ -783,10 +814,20 @@ final class LibraryModel: ObservableObject {
         selection.remove(id, in: visible)
     }
 
+    func originalUnavailable(_ item: Asset) -> Bool {
+        if materialProjection?.isUnavailable(item) == true { return true }
+        return item.library == .footage && results[.footage]?.isReady(item) != true
+    }
+
+    func canReadOriginal(_ item: Asset) -> Bool {
+        !originalUnavailable(item) &&
+            (item.library == .footage ? OriginalFiles.readableCanonical(original(item)) : OriginalFiles.readable(original(item)))
+    }
+
     func activateRow(_ id: Int64, compact: Bool, extend: Bool = false, toggle: Bool = false) {
         guard trashSession == nil, restoreTrashSession == nil, visible.contains(where: { $0.id == id }) else { return }
         var next = selection
-        if let row = visible.first(where: { $0.id == id }), materialProjection?.isUnavailable(row) == true {
+        if let row = visible.first(where: { $0.id == id }), originalUnavailable(row) || (row.library == .footage && !canReadOriginal(row)) {
             next.select(id, in: visible, extend: extend, toggle: toggle || (next.multiple && !extend))
             preview.stop()
         } else {
@@ -798,7 +839,7 @@ final class LibraryModel: ObservableObject {
 
     func toggleRejected() async {
         guard library == .footage, !busy, let catalog, let selected,
-              chosen.count == 1, selected.take != nil else { return }
+              chosen.count == 1, selected.take != nil, MediaType(selected.file) == .video else { return }
         busy = true
         defer { busy = false }
         do {
@@ -829,13 +870,15 @@ final class LibraryModel: ObservableObject {
     var selected: Asset? { selection.primary(in: chosen) }
 
     func togglePlayback() {
-        guard trashSession == nil, restoreTrashSession == nil, !selection.multiple, let selected = selectedRow, materialProjection?.isUnavailable(selected) != true, [.audio, .video].contains(MediaType(selected.file)) else { return }
+        guard trashSession == nil, restoreTrashSession == nil, !selection.multiple, let selected = selectedRow, !originalUnavailable(selected),
+              (selected.library != .footage || canReadOriginal(selected)), [.audio, .video].contains(MediaType(selected.file)) else { return }
         preview.toggle(original(selected))
     }
 
     func enlargeSelection() {
         // ショートカットの登録時から選択が変わっている場合がある。
-        guard trashSession == nil, restoreTrashSession == nil, !selection.multiple, let selected = selectedRow, materialProjection?.isUnavailable(selected) != true, MediaType(selected.file) == .image else { return }
+        guard trashSession == nil, restoreTrashSession == nil, !selection.multiple, let selected = selectedRow, !originalUnavailable(selected),
+              (selected.library != .footage || canReadOriginal(selected)), MediaType(selected.file) == .image else { return }
         enlarged = selected
     }
 
@@ -900,6 +943,11 @@ final class LibraryModel: ObservableObject {
         do {
             revision += 1
             results[library] = try await catalog.scan(library)
+            if library == .footage, photoWatchUnavailable, results[.footage]?.state(for: .photos) == .ready {
+                photoWatchUnavailable = !photoWatch.observeRoot(folders, root: .photos) { [weak self] in
+                    self?.scheduleRescan(.footage)
+                }
+            }
             lastTrashBatch = try? await catalog.lastTrashRestoreBatch()
             if library == .works && checkExports { scheduleExports() }
             errorMessage = nil
@@ -935,6 +983,9 @@ final class LibraryModel: ObservableObject {
         rescan?.cancel()
         watchUnavailable = !watch.observe(folders) { [weak self] in self?.scheduleRescan(.materials) }
         footageWatchUnavailable = !footageWatch.observe(folders, library: .footage) { [weak self] in
+            self?.scheduleRescan(.footage)
+        }
+        photoWatchUnavailable = !photoWatch.observeRoot(folders, root: .photos) { [weak self] in
             self?.scheduleRescan(.footage)
         }
         workWatchUnavailable = !workWatch.observe(folders, library: .works) { [weak self] in self?.scheduleExports() }
@@ -980,6 +1031,7 @@ final class LibraryModel: ObservableObject {
         _ = workWatch.observe(LibraryFolders(), library: .works) {}
         _ = watch.observe(LibraryFolders()) {}
         _ = footageWatch.observe(LibraryFolders(), library: .footage) {}
+        _ = photoWatch.observeRoot(LibraryFolders(), root: .photos) {}
     }
 
     private func scheduleRescan(_ observed: Library) {
@@ -1169,15 +1221,15 @@ final class LibraryModel: ObservableObject {
 
     func dismissIntakeNotice() { intakeNotice = nil }
 
-    func choose(_ library: Library) {
+    func chooseRoot(_ root: FolderRoot) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.prompt = "選択"
-        panel.title = library.title + "のフォルダを選択"
+        panel.title = root.title + "のフォルダを選択"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try draft.choose(url, for: library)
+            try draft.chooseRoot(url, for: root)
             setupError = nil
         } catch FolderError.duplicateDirectory {
             setupError = "別の種類に設定したフォルダです。種類ごとに別の場所を選んでください。"
@@ -1202,7 +1254,7 @@ final class LibraryModel: ObservableObject {
             results = [:]
             errorMessage = nil
             setupError = nil
-            for library in Library.allCases where folders.paths[library] != nil {
+            for library in Library.allCases where folders.configured(library) {
                 results[library] = try await catalog.scan(library, analyzeFootage: self.library == .footage)
             }
         } catch {

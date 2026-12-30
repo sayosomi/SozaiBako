@@ -216,10 +216,13 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
         func key(_ item: Asset) -> Double? {
             sort.byLength ? duration(item) : item.take?.resolution?.pixels
         }
-        return matches.sorted { left, right in
+        let photoRemainder = sort.byLength && items.first?.library == .footage
+            ? matches.filter { $0.media == .image } : []
+        let sortable = photoRemainder.isEmpty ? matches : matches.filter { $0.media != .image }
+        return sortable.sorted { left, right in
             guard let a = key(left) else { return false }
             guard let b = key(right) else { return true }
             return sort.ascending ? a < b : a > b
-        }
+        } + photoRemainder
     }
 }
