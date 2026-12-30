@@ -31,6 +31,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public internal(set) var companions: [CompanionRelation] = []
     public internal(set) var companionInventoryReady = false
     public internal(set) var workFileGroups: [WorkFileGroup] = []
+    public internal(set) var workTrashPending: [URL] = []
     public internal(set) var speech: SpeechContent = .notLinked
     var speechBodyStamp: ExportStamp? = nil
     public internal(set) var arrival: Arrival? = nil
@@ -140,12 +141,21 @@ public actor Catalog {
                 ALTER TABLE assets ADD COLUMN acquired TEXT NOT NULL DEFAULT '';
                 PRAGMA user_version = 3;
                 """)
-        case 3, 4, 5, 6: break
+        case 3, 4, 5, 6, 7: break
         default: throw CatalogError.unsupportedVersion
         }
         if version == 4 {
             // 旧台帳の音声の関連・解除をそのまま共通の付属テーブルへ移す。
             try connection.execute("ALTER TABLE audio_companions RENAME TO companions;")
+        }
+        if version == 6 {
+            // 作品共通の字幕・関連原本は同じ役割で複数登録できる。
+            try connection.execute("""
+                DROP INDEX IF EXISTS trash_markers_path;
+                DROP INDEX IF EXISTS trash_intents_path;
+                ALTER TABLE trash_markers RENAME TO trash_markers_v6;
+                ALTER TABLE trash_intents RENAME TO trash_intents_v6;
+                """)
         }
         try connection.execute("""
             CREATE TABLE IF NOT EXISTS inbox_roots (
@@ -200,18 +210,26 @@ public actor Catalog {
             );
             CREATE TABLE IF NOT EXISTS trash_markers (
                 asset INTEGER NOT NULL REFERENCES assets(id), role TEXT NOT NULL,
-                path TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(asset,role)
+                path TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(asset,role,path)
             );
             CREATE INDEX IF NOT EXISTS trash_markers_path ON trash_markers(path);
             CREATE TABLE IF NOT EXISTS trash_intents (
                 asset INTEGER NOT NULL REFERENCES assets(id), role TEXT NOT NULL,
-                path TEXT NOT NULL, original TEXT NOT NULL, operation TEXT NOT NULL, PRIMARY KEY(asset,role)
+                path TEXT NOT NULL, original TEXT NOT NULL, operation TEXT NOT NULL, PRIMARY KEY(asset,role,path)
             );
             CREATE INDEX IF NOT EXISTS trash_intents_path ON trash_intents(path);
-            PRAGMA user_version = 6;
+            PRAGMA user_version = 7;
             INSERT OR IGNORE INTO versions(id,work) SELECT id,id FROM works;
-            COMMIT;
             """)
+        if version == 6 {
+            try connection.execute("""
+                INSERT INTO trash_markers SELECT * FROM trash_markers_v6;
+                INSERT INTO trash_intents SELECT * FROM trash_intents_v6;
+                DROP TABLE trash_markers_v6;
+                DROP TABLE trash_intents_v6;
+                """)
+        }
+        try connection.execute("COMMIT")
         db = connection
     }
 

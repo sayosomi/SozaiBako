@@ -3,13 +3,13 @@ import SwiftUI
 
 @MainActor
 final class TrashSession: ObservableObject, Identifiable {
-    let request: MaterialTrashSelection
-    let plan: TrashPlan
+    @Published var request: TrashSelection
+    @Published var plan: TrashPlan
     @Published var executing = false
     @Published var refresh: TrashRefresh?
     @Published var error: String?
 
-    init(request: MaterialTrashSelection, plan: TrashPlan) {
+    init(request: TrashSelection, plan: TrashPlan) {
         self.request = request
         self.plan = plan
     }
@@ -39,6 +39,14 @@ struct TrashConfirmation: View {
     private var confirmation: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("ゴミ箱に入れますか？").font(.title2.bold())
+            if session.request.canChooseWholeWork {
+                Picker("対象範囲", selection: Binding(get: { session.request.scope }, set: { value in
+                    Task { await model.changeTrashScope(session, to: value) }
+                })) {
+                    ForEach(TrashScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented).disabled(session.executing)
+                Text("使用素材・撮影映像や編集プロジェクトは対象外です。").font(.caption)
+            }
             Text("\(session.plan.targets.count) 件 ・ 計 \(session.plan.fileCount) ファイル")
                 .font(.headline).monospacedDigit()
             Text("原本と確定済みの付属をまとめて移動します。台帳の情報や使用履歴は残ります。")
@@ -51,7 +59,7 @@ struct TrashConfirmation: View {
                             Text(group.title).font(.headline)
                             ForEach(group.entries.indices, id: \.self) { index in
                                 let entry = group.entries[index]
-                                fileRow(entry.file, role: entry.role.rawValue)
+                                fileRow(entry.file, role: entry.role.rawValue + (session.plan.isOutsideManagedFolders(entry.file) ? " · 管理フォルダ外" : ""))
                             }
                         }
                         .padding(.bottom, 4)

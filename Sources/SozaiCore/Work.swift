@@ -34,18 +34,22 @@ public enum WorkFilter: String, CaseIterable, Codable, Sendable {
 }
 
 extension Catalog {
-    func workTransferContext(versions: [WorkVersion], folders: LibraryFolders) throws -> WorkTransferContext {
+    func workTransferContext(versions: [WorkVersion], folders: LibraryFolders, ignoringIntent: String? = nil) throws -> WorkTransferContext {
         let records = try Dictionary(uniqueKeysWithValues: versions.compactMap { version in
             try exportRecord(version.id).map { (version.id, $0) }
         })
-        return try WorkTransferContext(folders: folders, versions: versions, records: records)
+        return try WorkTransferContext(folders: folders, versions: versions, records: records,
+                                       pending: Set(trashMarkers().filter { ignoringIntent == nil || $0.operation != ignoringIntent }.map { $0.file.path }))
     }
 
     func workList(_ scan: ScanResult) throws -> ScanResult {
         let registered = try works()
         let versions = try versionList()
-        let grouped = Dictionary(grouping: versions, by: \.work)
         let scope = try folders()
+        let extraConflicts = try reconcileWorkTrashOutsideInventory(state: scan.state, folders: scope)
+        let marks = try trashMarkers().filter { $0.library == .works }
+        let hidden = Set(marks.filter { $0.role == .body }.map(\.asset))
+        let grouped = Dictionary(grouping: versions.filter { !hidden.contains($0.id) }, by: \.work)
         let context = try workTransferContext(versions: versions, folders: scope)
         let candidates = ExportCandidates.grouped(scan.workExportFiles)
         let availablePaths = Set(scan.workExportFiles.map(\.path))
@@ -61,11 +65,15 @@ extension Catalog {
             if let work = registered[item.id] {
                 item.work = work
                 item.versions = grouped[item.id] ?? []
-            } else if !available.contains(item.id) || attached.contains(item.id) { continue }
+                // 全版が移動待ちなら作品行を隠す。台帳・履歴・親 ID は保持する。
+                guard !item.versions.isEmpty else { continue }
+                let common = marks.filter { $0.asset == item.id && [.cover, .subtitle, .related].contains($0.role) }
+                item.workTrashPending = Array(Set(common.map(\.file))).sorted { $0.path < $1.path }
+            } else if !available.contains(item.id) || attached.contains(item.id) || hidden.contains(item.id) { continue }
             item.workFileGroups = (item.versions.isEmpty ? [item.file] : item.versions.map(\.video)).map(group)
             output.append(item)
         }
-        return ScanResult(state: scan.state, items: output, workTransferContext: context, trashConflicts: scan.trashConflicts)
+        return ScanResult(state: scan.state, items: output, workTransferContext: context, trashConflicts: Array(Set(scan.trashConflicts + extraConflicts)).sorted { $0.path < $1.path })
     }
 
     /// ほかのライブラリの原本を作品に移し替えない。編集時にはオフラインの動画も許容する。
@@ -96,6 +104,7 @@ extension Catalog {
         let values = try video.resourceValues(forKeys: [.canonicalPathKey, .isRegularFileKey, .isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true else { throw WorkError.notVideo }
         let file = URL(fileURLWithPath: values.canonicalPath ?? video.standardizedFileURL.path, isDirectory: false)
+        guard try trashIdentityAllows(file) else { throw WorkError.notVideo }
         if let owner = try folders().owner(of: file.path), owner != .works { throw WorkError.otherLibrary }
         if let known = try recordedArea(file), known != .works { throw WorkError.otherLibrary }
         return file

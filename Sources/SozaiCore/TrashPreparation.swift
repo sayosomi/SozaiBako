@@ -62,7 +62,7 @@ extension Catalog {
         let byVersion = Dictionary(uniqueKeysWithValues: versions.map { ($0.id, $0) })
         let registered = try works()
         let waitingTrash = Dictionary(grouping: try trashMarkers().filter { ignoringIntent == nil || $0.operation != ignoringIntent }, by: \.asset)
-        let workContext = try workTransferContext(versions: versions, folders: scope)
+        let workContext = try workTransferContext(versions: versions, folders: scope, ignoringIntent: ignoringIntent)
         var seen = Set<TrashTarget>()
         let targets = requests.filter { seen.insert($0).inserted }
         var groupedTargets = Set<TrashTarget>()
@@ -101,6 +101,11 @@ extension Catalog {
 
         func workVersion(_ version: WorkVersion?, candidate: Asset? = nil, target: TrashTarget, title: String) {
             guard let body = version?.video ?? candidate?.file else { return }
+            if let marks = waitingTrash[target.markerAsset] {
+                for mark in marks where mark.role == .body || mark.role == .drt {
+                    issues.append(TrashIssue(mark.file, "以前の原本を復元済みか確認できません。"))
+                }
+            }
             let group = workContext.current(body)
             if group.relation.needsReview || group.version != version?.id
                 || (candidate != nil && scope.owner(of: body.path) != .works) {
@@ -135,6 +140,9 @@ extension Catalog {
                                 title: info.name + " ／ " + version.name)
                 }
                 let parts = commonEntries(info)
+                for mark in waitingTrash[id] ?? [] where [.cover, .subtitle, .related].contains(mark.role) {
+                    issues.append(TrashIssue(mark.file, "作品共通の元の原本を復元済みか確認できません。"))
+                }
                 if !parts.isEmpty {
                     append(TrashGroup(target: target, title: info.name + " ／ 作品共通", entries: parts, relations: [], workGroup: nil))
                 }

@@ -453,17 +453,17 @@ final class LibraryModel: ObservableObject {
 
     var canPrepareTrash: Bool {
         !busy && trashSession == nil && catalog != nil &&
-            MaterialTrashSelection(library: library, selection: selection, visible: visible) != nil
+            TrashSelection(library: library, selection: selection, visible: visible, activeVersions: activeVersions) != nil
     }
 
     func prepareSelectedTrash() async {
         guard canPrepareTrash, let catalog,
-              let request = MaterialTrashSelection(library: library, selection: selection, visible: visible) else { return }
+              let request = TrashSelection(library: library, selection: selection, visible: visible, activeVersions: activeVersions) else { return }
         busy = true
         defer { busy = false }
         do {
             let plan = try await catalog.prepareTrash(request.targets)
-            guard request == MaterialTrashSelection(library: library, selection: selection, visible: visible),
+            guard request == TrashSelection(library: library, selection: selection, visible: visible, activeVersions: activeVersions),
                   request.matchesPlan(plan) else {
                 errorMessage = "選択した原本が変わりました。改めて確認してください。"
                 return
@@ -472,10 +472,31 @@ final class LibraryModel: ObservableObject {
         } catch { errorMessage = "ゴミ箱への移動対象を確認できませんでした。" }
     }
 
+    func changeTrashScope(_ session: TrashSession, to scope: TrashScope) async {
+        guard !busy, trashSession === session, !session.executing, session.refresh == nil,
+              session.request.canChooseWholeWork, session.request.scope != scope, let catalog,
+              session.request == TrashSelection(library: library, selection: selection, visible: visible,
+                                                activeVersions: activeVersions, scope: session.request.scope),
+              let request = TrashSelection(library: library, selection: selection, visible: visible,
+                                           activeVersions: activeVersions, scope: scope) else { return }
+        busy = true
+        session.executing = true
+        defer { busy = false; session.executing = false }
+        do {
+            let plan = try await catalog.prepareTrash(request.targets)
+            guard request == TrashSelection(library: library, selection: selection, visible: visible,
+                                            activeVersions: activeVersions, scope: scope),
+                  request.matchesPlan(plan) else { throw CatalogError.invalidRow }
+            session.request = request
+            session.plan = plan
+            session.error = nil
+        } catch { session.error = "対象範囲を確認できませんでした。キャンセルして改めて確認してください。" }
+    }
+
     func confirmTrash(_ session: TrashSession) async {
         guard !busy, trashSession === session, !session.executing, session.refresh == nil,
               session.error == nil, session.plan.canExecute, let catalog else { return }
-        guard session.request == MaterialTrashSelection(library: library, selection: selection, visible: visible) else {
+        guard session.request == TrashSelection(library: library, selection: selection, visible: visible, activeVersions: activeVersions, scope: session.request.scope) else {
             session.error = "表示中の選択が変わりました。キャンセルして改めて確認してください。"
             return
         }

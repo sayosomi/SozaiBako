@@ -12,6 +12,10 @@ public struct WorkFileGroup: Equatable, Sendable {
 }
 
 public extension Asset {
+    var availableWorkCover: URL? {
+        work?.cover.flatMap { workTrashPending.contains($0) ? nil : $0 }
+    }
+
     func workFileGroup(for video: URL) -> WorkFileGroup? {
         workFileGroups.first { $0.video == video }
     }
@@ -35,6 +39,7 @@ public extension Asset {
 public struct WorkTransferContext: Sendable {
     let folders: LibraryFolders
     private let versions: [String: Record]
+    private let pending: Set<String>
     private struct Record: Sendable {
         let id: Int64
         let drt: URL?
@@ -42,8 +47,9 @@ public struct WorkTransferContext: Sendable {
         let excluded: Bool
     }
 
-    init(folders: LibraryFolders, versions: [WorkVersion], records: [Int64: String]) throws {
+    init(folders: LibraryFolders, versions: [WorkVersion], records: [Int64: String], pending: Set<String> = []) throws {
         self.folders = folders
+        self.pending = pending
         self.versions = try Dictionary(uniqueKeysWithValues: versions.map { version in
             let record = records[version.id]
             let pair = try ExportPair.decode(record)
@@ -52,7 +58,7 @@ public struct WorkTransferContext: Sendable {
     }
 
     private func safeOriginal(_ file: URL) -> Bool {
-        guard OriginalFiles.readable(file),
+        guard !pending.contains(file.path), OriginalFiles.readable(file),
               let values = try? URL(fileURLWithPath: file.path).resourceValues(forKeys: [.canonicalPathKey]),
               (values.canonicalPath ?? file.resolvingSymlinksInPath().standardizedFileURL.path) == file.path
         else { return false }
@@ -80,7 +86,8 @@ public struct WorkTransferContext: Sendable {
             review = true
         }
         return WorkFileGroup(version: record?.id, video: video, recordedDRT: timeline,
-            relation: CompanionRelation(role: .drt, choice: choice, candidates: options, file: confirmed, needsReview: review))
+            relation: CompanionRelation(role: .drt, choice: choice, candidates: options, file: confirmed, needsReview: review,
+                                        awaitingRestore: timeline.flatMap { pending.contains($0.path) ? $0 : nil }))
     }
 
     func current(_ video: URL) -> WorkFileGroup {

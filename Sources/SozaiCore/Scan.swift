@@ -15,7 +15,20 @@ public struct ScanResult: Sendable {
     /// 原本の移動を確認した行だけを、再走査失敗時の表示から外す。
     public mutating func removeMovedBodies(_ result: TrashResult, plan: TrashPlan) {
         let moved = result.movedAssetIDs(in: plan)
-        items.removeAll { moved.contains($0.id) }
+        items = items.compactMap { asset in
+            var item = asset
+            if item.library == .works, item.work != nil {
+                item.versions.removeAll { moved.contains($0.id) }
+                guard !item.versions.isEmpty else { return nil }
+                item.workFileGroups.removeAll { $0.version.map(moved.contains) == true }
+                // 再走査失敗時にも確認済みの移動先を古い原本として開かない。
+                let paths = Set(result.moved.map { $0.original.file.path })
+                let common = [item.work?.cover].compactMap { $0 } + (item.work?.subtitles ?? []) + (item.work?.related ?? [])
+                item.workTrashPending = Array(Set(item.workTrashPending + common.filter { paths.contains($0.path) }))
+                return item
+            }
+            return moved.contains(item.id) ? nil : item
+        }
     }
 
     public mutating func setRejected(_ value: Bool, id: Int64) {

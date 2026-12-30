@@ -116,8 +116,13 @@ struct VersionControls: View {
                 reveal(current.video)
                 if let group = item.workFileGroup(for: current.video) {
                     if group.relation.needsReview {
-                        Text("DRT 要確認").font(.caption.bold()).foregroundStyle(colors.warning)
-                        if let drt = group.recordedDRT { reveal(drt) }
+                        Text(group.relation.awaitingRestore == nil ? "DRT 要確認" : "DRT 復元待ち")
+                            .font(.caption.bold()).foregroundStyle(colors.warning)
+                        if let drt = group.recordedDRT {
+                            if group.relation.awaitingRestore == drt {
+                                Text(drt.lastPathComponent).font(.caption).foregroundStyle(colors.warning).help(drt.path)
+                            } else { reveal(drt) }
+                        }
                         ForEach(group.relation.candidates.filter { $0 != group.recordedDRT }, id: \.self) { reveal($0) }
                     } else if let drt = group.relation.file {
                         CompanionFileLink(model: model, asset: item, bodyFile: current.video, role: .drt,

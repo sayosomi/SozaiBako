@@ -3,64 +3,74 @@ import SQLite3
 
 /// 移動前に確定した原本と、実際に移動できた原本を台帳を残したまま保護する。
 /// アプリ内の復元操作・直前の移動履歴の管理はここでは行わない。
+private struct TrashMarkerKey: Hashable {
+    let asset: Int64
+    let role: TrashRole
+    let path: String
+    let operation: String?
+}
+
 struct TrashMarker: Sendable {
     let asset: Int64
+    let library: Library
     let role: TrashRole
     let original: TrashFileIdentity
     let operation: String?
 
     var file: URL { original.file }
+    fileprivate var key: TrashMarkerKey { TrashMarkerKey(asset: asset, role: role, path: file.path, operation: operation) }
     var companion: CompanionRole? { CompanionRole(rawValue: role.rawValue.lowercased()) }
 }
 
 extension Catalog {
     func trashMarkers(at path: String? = nil) throws -> [TrashMarker] {
-        let wherePath = path == nil ? "" : " WHERE path=?"
-        let sql = "SELECT asset,role,path,receipt,NULL FROM trash_markers" + wherePath
-            + " UNION ALL SELECT asset,role,path,original,operation FROM trash_intents" + wherePath
+        let wherePath = path == nil ? "" : " WHERE t.path=?"
+        let sql = "SELECT t.asset,t.role,t.path,t.receipt,NULL,a.area FROM trash_markers t LEFT JOIN assets a ON a.id=t.asset" + wherePath
+            + " UNION ALL SELECT t.asset,t.role,t.path,t.original,t.operation,a.area FROM trash_intents t LEFT JOIN assets a ON a.id=t.asset" + wherePath
         return try db.query(sql, path.map { [$0, $0] } ?? []) { row in
             guard let rawRole = sqlite3_column_text(row, 1), let role = TrashRole(rawValue: String(cString: rawRole)),
-                  let rawPath = sqlite3_column_text(row, 2), let rawRecord = sqlite3_column_text(row, 3)
+                  let rawPath = sqlite3_column_text(row, 2), let rawRecord = sqlite3_column_text(row, 3),
+                  let rawArea = sqlite3_column_text(row, 5), let library = Library(rawValue: String(cString: rawArea))
             else { throw CatalogError.invalidRow }
             let data = Data(String(cString: rawRecord).utf8)
             let operation = sqlite3_column_text(row, 4).map { String(cString: $0) }
             let original = try operation == nil ? JSONDecoder().decode(TrashReceipt.self, from: data).original
                 : JSONDecoder().decode(TrashFileIdentity.self, from: data)
             guard original.file.path == String(cString: rawPath) else { throw CatalogError.invalidRow }
-            return TrashMarker(asset: sqlite3_column_int64(row, 0), role: role, original: original, operation: operation)
+            return TrashMarker(asset: sqlite3_column_int64(row, 0), library: library, role: role, original: original, operation: operation)
         }
     }
 
     /// ファイル操作の前にすべての対象の同一性を永続化する。別接続・再起動からも保護する。
     func recordTrashIntent(_ plan: TrashPlan, operation: String) throws -> Int {
         let identities = Dictionary(uniqueKeysWithValues: plan.identities.map { ($0.file.path, $0) })
-        var count = 0
+        var seen = Set<TrashMarkerKey>()
         for group in plan.groups {
-            guard case .asset(let area, let id) = group.target, area == .materials || area == .footage else { continue }
+            let id = group.target.markerAsset
             for entry in group.entries {
+                guard seen.insert(TrashMarkerKey(asset: id, role: entry.role, path: entry.file.path, operation: operation)).inserted else { continue }
                 guard let original = identities[entry.file.path], let uuid = original.volumeUUID, !uuid.isEmpty
                 else { throw CatalogError.invalidRow }
                 let json = String(decoding: try JSONEncoder().encode(original), as: UTF8.self)
                 _ = try db.query("INSERT INTO trash_intents(asset,role,path,original,operation) VALUES(?,?,?,?,?)",
                                  [String(id), entry.role.rawValue, entry.file.path, json, operation]) { _ in () }
-                count += 1
             }
         }
-        return count
+        return seen.count
     }
 
     /// 移動を実際に確認したものだけ記録し、台帳の本体・履歴・関連の行は消さない。
     func recordTrash(_ receipt: TrashReceipt, groups: [TrashGroup], operation: String) throws {
         let json = String(decoding: try JSONEncoder().encode(receipt), as: UTF8.self)
         for group in groups {
-            guard case .asset(let area, let id) = group.target, area == .materials || area == .footage else { continue }
+            let id = group.target.markerAsset
             for entry in group.entries where entry.file.path == receipt.original.file.path {
                 _ = try db.query("""
                     INSERT INTO trash_markers(asset,role,path,receipt) VALUES(?,?,?,?)
-                    ON CONFLICT(asset,role) DO UPDATE SET path=excluded.path,receipt=excluded.receipt
+                    ON CONFLICT(asset,role,path) DO UPDATE SET receipt=excluded.receipt
                     """, [String(id), entry.role.rawValue, receipt.original.file.path, json]) { _ in () }
-                _ = try db.query("DELETE FROM trash_intents WHERE asset=? AND role=? AND operation=?",
-                                 [String(id), entry.role.rawValue, operation]) { _ in () }
+                _ = try db.query("DELETE FROM trash_intents WHERE asset=? AND role=? AND path=? AND operation=?",
+                                 [String(id), entry.role.rawValue, entry.file.path, operation]) { _ in () }
             }
         }
     }
@@ -87,8 +97,8 @@ extension Catalog {
                 conflicts[mark.file.path] = mark.file
             }
         }
-        let keys = Set(restored.map { "\($0.asset)/\($0.role.rawValue)/\($0.operation ?? "")" })
-        marks.removeAll { keys.contains("\($0.asset)/\($0.role.rawValue)/\($0.operation ?? "")") }
+        let keys = Set(restored.map(\.key))
+        marks.removeAll { keys.contains($0.key) }
         if let edit {
             // 付属の対応を明示的に変更した場合だけ、元の役割の復元待ちを解除する。
             let role = TrashRole(edit.role)
@@ -99,7 +109,7 @@ extension Catalog {
         }
         var waiting: [Int64: [CompanionRole: URL]] = [:]
         for mark in marks {
-            if let role = mark.companion { waiting[mark.asset, default: [:]][role] = mark.file }
+            if mark.library != .works, let role = mark.companion { waiting[mark.asset, default: [:]][role] = mark.file }
         }
         let excluded = Set(marks.map { $0.file.path })
         return (inventory.files.filter { !excluded.contains($0.path) },
@@ -113,13 +123,47 @@ extension Catalog {
             guard let actual = try? TrashFileIdentity.read(marker.file),
                   marker.original.samePersistedOriginal(as: actual) else { throw CocoaError(.fileReadUnknown) }
             if let operation = marker.operation {
-                _ = try db.query("DELETE FROM trash_intents WHERE asset=? AND role=? AND operation=?",
-                                 [String(marker.asset), marker.role.rawValue, operation]) { _ in () }
+                _ = try db.query("DELETE FROM trash_intents WHERE asset=? AND role=? AND path=? AND operation=?",
+                                 [String(marker.asset), marker.role.rawValue, marker.file.path, operation]) { _ in () }
             } else {
-                _ = try db.query("DELETE FROM trash_markers WHERE asset=? AND role=?",
-                                 [String(marker.asset), marker.role.rawValue]) { _ in () }
+                _ = try db.query("DELETE FROM trash_markers WHERE asset=? AND role=? AND path=?",
+                                 [String(marker.asset), marker.role.rawValue, marker.file.path]) { _ in () }
             }
         }
     }
 
+}
+
+extension TrashTarget {
+    var markerAsset: Int64 {
+        switch self {
+        case .asset(_, let id), .version(_, let id), .work(let id), .candidate(let id): id
+        }
+    }
+}
+
+extension Catalog {
+    func pairAwaitingTrashRestore(_ version: WorkVersion) throws -> Bool {
+        if try !trashMarkers(at: version.video.path).isEmpty { return true }
+        if let drt = version.drt { return try !trashMarkers(at: drt.path).isEmpty }
+        return false
+    }
+
+    // 作品共通・管理外の明示登録は走査一覧に現れない。登録された正確な原本だけを照合する。
+    func reconcileWorkTrashOutsideInventory(state: FolderState, folders: LibraryFolders) throws -> [URL] {
+        try db.execute("BEGIN IMMEDIATE")
+        defer { try? db.execute("ROLLBACK") }
+        var restored: [TrashMarker] = [], conflicts = Set<URL>()
+        for marker in try trashMarkers() where marker.library == .works {
+            guard folders.owner(of: marker.file.path) == nil || state == .ready else { continue }
+            if let actual = try? TrashFileIdentity.read(marker.file), marker.original.samePersistedOriginal(as: actual) {
+                restored.append(marker)
+            } else if !TrashFileIdentity.missing(marker.file) {
+                conflicts.insert(marker.file)
+            }
+        }
+        try finishTrashReconciliation(restored)
+        try db.execute("COMMIT")
+        return conflicts.sorted { $0.path < $1.path }
+    }
 }

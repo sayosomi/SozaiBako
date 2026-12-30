@@ -119,7 +119,7 @@ struct WorkCard: View {
                     .overlay {
                         if preview.file == video {
                             PlaybackSurface(player: preview.player).background(.black)
-                        } else if let cover = item.work?.cover {
+                        } else if let cover = item.availableWorkCover {
                             Picture(file: cover, colors: colors).id(revision)
                         } else if let image = poster.poster?.image {
                             Image(decorative: image, scale: 1).resizable().scaledToFit()
@@ -152,8 +152,8 @@ struct WorkCard: View {
                 .strokeBorder(active ? colors.accent : colors.border, lineWidth: active ? 2 : 1))
             .contentShape(Rectangle())
         }
-        .task(id: PosterRequest(file: video, cover: item.work?.cover, revision: revision)) {
-            if item.work?.cover == nil { await poster.load(video) }
+        .task(id: PosterRequest(file: video, cover: item.availableWorkCover, revision: revision)) {
+            if item.availableWorkCover == nil { await poster.load(video) }
             else { poster.poster = nil }
         }
         .help(video.path)
@@ -212,11 +212,16 @@ struct WorkDetails: View {
     private func attachment(_ name: String, _ url: URL) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(name).font(.caption.bold()).foregroundStyle(colors.secondary)
-            Button {
-                NSWorkspace.shared.activateFileViewerSelecting([url])
-            } label: {
-                Label(url.lastPathComponent, systemImage: "folder").foregroundStyle(colors.blue)
-            }.help(url.path)
+            if item.workTrashPending.contains(url) {
+                Label(url.lastPathComponent + " · 復元待ち", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(colors.warning).help(url.path)
+            } else {
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                } label: {
+                    Label(url.lastPathComponent, systemImage: "folder").foregroundStyle(colors.blue)
+                }.help(url.path)
+            }
         }
     }
 }
