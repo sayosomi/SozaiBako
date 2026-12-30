@@ -1,0 +1,100 @@
+import Foundation
+
+/// 走査時の台帳判断。絞り込みで隠れた本体や一時的に不在の本体の判断も保持する。
+/// ドラッグ開始は AppKit の同期イベントなので、台帳接続を渡さず局所走査を行う。
+public struct CompanionTransferContext: Sendable {
+    let folders: LibraryFolders
+    private let records: [String: Record]
+
+    private struct Record: Sendable {
+        let id: Int64
+        let library: Library
+        let companions: [CompanionRelation]
+    }
+
+    init(folders: LibraryFolders, known: [Asset]) {
+        self.folders = folders
+        records = Dictionary(uniqueKeysWithValues: known.map { ($0.file.path, Record(id: $0.id, library: $0.library, companions: $0.companions)) })
+    }
+
+    func current(_ asset: Asset) -> [CompanionRelation]? {
+        guard let policy = CompanionPolicy(library: asset.library), policy.acceptsBody(asset.file) else { return nil }
+        return policy.currentRelations(for: asset, folders: folders) { file in
+            records[file.path].map { ($0.id, $0.library.rawValue, $0.companions) }
+        }
+    }
+}
+
+/// 表示順の選択から本体・付属の内訳を一度だけ組み立てる。
+public struct TransferPlan: Equatable, Sendable {
+    public let bodies: [URL]
+    public let files: [URL]
+    public let issues: [String]
+    public var hasCompanions: Bool { files.count > bodies.count }
+    public var canInclude: Bool { hasCompanions && issues.isEmpty }
+
+    public init(targets: [Asset], original: (Asset) -> URL) {
+        var bodyList: [URL] = [], all: [URL] = [], problems: [String] = []
+        var bodyPaths = Set<String>(), paths = Set<String>()
+        for asset in targets {
+            let body = original(asset)
+            if bodyPaths.insert(body.path).inserted { bodyList.append(body) }
+            if paths.insert(body.path).inserted { all.append(body) }
+            for relation in asset.companions {
+                if relation.needsReview {
+                    let detail: String
+                    if case .selected(let file) = relation.choice, !relation.candidates.contains(file) {
+                        detail = "指定したファイルなし： " + file.lastPathComponent
+                    } else {
+                        detail = relation.candidates.map(\.lastPathComponent).joined(separator: "、")
+                    }
+                    problems.append("\(body.lastPathComponent) · \(relation.role.label)：要確認 " + detail)
+                } else if let file = relation.file, paths.insert(file.path).inserted {
+                    all.append(file)
+                }
+            }
+        }
+        bodies = bodyList
+        files = all
+        issues = problems
+    }
+
+    /// 表示した組と現在の全候補・確定判断が一致しなければ全件保留。
+    /// 付属なしで表示された本体も、新しい候補の出現を見逃さない。
+    public func validationIssues(targets: [Asset], context: CompanionTransferContext?,
+                                 folders: LibraryFolders, original: (Asset) -> URL) -> [String] {
+        guard canInclude, self == TransferPlan(targets: targets, original: original) else {
+            return issues.isEmpty ? ["選択または対象が変わりました。"] : issues
+        }
+        var problems = files.filter { !OriginalFiles.readable($0) }.map { "読み取れない原本： " + $0.lastPathComponent }
+        for asset in targets {
+            guard let policy = CompanionPolicy(library: asset.library), policy.acceptsBody(asset.file) else { continue }
+            guard let context, context.folders == folders, let current = context.current(asset) else {
+                problems.append(asset.file.lastPathComponent + "：関連を照合できません。")
+                continue
+            }
+            for relation in current where !asset.companions.contains(relation) {
+                problems.append(asset.file.lastPathComponent + " · " + relation.role.label + "：関連が変わりました。")
+            }
+            if current.count != asset.companions.count {
+                problems.append(asset.file.lastPathComponent + "：関連が変わりました。")
+            }
+        }
+        return problems
+    }
+
+    public func verifiedFiles(targets: [Asset], context: CompanionTransferContext?,
+                              folders: LibraryFolders, original: (Asset) -> URL) -> [URL] {
+        validationIssues(targets: targets, context: context, folders: folders, original: original).isEmpty ? files : []
+    }
+
+    /// 確定済みの付属単体。別の選択、候補、消失・変化した対応は対象にしない。
+    public static func verifiedCompanion(asset: Asset, role: CompanionRole, file: URL,
+                                          context: CompanionTransferContext?, folders: LibraryFolders) -> [URL] {
+        guard let context, context.folders == folders,
+              let shown = asset.companions.first(where: { $0.role == role }),
+              !shown.needsReview, shown.file == file, OriginalFiles.readable(file),
+              context.current(asset)?.first(where: { $0.role == role }) == shown else { return [] }
+        return [file]
+    }
+}

@@ -357,8 +357,10 @@ extension Catalog {
             }
             throw error
         }
-        let items = try assets(in: library).filter { current.contains($0.id) }
-        return ScanResult(state: .ready, items: try library == .materials ? addingSpeech(items, state: .ready) : items)
+        let known = try assets(in: library)
+        let items = known.filter { current.contains($0.id) }
+        return ScanResult(state: .ready, items: try library == .materials ? addingSpeech(items, state: .ready) : items,
+                          transferContext: policy == nil ? nil : CompanionTransferContext(folders: scope, known: known))
     }
 }
 

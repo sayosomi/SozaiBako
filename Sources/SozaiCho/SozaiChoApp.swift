@@ -175,6 +175,7 @@ final class LibraryModel: ObservableObject {
     }
     private(set) var chosen: [Asset] = []
     @Published var dragFailed = false
+    @Published var dragFailureReason: String?
     @Published var enlarged: Asset?
     @Published private(set) var repeated = TagEdit()
     @Published private(set) var undoStack: [(receipt: EditReceipt, previous: TagEdit, label: String)] = []
@@ -445,6 +446,7 @@ final class LibraryModel: ObservableObject {
         chosen = selection.items(in: visible)
         preview.keepOnly(selected.map(original))
         dragFailed = false
+        dragFailureReason = nil
     }
 
     func toggleMultipleSelection() {
