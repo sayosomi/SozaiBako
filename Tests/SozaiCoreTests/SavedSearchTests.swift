@@ -32,9 +32,12 @@ func dynamicSearch() async throws {
     try await db.edit([clip.id], changes: [.source: "https://example.invalid/page"])
     let final = try await db.scan(.materials)
     #expect(saved.query.results(in: final.items).count == 1)
+    // 走査時の付属確認状態は台帳だけの取得結果には含まれない。
+    // 同じ種類の取得結果を削除の前後で比較し、両方が変化しないことを確かめる。
+    let ledger = try await db.assets(in: .materials)
     book.delete(id)
-    let untouched = try await db.assets(in: .materials)
-    #expect(untouched == final.items)
+    #expect(try await db.assets(in: .materials) == ledger)
+    #expect(try await db.scan(.materials).items == final.items)
 }
 
 @Test("検索の同名・空欄を拒否し、編集・別名保存・非表示・削除を区別する")

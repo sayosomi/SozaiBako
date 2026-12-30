@@ -50,6 +50,11 @@ struct SearchEditor: View {
                     Text("空白・&& すべて　|| いずれか　- 除外\nタグの完全一致は tag:=雨")
                         .font(.caption).foregroundStyle(colors.secondary)
                     Divider()
+                    if compact && settings.entries(in: model.library).contains(.companions) &&
+                        !settings.entries(.companions, in: model.library).isEmpty {
+                        companionControls.disabled(model.query.problem != nil)
+                        Divider()
+                    }
                     lengthControls.disabled(model.query.problem != nil)
                     Divider()
                     if model.library == .footage {
@@ -97,6 +102,35 @@ struct SearchEditor: View {
             form[keyPath: field] = value
             if let range = form.range { model.query.lengthRange = range }
         })
+    }
+
+    private var companionControls: some View {
+        let rows = settings.entries(.companions, in: model.library)
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Label("付属ファイル", systemImage: "doc.on.doc").font(.headline)
+                Spacer()
+                Button("解除") { model.query.clearCompanionFilters() }
+                    .disabled(model.query.companionFilters.isEmpty).foregroundStyle(colors.blue)
+            }
+            ForEach(rows, id: \.self) { row in
+                if case .companion(let filter) = row {
+                    let active = model.query.companionFilters.contains(filter)
+                    let count = model.sidebarCount(row, book: settings.book)
+                    Button { model.query.toggleCompanionFilter(filter) } label: {
+                        HStack {
+                            Image(systemName: filter.icon).frame(width: 17)
+                            Text(filter.label(in: model.library)).fontWeight(active ? .semibold : .regular)
+                            Spacer()
+                            Text("\(count)").font(.caption).monospacedDigit()
+                        }.padding(.horizontal, 9).frame(height: 31)
+                            .foregroundStyle(active ? colors.accent : colors.text)
+                            .background(active ? colors.accent.opacity(0.17) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }
+        }
     }
 
     private var lengthControls: some View {

@@ -17,13 +17,17 @@ struct SearchPanel: Codable, Sendable {
     var needsLicense: Bool?
     var uncheckedPlatform: Platform?
     var expression: String?
+    var companionFilters: Set<CompanionFilter>?
 
     enum Control: CaseIterable {
-        case type, favorites, source, inbox, usage, license, mark, work, platform, length, resolution
+        case type, favorites, source, inbox, usage, license, mark, work, platform, length, resolution, companion
     }
 
     func token(_ control: Control) -> String? {
         switch control {
+        case .companion:
+            let tokens = (companionFilters ?? []).map(\.token).sorted()
+            return tokens.isEmpty ? nil : tokens.joined(separator: " ")
         case .type: return type.map { "type:" + $0.rawValue }
         case .favorites: return favoritesOnly ? "is:star" : nil
         case .source: return missingSource ? "-has:source" : nil
@@ -76,6 +80,13 @@ struct SearchPanel: Codable, Sendable {
     // 複数の条件が同じコントロールに対応しても、検索そのものは常に元の式で行う。
     mutating func project(_ node: SearchNode) -> Control? {
         switch node {
+        case .term(_, .companion(let filter)):
+            companionFilters = (companionFilters ?? []).union([filter])
+            return .companion
+        case .term(_, .has(let key)) where CompanionRole(rawValue: key) != nil:
+            guard let filter = CompanionFilter(rawValue: key) else { return nil }
+            companionFilters = (companionFilters ?? []).union([filter])
+            return .companion
         case .term(_, .type(let media)): type = media; return .type
         case .not(.term(_, .has("source"))): missingSource = true; return .source
         case .not(.term(_, .state(.ng))): takeMark = .excludingRejected; return .mark

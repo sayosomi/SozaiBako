@@ -29,6 +29,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public let author: String
     public let acquired: String
     public internal(set) var companions: [CompanionRelation] = []
+    public internal(set) var companionInventoryReady = false
     public internal(set) var workFileGroups: [WorkFileGroup] = []
     public internal(set) var speech: SpeechContent = .notLinked
     var speechBodyStamp: ExportStamp? = nil
@@ -359,7 +360,11 @@ extension Catalog {
             throw error
         }
         let known = try assets(in: library)
-        let items = known.filter { current.contains($0.id) }
+        let items = known.filter { current.contains($0.id) }.map { asset in
+            var item = asset
+            item.companionInventoryReady = true
+            return item
+        }
         return ScanResult(state: .ready, items: try library == .materials ? addingSpeech(items, state: .ready) : items,
                           transferContext: policy == nil ? nil : CompanionTransferContext(folders: scope, known: known),
                           workExportFiles: library == .works ? inventory.files : [])
