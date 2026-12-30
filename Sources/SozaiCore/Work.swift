@@ -34,15 +34,19 @@ public enum WorkFilter: String, CaseIterable, Codable, Sendable {
 }
 
 extension Catalog {
+    func workTransferContext(versions: [WorkVersion], folders: LibraryFolders) throws -> WorkTransferContext {
+        let records = try Dictionary(uniqueKeysWithValues: versions.compactMap { version in
+            try exportRecord(version.id).map { (version.id, $0) }
+        })
+        return try WorkTransferContext(folders: folders, versions: versions, records: records)
+    }
+
     func workList(_ scan: ScanResult) throws -> ScanResult {
         let registered = try works()
         let versions = try versionList()
         let grouped = Dictionary(grouping: versions, by: \.work)
         let scope = try folders()
-        let records = try Dictionary(uniqueKeysWithValues: versions.compactMap { version in
-            try exportRecord(version.id).map { (version.id, $0) }
-        })
-        let context = try WorkTransferContext(folders: scope, versions: versions, records: records)
+        let context = try workTransferContext(versions: versions, folders: scope)
         let candidates = ExportCandidates.grouped(scan.workExportFiles)
         let availablePaths = Set(scan.workExportFiles.map(\.path))
         func group(_ video: URL) -> WorkFileGroup {

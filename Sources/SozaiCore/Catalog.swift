@@ -98,6 +98,7 @@ final class Database {
 }
 
 public actor Catalog {
+    let trashAuthority = UUID()
     public nonisolated let locations: StorageLocations
     let db: Database
 
