@@ -30,6 +30,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public let acquired: String
     public internal(set) var companions: [CompanionRelation] = []
     public internal(set) var speech: SpeechContent = .notLinked
+    var speechBodyStamp: ExportStamp? = nil
     public internal(set) var arrival: Arrival? = nil
     public internal(set) var take: TakeInfo? = nil
     public internal(set) var work: WorkInfo? = nil

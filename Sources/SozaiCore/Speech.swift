@@ -79,7 +79,13 @@ extension Catalog {
         try items.map { item in
             try Task.checkCancellation()
             var asset = item
-            asset.speech = SpeechContent.read(item.companions.first { $0.role == .txt }?.file, state: state)
+            let txt = item.companions.first { $0.role == .txt }?.file
+            let stamp = state == .ready && txt != nil ? try? ExportStamp(item.file) : nil
+            asset.speech = SpeechContent.read(txt, state: state)
+            if state == .ready, txt != nil {
+                if let stamp, (try? ExportStamp(item.file)) == stamp { asset.speechBodyStamp = stamp }
+                else { asset.speech = .unreadable }
+            }
             return asset
         }
     }
@@ -87,13 +93,12 @@ extension Catalog {
     /// コピー直前に台帳の関連と現時点の本文を確認。表示した本文と一致しないときはコピーしない。
     public func verifiedSpeech(from shown: Asset) throws -> SpeechContent? {
         guard shown.library == .materials, shown.speech.body != nil,
+              let stamp = shown.speechBodyStamp, (try? ExportStamp(shown.file)) == stamp,
               let expected = shown.companions.first(where: { $0.role == .txt })?.file,
-              let current = try assets(in: .materials).first(where: { $0.id == shown.id }),
-              current.file == shown.file,
-              current.companions.first(where: { $0.role == .txt })?.file == expected,
-              try folders().owner(of: expected.path) == .materials
+              try currentCompanion(for: shown, role: .txt) == expected
         else { return nil }
         let content = SpeechContent.read(expected, state: .ready)
-        return content == shown.speech ? content : nil
+        guard content == shown.speech, (try? ExportStamp(shown.file)) == stamp else { return nil }
+        return content
     }
 }

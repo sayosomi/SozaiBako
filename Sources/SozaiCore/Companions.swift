@@ -37,18 +37,18 @@ private struct CompanionKey: Hashable {
 
 /// Resolve roles independently after the complete inventory is known.
 enum AudioCompanions {
-    static func resolve(bodies: [Int64: URL], files: [URL],
-                        choices: [Int64: [CompanionRole: CompanionChoice]]) -> [Int64: [CompanionRelation]] {
+    static func resolve<ID: Hashable>(bodies: [ID: URL], files: [URL],
+                        choices: [ID: [CompanionRole: CompanionChoice]]) -> [ID: [CompanionRelation]] {
         let grouped = Dictionary(grouping: files, by: CompanionKey.init)
-        var result: [Int64: [CompanionRelation]] = [:]
+        var result: [ID: [CompanionRelation]] = [:]
         for role in CompanionRole.allCases {
             let candidates = bodies.mapValues { body in
                 (grouped[CompanionKey(body)] ?? []).filter {
                     $0.pathExtension.lowercased() == role.rawValue
                 }.sorted { $0.path < $1.path }
             }
-            var claims: [URL: Set<Int64>] = [:]
-            var explicit: [URL: Set<Int64>] = [:]
+            var claims: [URL: Set<ID>] = [:]
+            var explicit: [URL: Set<ID>] = [:]
             for (id, options) in candidates {
                 switch choices[id]?[role] ?? .automatic {
                 case .excluded: break
@@ -133,6 +133,42 @@ extension Catalog {
                 ON CONFLICT(asset) DO UPDATE SET relations=excluded.relations
                 """, [String(id), json]) { _ in () }
         }
+    }
+
+    /// コピーの直前に現在の同名候補を、通常走査と同じ判定と保存済みの判断で照合する。
+    /// 未登録の WAV も候補を共有し得るので含める。台帳は変更しない。
+    func currentCompanion(for shown: Asset, role: CompanionRole) throws -> URL? {
+        guard shown.library == .materials, shown.file.pathExtension.lowercased() == "wav" else { return nil }
+        let scope = try folders()
+        let inventory = Inventory.readSiblings(of: shown.file, folders: scope)
+        guard inventory.state == .ready else { return nil }
+        let key = CompanionKey(shown.file)
+        let bodies = Dictionary(uniqueKeysWithValues: inventory.files.filter {
+            $0.pathExtension.lowercased() == "wav" && CompanionKey($0) == key
+        }.map { ($0.path, $0) })
+        guard bodies[shown.file.path] != nil else { return nil }
+        var choices: [String: [CompanionRole: CompanionChoice]] = [:]
+        for file in bodies.values {
+            let result = try db.query("""
+                SELECT assets.id, assets.area, audio_companions.relations
+                FROM assets LEFT JOIN audio_companions ON audio_companions.asset=assets.id
+                WHERE assets.path=?
+                """, [file.path]) { row -> (Int64, String, [CompanionRelation]) in
+                guard let area = sqlite3_column_text(row, 1) else { throw CatalogError.invalidRow }
+                let records = try sqlite3_column_text(row, 2).map {
+                    try JSONDecoder().decode([CompanionRelation].self, from: Data(String(cString: $0).utf8))
+                } ?? []
+                return (sqlite3_column_int64(row, 0), String(cString: area), records)
+            }.first
+            if file.path == shown.file.path {
+                guard let result, result.0 == shown.id, result.1 == Library.materials.rawValue else { return nil }
+            }
+            if let result {
+                choices[file.path] = Dictionary(uniqueKeysWithValues: result.2.map { ($0.role, $0.choice) })
+            }
+        }
+        let matches = AudioCompanions.resolve(bodies: bodies, files: inventory.companionFiles, choices: choices)
+        return matches[shown.file.path]?.first { $0.role == role }?.file
     }
 
     /// Re-read the same inventory before accepting a choice, never edit the originals.
