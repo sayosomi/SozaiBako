@@ -131,7 +131,7 @@ article.chosen { background: var(--select); border-color: var(--border) }
 .waveform { width: 100%; height: 20px; stroke: var(--foam); fill: none; opacity: .74; min-width: 0 }
 .chosen .waveform { stroke: var(--rose); opacity: 1 }
 .playing .track::after { content: ""; width: 2px; height: 100%; background: var(--fg); position: absolute; animation: progress var(--length) linear }
-@keyframes progress { from { left: 0 } to { left: calc(100% - 42px) } }
+@keyframes progress { from { left: 0 } to { left: var(--end, calc(100% - 42px)) } }
 .tick { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border: 1px solid var(--soft); border-radius: 5px; background: var(--panel) }
 .chosen .tick { background: var(--rose); color: var(--on); border-color: var(--rose) }
 .tick svg { width: 13px; height: 13px; stroke-width: 3 }
@@ -262,4 +262,70 @@ dialog::backdrop { background: #100c236e; backdrop-filter: blur(4px) }
 }
 @media (max-width: 500px) {
   [data-act="compact"] { display: none }
+}
+
+/* 一覧に残したまま試聴とファイル操作を切り替える。 */
+.pick, .file[data-act], .handle { cursor: grab; user-select: none }
+#selection { gap: 6px; padding: 10px 12px; background: var(--panel) }
+#selection button { display: inline-flex; padding: 8px; margin: 0; flex: none }
+#selection .handle { background: var(--raised); border: 1px solid var(--line); color: var(--fg); font-weight: 600 }
+#selection .handle:first-child { background: var(--rose); color: var(--on); border-color: transparent }
+#selection .handle:hover { filter: brightness(1.12) }
+#selection .hint { margin: 0 }
+#selection .handle:nth-child(2) { margin-right: auto }
+.icon.more { stroke-width: 4 }
+#inspector[tabindex="-1"]:focus { outline: 1px solid var(--foam); outline-offset: -1px }
+#inspector h2, .sound div, .memo { overflow-wrap: anywhere; min-width: 0 }
+.memo { margin-top: 10px; white-space: pre-wrap; color: var(--soft) }
+.field { display: grid; gap: 6px; margin-bottom: 12px }
+.field input, .field textarea {
+  font: inherit; color: var(--fg); background: var(--base); border: 1px solid var(--line);
+  padding: 9px; border-radius: 7px; resize: vertical;
+}
+button.choice { width: 100%; justify-content: flex-start }
+button.choice:hover { color: var(--foam) }
+#context {
+  position: fixed; z-index: 6; background: var(--panel); color: var(--fg); padding: 6px;
+  border-radius: 12px; border: 1px solid var(--line); box-shadow: 0 12px 38px #130d2466;
+  max-height: calc(100dvh - 12px); max-width: calc(100vw - 12px); overflow: auto;
+}
+#context button { justify-content: start; width: 100%; padding: 8px 12px; gap: 11px; font-size: 13px }
+#context button:hover, #context button:focus-visible { background: var(--select) }
+#context hr { border: 0; height: 1px; background: var(--line); margin: 4px }
+#context small { display: block; padding: 5px 12px 7px; font-size: 11px }
+#context .danger { color: var(--love) }
+#context .icon { width: 16px; height: 16px }
+#context:not([hidden]) { display: grid }
+#dropZone, #dragLabel {
+  position: fixed; z-index: 8; background: var(--panel); color: var(--foam); pointer-events: none;
+  box-shadow: 0 8px 25px #130d243d; border-radius: 10px; border: 1px solid var(--line);
+}
+#dragLabel { padding: 6px 12px; max-width: min(380px, 94vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#dropZone {
+  left: 50%; transform: translateX(-50%); bottom: 24px; width: min(390px, 93vw);
+  text-align: center; padding: 24px 6px; border: 2px dashed var(--foam); font-weight: 600;
+}
+#dropZone.upper { top: 24px; bottom: auto }
+#dropZone.over { color: var(--base); background: var(--foam) }
+.dragging, .dragging * { cursor: grabbing; user-select: none }
+.playing .picture::after {
+  --end: 100%;
+  content: ""; position: absolute; left: 0; bottom: 0; width: 100%; height: 4px;
+  background: var(--rose); animation: progress var(--length) linear forwards; transform: translateX(-100%);
+}
+.playing .picture::before {
+  content: "再生中"; position: absolute; left: 6px; bottom: 6px; padding: 2px 6px; z-index: 1;
+  background: #191724cc; color: white; font-size: 10px; border-radius: 5px;
+}
+.playing .picture svg > g[transform*="scale"] { animation: sail 7s ease-in-out infinite alternate }
+.playing .picture svg > ellipse { animation: clouds 16s linear infinite alternate }
+@keyframes sail { to { translate: 24px 0 } }
+@keyframes clouds { to { translate: 48px 0 } }
+.playing.paused .picture::before { content: "一時停止" }
+.playing.paused .picture *, .playing.paused .track::after, .playing.paused .picture::after { animation-play-state: paused }
+.playing .track::after { animation-fill-mode: forwards }
+@container (max-width: 1060px) { #selection .hint { display: none } }
+@container (max-width: 380px) {
+  #selection { padding-inline: 6px; gap: 3px }
+  #selection button { padding: 7px 5px; gap: 4px }
 }

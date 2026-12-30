@@ -7,6 +7,7 @@
   <title>SozaiBako ｜ 付属ファイルの操作見本</title>
   <link rel="stylesheet" href="companions.css">
   <script defer src="art.js"></script>
+  <script defer src="companion-actions.js"></script>
   <script defer src="companions.js"></script>
 </head>
 <body>
@@ -52,6 +53,9 @@
       <button data-act="help"><i data-icon="help"></i>試し方</button>
     </footer>
   </div>
+  <div id="context" role="menu" aria-label="ファイルの操作" hidden></div>
+  <div id="dropZone" hidden>ここにドロップして受け渡しを試す</div>
+  <div id="dragLabel" hidden></div>
   <dialog aria-labelledby="modalTitle"></dialog>
   <div id="toast" role="status" hidden></div>
 </body>
