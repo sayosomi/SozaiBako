@@ -231,3 +231,49 @@ func postingCopyStaleExport() async throws {
     await #expect(throws:PostError.stale) { _ = try await db.currentPostingCopy(confirmed) }
     await #expect(throws:PostError.stale) { _ = try await db.postingEditAssets(stale,ids:[a]) }
 }
+
+@Test("旧不要の文面を隠したまま保持し、必要にするだけで元文面を利用。混在する旧条件は不要文面を勝手に出さない")
+func legacyOptionalWording() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let db = try Catalog(locations:tmp.locations)
+    let a = try await db.register(tmp.file("optional.png"),in:.materials)
+    let b = try await db.register(tmp.file("mixed.png"),in:.materials)
+    let video = try tmp.file("main.mov")
+    let work = try await db.saveWork(video:video,info:WorkInfo(video:video))
+    var optional = licenseFixture(); optional.credit = .optional; optional.wording = "旧不要の文面"; optional.workID = "nc1"
+    var secondOptional = optional; secondOptional.wording = "  旧別文面\n"
+    var required = licenseFixture(); required.credit = .required; required.wording = "旧必要の文面"; required.workID = "nc2"
+    try await db.saveLicense(documented([optional,secondOptional]),for:.asset(a),confirming:true)
+    try await db.saveLicense(documented([required,optional]),for:.asset(b),confirming:true)
+    try postingHistory([use(a,key:"a"),use(b,key:"b")],version:work,tmp:tmp)
+    let before = try await postingAsset(db,a)
+    let mixed = try await postingAsset(db,b)
+    let beforeBook = try await db.licenses()
+    #expect(!before.posting.required && before.posting.wordings == ["旧不要の文面","  旧別文面\n"])
+    #expect(before.posting.exportWordings.isEmpty)
+    #expect(mixed.posting.required && mixed.posting.wordings == ["旧必要の文面","旧不要の文面"])
+    #expect(mixed.posting.exportWordings == ["旧必要の文面"])
+    let initial = try await checkOf(db,work,.niconico)
+    #expect(initial.postingCopy.credits == "旧必要の文面")
+    let unrelated = try #require(try await db.applyInfo(InfoAssist.changes([before],fields:[.note:"関係ないメモ"],filling:false),
+        posting:[PostingChange(asset:before,patch:.init(id:"nc9"))]))
+    let edited = try await postingAsset(db,a)
+    #expect(edited.posting.wordings == before.posting.wordings && !edited.posting.required)
+    #expect(try await checkOf(db,work,.niconico).postingCopy.credits == "旧必要の文面")
+    try await db.undoEdit(unrelated)
+    #expect(try await postingAsset(db,a) == before)
+    let draft = PostingDraft(items:[before.posting],patch:.init(required:true))
+    #expect(draft.showWording && draft.wordingMixed && draft.patch.wording == nil)
+    let toggle = try #require(try await db.applyInfo([],posting:[PostingChange(asset:before,patch:draft.patch)]))
+    let reopened = try Catalog(locations:tmp.locations)
+    let enabled = try await postingAsset(reopened,a)
+    #expect(enabled.posting.required && enabled.posting.wordings == before.posting.wordings)
+    #expect(enabled.posting.exportWordings == before.posting.wordings)
+    #expect(try await checkOf(reopened,work,.niconico).postingCopy.credits == "旧不要の文面\n旧別文面\n旧必要の文面")
+    #expect(try await reopened.licenses().record(.asset(a)) == beforeBook.record(.asset(a)))
+    #expect(try await reopened.licenses().record(.asset(b)) == beforeBook.record(.asset(b)))
+    try await reopened.undoEdit(toggle)
+    #expect(try await postingAsset(reopened,a) == before)
+    #expect(try await checkOf(reopened,work,.niconico).postingCopy.credits == "旧必要の文面")
+}

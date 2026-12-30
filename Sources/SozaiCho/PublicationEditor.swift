@@ -120,7 +120,7 @@ struct PublicationEditor: View {
                             Text("ID: " + (posting.ids.isEmpty ? "なし" : posting.ids.joined(separator: " ")))
                                 .font(.callout).foregroundStyle(colors.secondary)
                             if posting.required {
-                                Text(posting.wordings.isEmpty ? "表記文が未入力" : posting.wordings.joined(separator: "\n"))
+                                Text(posting.exportWordings.isEmpty ? "表記文が未入力" : posting.exportWordings.joined(separator: "\n"))
                                     .font(.callout).textSelection(.enabled)
                             } else { Text("クレジット表記不要").font(.callout).foregroundStyle(colors.secondary) }
                         }

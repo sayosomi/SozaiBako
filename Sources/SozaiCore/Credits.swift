@@ -26,8 +26,8 @@ public extension PublicationCheck {
             let title = item.source.name
             if let posting = item.posting {
                 if posting.required {
-                    for wording in posting.wordings { appendUnique(wording.trimmingCharacters(in: .whitespacesAndNewlines), to: &texts) }
-                    if posting.wordings.allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { appendUnique(title + " · 表記文が未入力", to: &notes) }
+                    for wording in posting.exportWordings { appendUnique(wording.trimmingCharacters(in: .whitespacesAndNewlines), to: &texts) }
+                    if posting.exportWordings.allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { appendUnique(title + " · 表記文が未入力", to: &notes) }
                 }
                 if platform == .niconico {
                     for id in posting.ids {
@@ -110,7 +110,7 @@ public extension PublicationCheck {
     var postingCopy: PostingCopy {
         let confirmed = items.filter { $0.source.reason == nil && $0.source.asset != nil }.compactMap(\.posting)
         return PostingCopy(ids: PostingInfo.unique(confirmed.flatMap(\.ids)).joined(separator: " "),
-                           credits: PostingInfo.unique(confirmed.filter(\.required).flatMap(\.wordings)
+                           credits: PostingInfo.unique(confirmed.flatMap(\.exportWordings)
                                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }).joined(separator: "\n"))
     }
 }

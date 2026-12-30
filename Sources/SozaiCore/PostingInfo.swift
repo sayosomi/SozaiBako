@@ -6,6 +6,19 @@ public struct PostingInfo: Codable, Equatable, Sendable {
     public let ids: [String]
     public let required: Bool
     public let wordings: [String]
+    // 旧版では複数の条件ごとに表記の要否を持った。未編集の間はその表記範囲も保持。
+    let legacyExportWordings: [String]?
+
+    init(ids: [String], required: Bool, wordings: [String], legacyExportWordings: [String]? = nil) {
+        self.ids = ids
+        self.required = required
+        self.wordings = wordings
+        self.legacyExportWordings = legacyExportWordings
+    }
+
+    public var exportWordings: [String] {
+        required ? (legacyExportWordings ?? wordings) : []
+    }
 
     public static let empty = Self(ids: [], required: false, wordings: [])
 
@@ -15,8 +28,10 @@ public struct PostingInfo: Codable, Equatable, Sendable {
             clause.workID.split(whereSeparator: { $0.isWhitespace || [",", "，", "、"].contains($0) }).map(String.init)
         })
         let needed = clauses.filter { $0.credit != .optional }
+        let allWords = unique(clauses.map(\.wording).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        let neededWords = unique(needed.map(\.wording).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
         return Self(ids: ids, required: needed.contains { $0.credit == .required || $0.credit == .limited || !$0.wording.isEmpty },
-                    wordings: unique(needed.map { $0.wording.trimmingCharacters(in: .whitespacesAndNewlines) }))
+                    wordings: allWords, legacyExportWordings: allWords == neededWords ? nil : neededWords)
     }
 
     static func unique(_ values: [String]) -> [String] {
@@ -52,7 +67,8 @@ public struct PostingPatch: Codable, Equatable, Sendable {
     func applying(to base: PostingInfo) -> PostingInfo {
         PostingInfo(ids: id.map { $0.isEmpty ? [] : [$0] } ?? base.ids,
                     required: required ?? base.required,
-                    wordings: wording.map { $0.isEmpty ? [] : [$0] } ?? base.wordings)
+                    wordings: wording.map { $0.isEmpty ? [] : [$0] } ?? base.wordings,
+                    legacyExportWordings: required == nil && wording == nil ? base.legacyExportWordings : nil)
     }
 
     func overlay(_ patch: Self) -> Self {
