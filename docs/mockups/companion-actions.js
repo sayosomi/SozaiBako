@@ -128,7 +128,12 @@ let suppressClick = false;
 
 const menu = document.querySelector("#context");
 let menuFiles = [];
+let menuScroll;
 function hideMenu() { menu.hidden = true; }
+function scrollPosition() { return [$("#list").scrollTop, $("#detail").scrollTop]; }
+function closeWhenScrolled() {
+  if (!menu.hidden && scrollPosition().some((top, i) => top !== menuScroll[i])) hideMenu();
+}
 function menuItem(action, symbol, label, kind = "") {
   return `<button role="menuitem" data-act="${action}" class="${kind}">${icon(symbol)}${label}</button>`;
 }
@@ -155,6 +160,8 @@ function openMenu(x, y, singleFile) {
     rows.push("<hr>", menuItem("trash", "trash", "ゴミ箱に入れる…", "danger"));
   }
   menu.innerHTML = rows.join("");
+  // 右クリック前にスクロールした分の遅れて届いたイベントでは閉じない。
+  menuScroll = scrollPosition();
   menu.hidden = false;
   menu.style.left = Math.max(6, Math.min(x, innerWidth - menu.offsetWidth - 6)) + "px";
   menu.style.top = Math.max(6, Math.min(y, innerHeight - menu.offsetHeight - 6)) + "px";
@@ -275,7 +282,7 @@ function initializeActions() {
   document.addEventListener("pointercancel", endGesture);
   window.addEventListener("blur", (e) => { endGesture(e); hideMenu(); });
   window.addEventListener("resize", hideMenu);
-  document.querySelector("#detail").addEventListener("scroll", hideMenu);
+  $("#detail").addEventListener("scroll", closeWhenScrolled);
   document.addEventListener("visibilitychange", () => { if (document.hidden) stopPreview(); });
-  $("#list").addEventListener("scroll", hideMenu);
+  $("#list").addEventListener("scroll", closeWhenScrolled);
 }
