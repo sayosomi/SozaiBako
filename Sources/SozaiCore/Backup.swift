@@ -73,7 +73,7 @@ private struct Contents: Codable {
         _ = try decoder.decode(LibraryFolders.self, from: Data(contentsOf: folder.appending(path: "Folders.json")))
         let database = try Database(file: folder.appending(path: "Library.sqlite"), readOnly: true)
         let version = try database.query("PRAGMA user_version") { sqlite3_column_int($0, 0) }
-        guard version == [3] || version == [4] else { throw BackupError.unsupported }
+        guard version == [3] || version == [4] || version == [5] else { throw BackupError.unsupported }
         let result = try database.query("PRAGMA integrity_check") { String(cString: sqlite3_column_text($0, 0)) }
         let broken = try database.query("PRAGMA foreign_key_check") { _ in true }
         guard result == ["ok"], broken.isEmpty else { throw BackupError.incomplete }

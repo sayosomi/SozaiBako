@@ -69,8 +69,7 @@ struct Inventory {
     }
 
     /// 付属の照合に必要なのは同じ階層だけ。通常走査と同じ対象外条件で、祖先も確認する。
-    static func readSiblings(of body: URL, folders: LibraryFolders) -> Self {
-        let library = Library.materials
+    static func readSiblings(of body: URL, in library: Library, folders: LibraryFolders) -> Self {
         guard let root = folders.paths[library] else { return Self(state: .unconfigured, files: []) }
         let directory = body.deletingLastPathComponent()
         guard folders.owner(of: directory.path) == library else {
@@ -79,11 +78,7 @@ struct Inventory {
         var ancestor = directory
         do {
             while true {
-                let values = try ancestor.resourceValues(forKeys: [
-                    .isDirectoryKey, .isSymbolicLinkKey, .canonicalPathKey, .isHiddenKey, .isPackageKey
-                ])
-                guard values.isDirectory == true, values.isSymbolicLink != true,
-                      (values.canonicalPath ?? ancestor.standardizedFileURL.path) == ancestor.path
+                guard let values = try checkedDirectory(ancestor, extraKeys: [.isHiddenKey, .isPackageKey])
                 else { return Self(state: .unreadable, files: []) }
                 if ancestor.path == root { break }
                 guard values.isHidden != true, !ancestor.lastPathComponent.hasPrefix("."),
@@ -99,10 +94,23 @@ struct Inventory {
         return readDirectory(directory, library: library, folders: folders, timelines: false, shallow: true)
     }
 
+    /// 設定パスと実体のパスが異なる場合は、空の正常な走査として確定しない。
+    /// URL のキャッシュを避け、祖先のリンク置換も通常走査と付属の局所走査で同じように拒否する。
+    private static func checkedDirectory(_ directory: URL,
+                                         extraKeys: Set<URLResourceKey> = []) throws -> URLResourceValues? {
+        let current = URL(fileURLWithPath: directory.path, isDirectory: true)
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .canonicalPathKey]
+        let values = try current.resourceValues(forKeys: keys.union(extraKeys))
+        guard values.isDirectory == true, values.isSymbolicLink != true,
+              (values.canonicalPath ?? current.resolvingSymlinksInPath().standardizedFileURL.path) == directory.path
+        else { return nil }
+        return values
+    }
+
     private static func readDirectory(_ directory: URL, library: Library, folders: LibraryFolders,
                                       timelines: Bool, shallow: Bool) -> Self {
         do {
-            guard try directory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+            guard try checkedDirectory(directory) != nil
             else { return Self(state: .unreadable, files: []) }
         } catch CocoaError.fileReadNoSuchFile {
             return Self(state: .unavailable, files: [])
@@ -132,7 +140,7 @@ struct Inventory {
                 }
                 guard values.isRegularFile == true else { continue }
                 guard folders.owner(of: file.path) == library else { continue }
-                if library == .materials, CompanionRole(rawValue: file.pathExtension.lowercased()) != nil {
+                if CompanionPolicy(library: library)?.acceptsCompanion(file) == true {
                     companions.append(file)
                 }
                 let type = MediaType(file)
@@ -140,6 +148,8 @@ struct Inventory {
                     found.append(file)
                 }
             }
+            // 列挙中の切断・祖先リンク置換も、部分的な一覧を確定させずに前の記録を保つ。
+            if try checkedDirectory(directory) == nil { failed = true }
         } catch { failed = true }
         return failed ? Self(state: .unreadable, files: []) : Self(state: .ready, files: found, companionFiles: companions)
     }

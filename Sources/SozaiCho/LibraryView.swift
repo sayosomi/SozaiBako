@@ -734,7 +734,8 @@ struct LibraryView: View {
             if model.library == .works {
                 ExportStatus(model: model, colors: colors)
             }
-            if model.library == .materials && model.watchUnavailable {
+            if model.library == .materials && model.watchUnavailable ||
+                model.library == .footage && model.footageWatchUnavailable {
                 Text("自動検出を開始できません。手動で再読み込みしてください。")
                     .font(.callout).foregroundStyle(colors.warning)
             }
@@ -958,6 +959,15 @@ struct LibraryView: View {
         }
     }
 
+    private func companionFileButton(_ file: URL) -> some View {
+        Button {
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+        } label: {
+            Label(file.lastPathComponent, systemImage: "folder")
+                .lineLimit(1).truncationMode(.middle)
+        }.help(file.lastPathComponent)
+    }
+
     private func companionDetails(_ item: Asset) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("付属ファイル").font(.caption.bold()).foregroundStyle(colors.secondary)
@@ -974,17 +984,10 @@ struct LibraryView: View {
                             Text("なし").font(.caption).foregroundStyle(colors.secondary)
                         }
                     }
-                    if let file = relation.file {
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting([file])
-                        } label: {
-                            Label(file.lastPathComponent, systemImage: "folder")
-                                .lineLimit(1).truncationMode(.middle)
-                        }.help(file.lastPathComponent)
-                    }
+                    if let file = relation.file { companionFileButton(file) }
                     if relation.needsReview {
                         ForEach(relation.candidates, id: \.self) { file in
-                            Text(file.lastPathComponent).font(.caption).textSelection(.enabled)
+                            companionFileButton(file).font(.caption)
                         }
                         if case .selected(let file) = relation.choice, !relation.candidates.contains(file) {
                             Text("指定したファイルなし： " + file.lastPathComponent).font(.caption)
@@ -1080,11 +1083,11 @@ struct LibraryView: View {
                     field("保存場所", item.file.deletingLastPathComponent().lastPathComponent)
                         .help(item.file.deletingLastPathComponent().path)
                     rule
+                    if !item.companions.isEmpty {
+                        if model.library == .materials { speechDetails(item) }
+                        companionDetails(item)
+                    }
                     if model.library == .materials {
-                        if !item.companions.isEmpty {
-                            speechDetails(item)
-                            companionDetails(item)
-                        }
                         materialField(.materialSource, "配布元 URL", "link", item.source)
                         materialField(.materialTags, "タグ", "tag", item.tags)
                         materialField(.materialNote, "メモ", "note.text", item.note)

@@ -101,9 +101,22 @@ struct TakeTile: View {
             }
             .font(.caption)
             let size = item.take?.resolution ?? .unknown
-            Label(size.label, systemImage: size.portrait ? "rectangle.portrait" : "rectangle")
-                .font(.caption).monospacedDigit().foregroundStyle(colors.blue)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 5) {
+                Label(size.label, systemImage: size.portrait ? "rectangle.portrait" : "rectangle")
+                    .font(.caption).monospacedDigit().foregroundStyle(colors.blue)
+                Spacer(minLength: 0)
+                if let xml = item.companions.first(where: { $0.role == .xml }) {
+                    if xml.needsReview {
+                        Label("XML 要確認", systemImage: "exclamationmark.triangle")
+                            .font(.caption2).foregroundStyle(colors.warning)
+                            .help(xml.candidates.map(\.lastPathComponent).joined(separator: "\n"))
+                    } else if let file = xml.file {
+                        Label(file.lastPathComponent, systemImage: "doc")
+                            .font(.caption2).lineLimit(1).truncationMode(.middle)
+                            .foregroundStyle(colors.secondary).help(file.lastPathComponent)
+                    }
+                }
+            }
         }
         .padding(7)
         .background(colors.surface, in: RoundedRectangle(cornerRadius: 10))

@@ -137,8 +137,12 @@ public actor Catalog {
                 ALTER TABLE assets ADD COLUMN acquired TEXT NOT NULL DEFAULT '';
                 PRAGMA user_version = 3;
                 """)
-        case 3, 4: break
+        case 3, 4, 5: break
         default: throw CatalogError.unsupportedVersion
+        }
+        if version == 4 {
+            // 旧台帳の音声の関連・解除をそのまま共通の付属テーブルへ移す。
+            try connection.execute("ALTER TABLE audio_companions RENAME TO companions;")
         }
         try connection.execute("""
             CREATE TABLE IF NOT EXISTS inbox_roots (
@@ -188,10 +192,10 @@ public actor Catalog {
             CREATE TABLE IF NOT EXISTS exports (
                 version INTEGER PRIMARY KEY REFERENCES versions(id), pair TEXT NOT NULL
             );
-            CREATE TABLE IF NOT EXISTS audio_companions (
+            CREATE TABLE IF NOT EXISTS companions (
                 asset INTEGER PRIMARY KEY REFERENCES assets(id), relations TEXT NOT NULL
             );
-            PRAGMA user_version = 4;
+            PRAGMA user_version = 5;
             INSERT OR IGNORE INTO versions(id,work) SELECT id,id FROM works;
             COMMIT;
             """)
@@ -296,10 +300,12 @@ public actor Catalog {
                              source: text(2), note: text(3), favorite: sqlite3_column_int(row, 4) != 0,
                              title: text(5), tags: text(6), author: text(7), acquired: text(8))
         }
+        guard let policy = CompanionPolicy(library: library) else { return items }
+        let related = try withCompanions(items, policy: policy)
         if library == .materials, let root = try folders().paths[.materials] {
-            return try withIntake(withCompanions(items), root: root)
+            return try withIntake(related, root: root)
         }
-        return items
+        return related
     }
 }
 
@@ -316,6 +322,7 @@ extension Catalog {
         let scope = try folders()
         let inventory = Inventory.read(library, folders: scope)
         let root = library == .materials ? scope.paths[.materials] : nil
+        let policy = CompanionPolicy(library: library)
         func cached(_ state: FolderState) throws -> ScanResult {
             let known = try assets(in: library).filter { scope.owner(of: $0.file.path) == library }
             return ScanResult(state: state, items: try library == .materials ? addingSpeech(known, state: state) : known)
@@ -334,12 +341,12 @@ extension Catalog {
                 try Task.checkCancellation()
                 let id = try register(file, in: library)
                 current.insert(id)
-                if library == .materials, file.pathExtension.lowercased() == "wav" { bodies[id] = file }
+                if policy?.acceptsBody(file) == true { bodies[id] = file }
             }
-            if let root {
-                try updateCompanions(bodies: bodies, files: inventory.companionFiles, edit: companionEdit)
-                try trackIntake(root: root, ids: current)
+            if let policy {
+                try updateCompanions(policy: policy, bodies: bodies, files: inventory.companionFiles, edit: companionEdit)
             }
+            if let root { try trackIntake(root: root, ids: current) }
             try Task.checkCancellation()
             try db.execute("COMMIT")
         } catch {

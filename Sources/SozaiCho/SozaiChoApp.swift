@@ -51,12 +51,14 @@ final class LibraryModel: ObservableObject {
     let preview = PreviewPlayer()
     private let watch = FolderWatch()
     private let workWatch = FolderWatch()
+    private let footageWatch = FolderWatch()
     private var detection: Task<Void, Never>?
     @Published private(set) var exportReport = ExportReport()
     @Published private(set) var exportError = false
     @Published private(set) var workWatchUnavailable = false
     private var rescan: Task<Void, Never>?
     @Published private(set) var watchUnavailable = false
+    @Published private(set) var footageWatchUnavailable = false
     @Published private(set) var intakeNotice: String?
     @Published var draft = LibraryFolders()
     @Published private(set) var folders = LibraryFolders()
@@ -509,14 +511,15 @@ final class LibraryModel: ObservableObject {
     }
 
     func changeCompanion(for item: Asset, role: CompanionRole, choice: CompanionChoice) async {
-        guard let catalog, !busy, library == .materials, selected?.id == item.id else { return }
+        guard let catalog, !busy, library == item.library, library != .works,
+              chosen.count == 1, selected?.id == item.id else { return }
         busy = true
         defer { busy = false }
         do {
-            results[.materials] = try await catalog.setCompanion(id: item.id, role: role, choice: choice)
+            results[library] = try await catalog.setCompanion(id: item.id, in: library, role: role, choice: choice)
             errorMessage = nil
         } catch CompanionError.alreadyAssigned {
-            errorMessage = "この付属は別の音声に指定されています。先にそちらの関連を外してください。"
+            errorMessage = "この付属は別の本体に指定されています。先にそちらの関連を外してください。"
         } catch {
             errorMessage = "関連を保存できませんでした。接続と最新のファイルを確認してください。"
         }
@@ -560,7 +563,10 @@ final class LibraryModel: ObservableObject {
 
     private func observe() {
         rescan?.cancel()
-        watchUnavailable = !watch.observe(folders) { [weak self] in self?.scheduleRescan() }
+        watchUnavailable = !watch.observe(folders) { [weak self] in self?.scheduleRescan(.materials) }
+        footageWatchUnavailable = !footageWatch.observe(folders, library: .footage) { [weak self] in
+            self?.scheduleRescan(.footage)
+        }
         workWatchUnavailable = !workWatch.observe(folders, library: .works) { [weak self] in self?.scheduleExports() }
         exportReport = ExportReport()
         exportError = false
@@ -603,14 +609,17 @@ final class LibraryModel: ObservableObject {
         detection?.cancel()
         _ = workWatch.observe(LibraryFolders(), library: .works) {}
         _ = watch.observe(LibraryFolders()) {}
+        _ = footageWatch.observe(LibraryFolders(), library: .footage) {}
     }
 
-    private func scheduleRescan() {
+    private func scheduleRescan(_ observed: Library) {
+        // 表示中の画面だけを再走査する。別画面の通知は予約を取り消さない。
+        guard library == observed else { return }
         rescan?.cancel()
         rescan = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(550))
-            guard !Task.isCancelled, let self, self.library == .materials else { return }
-            if self.busy { self.scheduleRescan(); return }
+            guard !Task.isCancelled, let self, self.library == observed else { return }
+            if self.busy { self.scheduleRescan(observed); return }
             await self.reload()
         }
     }
