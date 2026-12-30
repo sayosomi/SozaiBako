@@ -28,6 +28,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public let tags: String
     public let author: String
     public let acquired: String
+    public internal(set) var companions: [CompanionRelation] = []
     public internal(set) var arrival: Arrival? = nil
     public internal(set) var take: TakeInfo? = nil
     public internal(set) var work: WorkInfo? = nil
@@ -134,7 +135,7 @@ public actor Catalog {
                 ALTER TABLE assets ADD COLUMN acquired TEXT NOT NULL DEFAULT '';
                 PRAGMA user_version = 3;
                 """)
-        case 3: break
+        case 3, 4: break
         default: throw CatalogError.unsupportedVersion
         }
         try connection.execute("""
@@ -185,6 +186,10 @@ public actor Catalog {
             CREATE TABLE IF NOT EXISTS exports (
                 version INTEGER PRIMARY KEY REFERENCES versions(id), pair TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS audio_companions (
+                asset INTEGER PRIMARY KEY REFERENCES assets(id), relations TEXT NOT NULL
+            );
+            PRAGMA user_version = 4;
             INSERT OR IGNORE INTO versions(id,work) SELECT id,id FROM works;
             COMMIT;
             """)
@@ -290,7 +295,7 @@ public actor Catalog {
                              title: text(5), tags: text(6), author: text(7), acquired: text(8))
         }
         if library == .materials, let root = try folders().paths[.materials] {
-            return try withIntake(items, root: root)
+            return try withIntake(withCompanions(items), root: root)
         }
         return items
     }
@@ -305,7 +310,7 @@ extension Catalog {
         return try addingAppearances(source)
     }
 
-    private func inventory(_ library: Library) throws -> ScanResult {
+    func inventory(_ library: Library, companionEdit: CompanionEdit? = nil) throws -> ScanResult {
         let scope = try folders()
         let inventory = Inventory.read(library, folders: scope)
         let root = library == .materials ? scope.paths[.materials] : nil
@@ -313,22 +318,34 @@ extension Catalog {
             let known = try assets(in: library).filter { scope.owner(of: $0.file.path) == library }
             return ScanResult(state: state, items: known)
         }
-        guard inventory.state == .ready else { return try cached(inventory.state) }
+        guard inventory.state == .ready else {
+            if companionEdit != nil { throw CompanionError.unavailable }
+            return try cached(inventory.state)
+        }
 
         let completed = library == .materials ? Set(try rawVersions().compactMap { $0.drt?.path }) : []
         var current = Set<Int64>()
+        var bodies: [Int64: URL] = [:]
         try db.execute("BEGIN IMMEDIATE")
         do {
             for file in inventory.files where !completed.contains(file.path) {
                 try Task.checkCancellation()
-                current.insert(try register(file, in: library))
+                let id = try register(file, in: library)
+                current.insert(id)
+                if library == .materials, file.pathExtension.lowercased() == "wav" { bodies[id] = file }
             }
-            if let root { try trackIntake(root: root, ids: current) }
+            if let root {
+                try updateCompanions(bodies: bodies, files: inventory.companionFiles, edit: companionEdit)
+                try trackIntake(root: root, ids: current)
+            }
             try Task.checkCancellation()
             try db.execute("COMMIT")
         } catch {
             try db.execute("ROLLBACK")
-            if error is CocoaError { return try cached(.unreadable) }
+            if error is CocoaError {
+                if companionEdit != nil { throw CompanionError.unavailable }
+                return try cached(.unreadable)
+            }
             throw error
         }
         let items = try assets(in: library).filter { current.contains($0.id) }

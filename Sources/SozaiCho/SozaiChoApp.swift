@@ -486,6 +486,20 @@ final class LibraryModel: ObservableObject {
         await reload()
     }
 
+    func changeCompanion(for item: Asset, role: CompanionRole, choice: CompanionChoice) async {
+        guard let catalog, !busy, library == .materials, selected?.id == item.id else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            results[.materials] = try await catalog.setCompanion(id: item.id, role: role, choice: choice)
+            errorMessage = nil
+        } catch CompanionError.alreadyAssigned {
+            errorMessage = "この付属は別の音声に指定されています。先にそちらの関連を外してください。"
+        } catch {
+            errorMessage = "関連を保存できませんでした。接続と最新のファイルを確認してください。"
+        }
+    }
+
     func reload(checkExports: Bool = true) async {
         guard let catalog, !busy else { return }
         busy = true

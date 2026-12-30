@@ -60,6 +60,7 @@ public extension LibraryFolders {
 struct Inventory {
     let state: FolderState
     let files: [URL]
+    var companionFiles: [URL] = []
 
     static func read(_ library: Library, folders: LibraryFolders, timelines: Bool = false) -> Self {
         guard let root = folders.paths[library] else { return Self(state: .unconfigured, files: []) }
@@ -82,6 +83,7 @@ struct Inventory {
         ) else { return Self(state: .unreadable, files: []) }
 
         var found: [URL] = []
+        var companions: [URL] = []
         do {
             for case let file as URL in walker {
                 let values = try file.resourceValues(forKeys: keys)
@@ -91,12 +93,16 @@ struct Inventory {
                     continue
                 }
                 guard values.isRegularFile == true else { continue }
+                guard folders.owner(of: file.path) == library else { continue }
+                if library == .materials, CompanionRole(rawValue: file.pathExtension.lowercased()) != nil {
+                    companions.append(file)
+                }
                 let type = MediaType(file)
                 if library == .materials ? type != .other : type == .video || (timelines && type == .timeline) {
                     found.append(file)
                 }
             }
         } catch { failed = true }
-        return failed ? Self(state: .unreadable, files: []) : Self(state: .ready, files: found)
+        return failed ? Self(state: .unreadable, files: []) : Self(state: .ready, files: found, companionFiles: companions)
     }
 }
