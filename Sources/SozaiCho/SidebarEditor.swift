@@ -33,7 +33,7 @@ extension SideItem {
         case .usage(let filter): filter.rawValue
         case .inbox: InboxFilter.title
         case .missing: "配布元未登録"
-        case .kind(let type): type.name
+        case .kind(let type): screen == .footage && type == .image ? "写真" : screen == .footage && type == .video ? "映像" : type.name
         }
     }
 }
@@ -81,6 +81,8 @@ final class SidebarSettings: ObservableObject {
         default: list = []
         }
         return layout.arranged(list, visibleOnly: !all).filter { entry in
+            if case .kind(let type) = entry, screen == .footage { return [.image, .video].contains(type) }
+            if entry == .kinds, screen == .footage { return true }
             if case .companion(let filter) = entry { return all || filter.available(in: screen) }
             if case .usage = entry { return all || screen != .works }
             if case .work = entry { return all || screen == .works }

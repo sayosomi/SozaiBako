@@ -15,9 +15,10 @@ public actor ImageReader {
         case expanded = 4096
     }
 
-    public func load(_ file: URL, size: Size) throws -> CGImage {
+    public func load(_ file: URL, size: Size, requireCanonical: Bool = false) throws -> CGImage {
         try Task.checkCancellation()
         guard file.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
+        guard !requireCanonical || OriginalFiles.readableCanonical(file) else { throw CocoaError(.fileReadUnknown) }
         let path = file.path
         let info = try FileManager.default.attributesOfItem(atPath: path)
         let stamp = (info[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate ?? 0

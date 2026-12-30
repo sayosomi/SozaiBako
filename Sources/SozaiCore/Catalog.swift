@@ -265,6 +265,8 @@ public actor Catalog {
     }
 
     public func save(_ folders: LibraryFolders) throws {
+        let paths = Array(folders.rootPaths.values)
+        guard Set(paths).count == paths.count else { throw FolderError.duplicateDirectory }
         try JSONEncoder().encode(folders).write(to: settings, options: .atomic)
     }
 
@@ -378,13 +380,27 @@ extension Catalog {
 
     func inventory(_ library: Library, companionEdit: CompanionEdit? = nil) throws -> ScanResult {
         let scope = try folders()
-        let inventory = Inventory.read(library, folders: scope, timelines: library == .works)
+        let main = try inventoryRoot(FolderRoot(library: library), scope: scope, companionEdit: companionEdit)
+        guard library == .footage else { return main }
+        let photos = try inventoryRoot(.photos, scope: scope)
+        let states = [FolderRoot.footage: main.state, .photos: photos.state]
+        let state: FolderState = states.values.contains(.ready) ? .ready :
+            states.values.contains(.unreadable) ? .unreadable :
+            states.values.contains(.unavailable) ? .unavailable : .unconfigured
+        return ScanResult(state: state, items: main.items + photos.items,
+                          transferContext: main.transferContext, trashConflicts: main.trashConflicts + photos.trashConflicts,
+                          rootStates: states)
+    }
+
+    private func inventoryRoot(_ source: FolderRoot, scope: LibraryFolders, companionEdit: CompanionEdit? = nil) throws -> ScanResult {
+        let library = source.library
+        let inventory = Inventory.readRoot(source, folders: scope, timelines: library == .works)
         let root = library == .materials ? scope.paths[.materials] : nil
-        let policy = CompanionPolicy(library: library)
+        let policy = source == .photos ? nil : CompanionPolicy(library: library)
         func cached(_ state: FolderState) throws -> ScanResult {
             let marks = try trashMarkers()
             let moved = Set(marks.filter { $0.role == .body }.map(\.asset))
-            let known = try assets(in: library).filter { scope.owner(of: $0.file.path) == library && !moved.contains($0.id) }.map { asset in
+            let known = try assets(in: library).filter { scope.ownerRoot(of: $0.file.path) == source && source.accepts($0.media) && !moved.contains($0.id) }.map { asset in
                 var item = asset
                 item.companions = asset.companions.map { relation in
                     guard let marker = marks.first(where: { $0.asset == asset.id && $0.companion == relation.role }) else { return relation }
@@ -393,7 +409,8 @@ extension Catalog {
                 }
                 return item
             }
-            return ScanResult(state: state, items: try library == .materials ? addingSpeech(known, state: state) : known)
+            return ScanResult(state: state, items: try library == .materials ? addingSpeech(known, state: state) : known,
+                              rootStates: [source: state])
         }
         guard inventory.state == .ready else {
             if companionEdit != nil { throw CompanionError.unavailable }
@@ -439,13 +456,17 @@ extension Catalog {
         }
         return ScanResult(state: .ready, items: try library == .materials ? addingSpeech(items, state: .ready) : items,
                           transferContext: policy == nil ? nil : CompanionTransferContext(folders: scope, known: known),
-                          workExportFiles: availableWorkFiles, trashConflicts: conflicts)
+                          workExportFiles: availableWorkFiles, trashConflicts: conflicts, rootStates: [source: .ready])
     }
 }
 
 extension Catalog {
     @discardableResult
     public func toggleRejected(id: Int64) throws -> Bool {
+        let files = try db.query("SELECT path FROM assets WHERE id=? AND area=?", [String(id), Library.footage.rawValue]) {
+            URL(fileURLWithPath: String(cString: sqlite3_column_text($0, 0)))
+        }
+        guard let file = files.first, MediaType(file) == .video else { throw CatalogError.unknownRecord }
         let rows = try db.query("""
             INSERT INTO take_marks(id, rejected)
                 SELECT id, 1 FROM takes INNER JOIN assets USING(id) WHERE id=? AND area=?

@@ -55,7 +55,7 @@ struct IntakeDestination {
     func reserve(_ source: URL, directory: Bool) throws -> URL {
         let final = folder.appendingPathComponent(source.lastPathComponent, isDirectory: directory)
         let end = key(final.path)
-        for (other, path) in folders.paths where other != .materials {
+        for (other, path) in folders.rootPaths where other != .materials {
             let reserved = key(path)
             if reserved == end || reserved.hasPrefix(end + "/") { throw IntakeError.separateLibrary }
         }
@@ -98,7 +98,7 @@ extension Catalog {
             guard owner == .materials else { throw IntakeError.separateLibrary }
             return .existing
         }
-        if source.directory, folders.paths.values.contains(where: { $0.hasPrefix(path == "/" ? path : path + "/") }) {
+        if source.directory, folders.rootPaths.values.contains(where: { $0.hasPrefix(path == "/" ? path : path + "/") }) {
             throw IntakeError.recursiveCopy
         }
         if !source.directory, CompanionPolicy.audio.acceptsBody(source.file) {

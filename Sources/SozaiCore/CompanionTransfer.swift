@@ -80,6 +80,13 @@ public struct TransferPlan: Equatable, Sendable {
                 }
                 continue
             }
+            if asset.library == .footage, MediaType(asset.file) == .image {
+                if folders.ownerRoot(of: asset.file.path) != .photos || !asset.companionInventoryReady ||
+                    !OriginalFiles.readableCanonical(asset.file) {
+                    problems.append(asset.file.lastPathComponent + "：写真原本を確認できません。")
+                }
+                continue
+            }
             guard let policy = CompanionPolicy(library: asset.library), policy.acceptsBody(asset.file) else { continue }
             guard let context, context.folders == folders, let current = context.current(asset) else {
                 problems.append(asset.file.lastPathComponent + "：関連を照合できません。")

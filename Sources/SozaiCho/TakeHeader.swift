@@ -24,13 +24,13 @@ struct TakeHeader: View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 if !group.label.name.isEmpty { Text(group.label.name).font(.headline).lineLimit(1) }
-                Text(group.dateLabel).font(.callout.bold()).foregroundStyle(colors.blue)
+                Text((group.photos ? "写真 · " : "映像 · ") + group.dateLabel).font(.callout.bold()).foregroundStyle(colors.blue)
             }
             Spacer(minLength: 4)
             Button {
                 model.selection.selectGroup(section.items)
             } label: {
-                Text("\(section.items.count) 本を選択").font(.caption).foregroundStyle(colors.blue)
+                Text("\(section.items.count) " + (group.photos ? "枚" : "本") + "を選択").font(.caption).foregroundStyle(colors.blue)
             }.help("表示中のテイクをこのグループからまとめて選択")
             Button {
                 model.preview.stop()
@@ -49,7 +49,7 @@ struct GroupEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("撮影グループ").font(.title2.bold())
-            Text("\(session.group.dateLabel)  ·  全 \(session.group.items.count) 本").foregroundStyle(.secondary)
+            Text("\(session.group.dateLabel)  ·  全 \(session.group.items.count) " + (session.group.photos ? "枚" : "本")).foregroundStyle(.secondary)
             TextField("グループ名", text: $session.label.name)
             TextField("共通メモ", text: $session.label.note, axis: .vertical).lineLimit(3...6)
             Text("検索で隠れているテイクも含め、グループ全体に保存します。個別メモはそのまま残ります。")

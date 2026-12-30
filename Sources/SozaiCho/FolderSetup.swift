@@ -8,12 +8,12 @@ struct FolderSetup: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("素材のある場所").font(.largeTitle.bold())
-            Text("「素材」が新しい素材の置き場です。外から追加するとここにコピーします。撮影映像が中にある場合は、両方を選んでから登録してください。")
+            Text("「素材」が新しい素材の置き場です。外から追加するとここにコピーします。撮影映像・写真をそれぞれ登録できます。入れ子のフォルダは最も深い設定に所属します。")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 0) {
-                ForEach(Library.allCases, id: \.self) { library in
-                    folderRow(library)
-                    if library != .works { Divider() }
+                ForEach(FolderRoot.allCases, id: \.self) { root in
+                    folderRow(root)
+                    if root != .works { Divider() }
                 }
             }
             .background(.background, in: RoundedRectangle(cornerRadius: 12))
@@ -32,7 +32,7 @@ struct FolderSetup: View {
                 Button(model.folders == model.draft ? "すべて再読み込み" : "登録して読み込む") {
                     Task { await model.apply() }
                 }
-                .disabled(model.draft.paths.isEmpty || model.catalog == nil)
+                .disabled(model.draft.rootPaths.isEmpty || model.catalog == nil)
                 .keyboardShortcut(.defaultAction)
             }
         }
@@ -42,32 +42,36 @@ struct FolderSetup: View {
         .interactiveDismissDisabled(model.busy || backup.busy || model.draft != model.folders)
     }
 
-    private func folderRow(_ library: Library) -> some View {
+    private func folderRow(_ root: FolderRoot) -> some View {
         HStack(spacing: 14) {
-            Image(systemName: library.icon).font(.title2).frame(width: 30)
+            Image(systemName: root.icon).font(.title2).frame(width: 30)
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text(library.title).font(.headline)
-                    Text(status(library)).foregroundStyle(.secondary).font(.callout)
+                    Text(root.title).font(.headline)
+                    Text(status(root)).foregroundStyle(.secondary).font(.callout)
                 }
-                Text(model.draft.paths[library] ?? "未設定")
+                Text(model.draft.path(for: root) ?? "未設定")
                     .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer()
-            Button("選択…") { model.choose(library) }
-                .accessibilityLabel(library.title + "のフォルダを選択")
+            if root == .photos, model.draft.photoPath != nil {
+                Button("解除") { model.draft.photoPath = nil }.accessibilityLabel("撮影写真フォルダを解除")
+            }
+            Button("選択…") { model.chooseRoot(root) }
+                .accessibilityLabel(root.title + "のフォルダを選択")
         }
         .padding(16)
     }
 
-    private func status(_ library: Library) -> String {
+    private func status(_ root: FolderRoot) -> String {
         if model.draft != model.folders { return "" }
-        guard let result = model.results[library] else { return "" }
-        switch result.state {
-        case .ready: return "\(result.items.count) 件"
+        guard let result = model.results[root.library] else { return "" }
+        let count = result.items.filter { FolderRoot.of($0) == root }.count
+        switch result.state(for: root) {
+        case .ready: return "\(count) 件"
         case .unconfigured: return ""
-        case .unavailable: return "未接続または場所が不明（台帳 \(result.items.count) 件）"
-        case .unreadable: return "読み取り不可（台帳 \(result.items.count) 件）"
+        case .unavailable: return "未接続または場所が不明（台帳 \(count) 件）"
+        case .unreadable: return "読み取り不可（台帳 \(count) 件）"
         }
     }
 }

@@ -44,18 +44,20 @@ struct TakeTile: View {
     let style: TakeLayout
     let active: Bool
     let multiple: Bool
+    var available = true
     let colors: Palette
     @ObservedObject var preview: PreviewPlayer
     let revision: Int
     let drag: DragSource
     let activate: () -> Void
     let select: () -> Void
+    let togglePlayback: () -> Void
     @StateObject private var pointer = Pointer()
     private var playing: Bool { preview.file == item.file }
 
     private var trackingDrag: DragSource {
         var view = drag
-        if !playing {
+        if !playing && available {
             view.scrub = { fraction in
                 let next = fraction.map(FilmSample.index)
                 if pointer.scene != next { pointer.scene = next }
@@ -99,12 +101,13 @@ struct TakeTile: View {
                     Button {
                         select()
                         pointer.scene = nil
-                        preview.toggle(item.file)
+                        togglePlayback()
                     } label: {
                         Image(systemName: playing && preview.playing ? "pause.fill" : "play.fill")
                             .frame(width: 22, height: 22).foregroundStyle(colors.purple).contentShape(Rectangle())
                     }
                     .accessibilityLabel((playing && preview.playing ? "一時停止 " : "再生 ") + item.rowTitle)
+                    .disabled(!available)
                 }
             }
             .font(.caption)
@@ -135,7 +138,9 @@ struct TakeTile: View {
     }
 
     @ViewBuilder private var scenes: some View {
-        if playing {
+        if !available {
+            colors.raised.overlay { Text("原本不在").foregroundStyle(colors.secondary) }
+        } else if playing {
             PlaybackSurface(player: preview.player).background(.black).allowsHitTesting(false)
         } else if style == .grid {
             SceneImage(file: item.file, sample: pointer.scene ?? 7, colors: colors).id(revision)

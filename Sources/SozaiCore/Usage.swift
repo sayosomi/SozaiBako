@@ -123,16 +123,16 @@ extension Catalog {
             let original = clip.path
             var area: Library?
             var id: Int64?
-            if let path = original, path.hasPrefix("/"), let owner = scope.owner(of: path), owner != .works {
+            if let path = original, path.hasPrefix("/"), let source = scope.ownerRoot(of: path), source.library != .works {
                 let file = URL(fileURLWithPath: path, isDirectory: false)
                 if let values = try? file.resourceValues(forKeys: [.canonicalPathKey, .isSymbolicLinkKey, .isRegularFileKey]),
                    values.isRegularFile == true, values.isSymbolicLink != true,
                    (values.canonicalPath ?? file.standardizedFileURL.path) == path,
                    MediaType(file) != .other, MediaType(file) != .timeline,
-                   (owner == .materials || MediaType(file) == .video), try recordedArea(file) != .works,
+                   source.accepts(MediaType(file)), try recordedArea(file) != .works,
                    try trashIdentityAllows(file) {
-                    area = owner
-                    id = try register(file, in: owner)
+                    area = source.library
+                    id = try register(file, in: source.library)
                 }
             }
             let key = original ?? "\(clip.track) · \(clip.start.map(String.init) ?? "?") f · \(index + 1)"

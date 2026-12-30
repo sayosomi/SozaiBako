@@ -6,11 +6,11 @@ private final class PictureState: ObservableObject {
     @Published var image: CGImage?
     @Published var failed = false
 
-    func load(_ file: URL, size: ImageReader.Size) async {
+    func load(_ file: URL, size: ImageReader.Size, requireCanonical: Bool) async {
         image = nil
         failed = false
         do {
-            let picture = try await ImageReader.shared.load(file, size: size)
+            let picture = try await ImageReader.shared.load(file, size: size, requireCanonical: requireCanonical)
             if !Task.isCancelled { image = picture }
         } catch {
             if !Task.isCancelled { failed = true }
@@ -22,6 +22,7 @@ struct Picture: View {
     let file: URL
     let colors: Palette
     var size: ImageReader.Size = .thumbnail
+    var requireCanonical = false
     @StateObject private var state = PictureState()
 
     var body: some View {
@@ -47,7 +48,7 @@ struct Picture: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 9))
-        .task(id: file) { await state.load(file, size: size) }
+        .task(id: file) { await state.load(file, size: size, requireCanonical: requireCanonical) }
     }
 }
 
@@ -63,7 +64,7 @@ struct ImageOverlay: View {
                 Spacer()
                 Button("閉じる", action: close)
             }
-            Picture(file: item.file, colors: colors, size: .expanded)
+            Picture(file: item.file, colors: colors, size: .expanded, requireCanonical: item.library == .footage)
         }
         .foregroundStyle(colors.text)
         .padding(18)
