@@ -139,7 +139,7 @@ extension Catalog {
 
     public func prepareTrashRestore() throws -> TrashRestorePlan? {
         guard let lease = acquireTrashOperationLease() else { return nil }
-        defer { close(lease) }
+        defer { releaseTrashOperationLease(lease) }
         try db.execute("BEGIN")
         defer { try? db.execute("ROLLBACK") }
         guard let batch = try lastTrashRestoreBatch() else { return nil }
@@ -158,7 +158,7 @@ extension Catalog {
             return TrashRestoreResult(outcome: .blocked, files: results,
                 issues: [TrashIssue(nil, "他の移動・復元操作中か、台帳の保存場所が変わっています。")], recordingFailed: false)
         }
-        defer { close(lease) }
+        defer { releaseTrashOperationLease(lease) }
         try db.execute("BEGIN IMMEDIATE")
         defer { try? db.execute("ROLLBACK") }
         guard plan.authority == trashAuthority, try lastTrashRestoreBatch() == plan.batch,

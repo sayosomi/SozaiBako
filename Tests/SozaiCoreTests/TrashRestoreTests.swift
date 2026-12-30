@@ -505,7 +505,7 @@ func restoreOperationLease() async throws {
     #expect(try await second.prepareTrashRestore() == nil)
     let blocked = try await second.executeTrashRestore(restore, confirmed: true, move: noRestore)
     #expect(blocked.outcome == .blocked)
-    close(fd)
+    await db.releaseTrashOperationLease(fd)
     let result = try await second.restoreTrashAndScan(restore, confirmed: true)
     #expect(result.result.outcome == .completed && result.result.restoredCount == 1)
 }
@@ -566,4 +566,39 @@ func restoreCrashLatestVerifiedSubset() async throws {
         #expect(!FileManager.default.fileExists(atPath: old.path))
         #expect(try await db.lastTrashRestoreBatch() == nil)
     }
+}
+
+@Test("CLOEXEC の fd が継承されていても操作終了時の明示的な解除で次の台帳操作を開始できる")
+func restoreLeaseInheritedDescriptor() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, _, _, _) = try await restoreFixture(tmp, names: ["a.png"])
+    let second = try Catalog(locations: tmp.locations)
+
+    // fork から exec までの間、子は O_CLOEXEC の同じ open-file description を保持する。
+    // dup でこの条件を決定的に再現する。以前の close だけでは次の操作が保留される。
+    let previous = try #require(await db.acquireTrashOperationLease())
+    let inheritedPrevious = dup(previous)
+    try #require(inheritedPrevious >= 0)
+    close(previous)
+    let oldBehavior = await second.acquireTrashOperationLease()
+    #expect(oldBehavior == nil, "close だけでは継承先の fd が lock を保持する")
+    if let oldBehavior { await second.releaseTrashOperationLease(oldBehavior) }
+    close(inheritedPrevious)
+
+    let current = try #require(await db.acquireTrashOperationLease())
+    let inheritedCurrent = dup(current)
+    try #require(inheritedCurrent >= 0)
+    defer { close(inheritedCurrent) }
+    // まだ実行中の正規の競合は従来どおり拒否する。
+    let concurrent = await second.acquireTrashOperationLease()
+    #expect(concurrent == nil)
+    if let concurrent { await second.releaseTrashOperationLease(concurrent) }
+    await db.releaseTrashOperationLease(current)
+    // 継承 fd が残っていても操作終了済みの lock は残らない。
+    let next = try #require(await second.acquireTrashOperationLease())
+    let concurrentAgain = await db.acquireTrashOperationLease()
+    #expect(concurrentAgain == nil, "次の正規の操作は引き続き排他される")
+    if let concurrentAgain { await db.releaseTrashOperationLease(concurrentAgain) }
+    await second.releaseTrashOperationLease(next)
 }
