@@ -42,15 +42,6 @@ struct InfoFields: View {
                 }.disabled(filling && dates == 0)
             }
             line(.note)
-            if !shoot {
-                HStack(spacing: 5) {
-                    ForEach(["冒頭に使う", "サムネ候補", "次回も使う"], id: \.self) { phrase in
-                        Button("＋" + phrase) {
-                            values[.note] = InfoAssist.append(phrase, to: values[.note] ?? "")
-                        }
-                    }
-                }.controlSize(.small)
-            }
         }
     }
 

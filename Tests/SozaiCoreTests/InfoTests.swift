@@ -72,3 +72,47 @@ func rejectedInfo() async throws {
     let actual = try await db.assets(in: .materials)
     #expect(actual == saved)
 }
+
+@Test("補助ボタンをなくしても既存メモの文言・全入力項目・確認済み利用条件をそのまま保持する")
+func preserveMemoAndDetails() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let db = try Catalog(locations: tmp.locations)
+    let file = try tmp.file("synthetic.png")
+    let id = try await db.register(file, in: .materials)
+    let note = "冒頭に使う\nサムネ候補\n次回も使う"
+    let originalFields: [AssetField: String] = [
+        .title: "元の表示名", .tags: "春, テスト", .source: "https://example.invalid/source",
+        .author: "作者", .acquired: "2026-04-01", .note: note
+    ]
+    try await db.edit([id], changes: originalFields)
+    try await db.saveLicense(documented(), for: .asset(id), confirming: true)
+    let before = try await db.assets(in: .materials)
+    let license = try #require(try await db.licenses().effective(.asset(id)))
+    #expect(license.state == .checked)
+    var draft = InfoDraft(before)
+    #expect(draft.fields == originalFields)
+    #expect(draft.changes.isEmpty)
+    draft.fields[.title] = "新しい表示名"
+    draft.fields[.tags] = "春, 変更"
+    draft.fields[.source] = "https://example.invalid/updated"
+    draft.fields[.author] = "新しい作者"
+    draft.fields[.acquired] = "2026-04-02"
+    #expect(draft.changes[.note] == nil)
+    _ = try await db.applyInfo(InfoAssist.changes(before, fields: draft.changes, filling: false))
+    let reopened = try Catalog(locations: tmp.locations)
+    let after = try await reopened.assets(in: .materials)
+    #expect(InfoDraft(after).fields == draft.fields)
+    #expect(after.first?.note == note)
+    #expect(try await reopened.licenses().effective(.asset(id)) == license)
+    #expect(after.first?.file == before.first?.file)
+    #expect(try Data(contentsOf: file) == Data("original".utf8))
+    var cancelled = InfoDraft(after)
+    cancelled.fields[.note] = "保存しない"
+    #expect(cancelled.changes[.note] == "保存しない")
+    #expect(try await reopened.assets(in: .materials) == after)
+    let invalid = InfoAssist.changes(after, fields: [.source: "https://example.invalid/?token=synthetic"], filling: false)
+    await #expect(throws: InfoError.source) { _ = try await reopened.applyInfo(invalid) }
+    #expect(try await reopened.assets(in: .materials) == after)
+    #expect(try await reopened.licenses().effective(.asset(id)) == license)
+}
