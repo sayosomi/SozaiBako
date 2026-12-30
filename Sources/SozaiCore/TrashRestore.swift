@@ -106,16 +106,16 @@ extension Catalog {
         func blocked(_ reason: String) -> TrashRestoreItem {
             TrashRestoreItem(entry: entry, availability: .blocked(reason), request: nil)
         }
-        // Finder で先に戻した場合は別のファイルを動かす必要がない。
-        if let original = try? TrashFileIdentity.read(receipt.original.file), receipt.original.samePersistedOriginal(as: original) {
-            return TrashRestoreItem(entry: entry, availability: .alreadyRestored, request: nil)
-        }
         guard receipt.original.file.path != receipt.destination.file.path,
               receipt.original.samePersistedOriginal(as: receipt.destination) else {
             return blocked("移動時の原本の同一性を確認できません。")
         }
         guard receipt.original.persistedParentsMatch(), let originalParent = try? receipt.original.currentParent() else {
             return blocked("元の保存場所が未接続か、親フォルダ・リンクが変わっています。")
+        }
+        // Finder で先に戻した場合でも、原本の実体と元の親階層の双方が一致した場合だけ確認済みにする。
+        if let original = try? TrashFileIdentity.read(receipt.original.file), receipt.original.matchesRestoredOriginal(original) {
+            return TrashRestoreItem(entry: entry, availability: .alreadyRestored, request: nil)
         }
         guard TrashFileIdentity.missing(receipt.original.file) else {
             return blocked("元の場所には別ファイルまたはリンクがあります。上書きしません。")
@@ -138,6 +138,8 @@ extension Catalog {
     }
 
     public func prepareTrashRestore() throws -> TrashRestorePlan? {
+        guard let lease = acquireTrashOperationLease() else { return nil }
+        defer { close(lease) }
         try db.execute("BEGIN")
         defer { try? db.execute("ROLLBACK") }
         guard let batch = try lastTrashRestoreBatch() else { return nil }
@@ -152,6 +154,11 @@ extension Catalog {
                              move: @Sendable (TrashRestoreMove) -> String?) throws -> TrashRestoreResult {
         var results = plan.items.map { TrashRestoreFileResult(entry: $0.entry, status: .unprocessed) }
         guard confirmed else { return TrashRestoreResult(outcome: .cancelled, files: results, issues: [], recordingFailed: false) }
+        guard let lease = acquireTrashOperationLease() else {
+            return TrashRestoreResult(outcome: .blocked, files: results,
+                issues: [TrashIssue(nil, "他の移動・復元操作中か、台帳の保存場所が変わっています。")], recordingFailed: false)
+        }
+        defer { close(lease) }
         try db.execute("BEGIN IMMEDIATE")
         defer { try? db.execute("ROLLBACK") }
         guard plan.authority == trashAuthority, try lastTrashRestoreBatch() == plan.batch,
@@ -166,7 +173,7 @@ extension Catalog {
             let item = plan.items[index], receipt = item.entry.receipt
             switch item.availability {
             case .alreadyRestored:
-                if let actual = try? TrashFileIdentity.read(receipt.original.file), receipt.original.samePersistedOriginal(as: actual) {
+                if let actual = try? TrashFileIdentity.read(receipt.original.file), receipt.original.matchesRestoredOriginal(actual) {
                     results[index] = TrashRestoreFileResult(entry: item.entry, status: .alreadyRestored)
                     consumed.insert(receipt.original.file.path)
                 } else {
@@ -186,14 +193,26 @@ extension Catalog {
             for index in plan.items.indices where plan.items[index].availability == .ready {
                 let item = plan.items[index], receipt = item.entry.receipt
                 // 途中の変化でも残りを止める。既に戻した原本を再び移動しない。
-                guard let request = item.request, request.matchesCurrent() else {
+                let changed = plan.items.indices.first { other in
+                    let candidate = plan.items[other]
+                    let proof = candidate.entry.receipt.original
+                    if consumed.contains(proof.file.path) {
+                        guard let actual = try? TrashFileIdentity.read(proof.file) else { return true }
+                        return !proof.matchesRestoredOriginal(actual)
+                    }
+                    return candidate.request?.matchesCurrent() != true
+                }
+                if let changed {
+                    let altered = plan.items[changed].entry
                     let message = "ゴミ箱の原本または復元先が変わりました。"
-                    issues.append(TrashIssue(receipt.original.file, message))
-                    results[index] = TrashRestoreFileResult(entry: item.entry, status: .failed(message))
+                    issues.append(TrashIssue(altered.receipt.original.file, message))
+                    results[changed] = TrashRestoreFileResult(entry: altered, status: .failed(message))
+                    consumed.remove(altered.receipt.original.file.path)
                     break
                 }
+                guard let request = item.request else { break }
                 let error = move(request)
-                if let actual = try? TrashFileIdentity.read(receipt.original.file), receipt.original.samePersistedOriginal(as: actual),
+                if let actual = try? TrashFileIdentity.read(receipt.original.file), receipt.original.matchesRestoredOriginal(actual),
                    (try? TrashFileIdentity.read(receipt.destination.file)).map({ receipt.destination.samePersistedOriginal(as: $0) }) != true {
                     results[index] = TrashRestoreFileResult(entry: item.entry, status: .restored)
                     consumed.insert(receipt.original.file.path)
@@ -211,6 +230,16 @@ extension Catalog {
             }
         }
 
+        // 途中で先に戻した原本の親が置換された場合も、古い記録を消費しない。
+        for index in plan.items.indices {
+            let entry = plan.items[index].entry, original = entry.receipt.original
+            guard consumed.contains(original.file.path) else { continue }
+            if let actual = try? TrashFileIdentity.read(original.file), original.matchesRestoredOriginal(actual) { continue }
+            consumed.remove(original.file.path)
+            let message = "復元を確認した元の原本または親フォルダが変わりました。"
+            issues.append(TrashIssue(original.file, message))
+            results[index] = TrashRestoreFileResult(entry: entry, status: .failed(message))
+        }
         var recordingFailed = false
         if !consumed.isEmpty {
             do {

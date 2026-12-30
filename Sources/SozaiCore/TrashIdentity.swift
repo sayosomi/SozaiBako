@@ -135,15 +135,41 @@ public struct TrashFileIdentity: Codable, Equatable, Sendable {
         (try? Self.parentEvidence(file).objects) == parents
     }
 
+    /// 原本の復元はファイルの実体だけでなく、元の保存場所の親階層も一致する必要がある。
+    /// 戻したファイルを別の親で古い台帳へ再結合しない。同じ証拠を確認・実行・走査で使う。
+    func matchesRestoredOriginal(_ actual: Self) -> Bool {
+        guard file.path == actual.file.path, samePersistedOriginal(as: actual) else { return false }
+        return persistedParentsMatch(objects: actual.parents, volumes: actual.parentVolumes,
+                                     currentFileDevice: actual.object.device)
+    }
+
     /// 再接続ごとに変わる device 番号は比較しない。祖先ごとのボリューム UUID と実体を照合。
-    func persistedParentsMatch() -> Bool {
-        guard let parentVolumes, let current = try? Self.parentEvidence(file),
-              parentVolumes.count == parents.count, current.objects.count == parents.count,
-              current.volumes.count == parents.count else { return false }
-        return parents.indices.allSatisfy { index in
-            guard let uuid = parentVolumes[index], !uuid.isEmpty, current.volumes[index] == uuid else { return false }
-            return parents[index].samePersistedObject(as: current.objects[index])
+    private func persistedParentsMatch(objects: [TrashObjectIdentity], volumes: [String?]?,
+                                       currentFileDevice: Int64?) -> Bool {
+        guard let volumes, objects.count == parents.count, volumes.count == parents.count else { return false }
+        if let parentVolumes {
+            guard parentVolumes.count == parents.count else { return false }
+            return parents.indices.allSatisfy { index in
+                guard let uuid = parentVolumes[index], !uuid.isEmpty, volumes[index] == uuid else { return false }
+                return parents[index].samePersistedObject(as: objects[index])
+            }
         }
+        // v7 以前は祖先個別の UUID がない。原本自身の安定 UUID と当時の device が
+        // 一致していた祖先だけを同一ボリュームとして再接続後も照合する。それ以外は旧来の厳密な実体を要求する。
+        guard let volumeUUID, !volumeUUID.isEmpty, let currentFileDevice else { return false }
+        return parents.indices.allSatisfy { index in
+            if parents[index].device == object.device {
+                return objects[index].device == currentFileDevice && volumes[index] == volumeUUID
+                    && parents[index].samePersistedObject(as: objects[index])
+            }
+            return parents[index] == objects[index]
+        }
+    }
+
+    func persistedParentsMatch() -> Bool {
+        // アプリで新たな復元を行うのは全祖先の証拠が揃った v8 の受領証だけ。
+        guard parentVolumes != nil, let current = try? Self.parentEvidence(file) else { return false }
+        return persistedParentsMatch(objects: current.objects, volumes: current.volumes, currentFileDevice: nil)
     }
 
     /// 確認時の現在の親を固定する。復元先は存在していなくても親だけ照合できる。

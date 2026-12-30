@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import SQLite3
 
@@ -25,6 +26,7 @@ extension Catalog {
 
     /// 差し替え可能なのはファイル操作だけ。確認・同一性・結果の判定は本番と同じ経路。
     func executeTrash(_ plan: TrashPlan, confirmed: Bool,
+                      afterPublication: @Sendable () -> Void = {},
                       move: @Sendable (URL) -> TrashMoveOutcome) throws -> TrashResult {
         var results = plan.files.map { TrashFileResult(file: $0, status: .unprocessed) }
         guard confirmed else { return TrashResult(outcome: .cancelled, files: results, issues: []) }
@@ -32,7 +34,12 @@ extension Catalog {
             return TrashResult(outcome: .blocked, files: results,
                 issues: plan.issues.isEmpty ? [TrashIssue(nil, "確認済みの移動対象がありません。")] : plan.issues)
         }
-        // 台帳の確認中・移動中は他の接続からも関連を変更させない。移動を確認した原本の印だけ保存する。
+        // 各受領証を確定する間も同じ台帳への別の移動・復元は開始させない。
+        guard let lease = acquireTrashOperationLease() else {
+            return TrashResult(outcome: .blocked, files: results,
+                issues: [TrashIssue(nil, "他の移動・復元操作中か、台帳の保存場所が変わっています。")])
+        }
+        defer { close(lease) }
         try db.execute("BEGIN IMMEDIATE")
         defer { try? db.execute("ROLLBACK") }
         // 台帳・選択範囲・親の実体・候補・すべての原本を再確認してから最初の移動へ。
@@ -45,6 +52,7 @@ extension Catalog {
         // 移動前の同一性を別の確定済みトランザクションに保存する。移動中の異常終了や
         // 受領証の保存失敗後でも、別の原本に旧 ID を渡さない。
         let operation = UUID().uuidString
+        let dataVersion = try trashLedgerDataVersion()
         let previousAttempt = try lastTrashAttempt()
         var attemptCommitted = false
         do {
@@ -57,7 +65,8 @@ extension Catalog {
                 // 確定→再ロックの間に他の接続が走査した場合、意図が消えていれば停止。
                 // 意図が残った場合も他の台帳・原本の変化をすべて再照合する。
                 references.removeAll()
-                guard try lastTrashAttempt() == operation,
+                guard trashLedgerMatches(fd: lease), try trashLedgerDataVersion() == dataVersion,
+                      try lastTrashAttempt() == operation,
                       try trashMarkers().filter({ $0.operation == operation }).count == intentCount,
                       try buildTrashPlan(plan.targets, references: &references, ignoringIntent: operation) == plan
                 else {
@@ -78,6 +87,7 @@ extension Catalog {
         var failures: [TrashIssue] = []
         var recordingFailed = false
         var uncertainMove = false
+        var publishedCount = 0
         var movedPaths = Set<String>()
         for index in plan.identities.indices {
             guard (try? folders()) == plan.folders else {
@@ -122,11 +132,6 @@ extension Catalog {
                 let receipt = TrashReceipt(original: source, destination: moved)
                 results[index] = TrashFileResult(file: source.file, status: .moved(receipt))
                 movedPaths.insert(source.file.path)
-                do { try recordTrash(receipt, groups: plan.groups, operation: operation) }
-                catch {
-                    recordingFailed = true
-                    failures.append(TrashIssue(source.file, "移動済みですが、台帳に移動の記録を保存できませんでした。"))
-                }
                 // OS が返した別の通常ファイルの実体が一致していれば、元の原本は移動済み。
                 // 元の場所が別ファイル等で占有されても、この受領証を失わず、残りは止める。
                 let changedSource = !TrashFileIdentity.missing(source.file) || !source.parentsMatch()
@@ -134,6 +139,30 @@ extension Catalog {
                     failures.append(TrashIssue(source.file, "原本は移動済みですが、元の場所が変わりました。"))
                 }
                 if let error = outcome.error { failures.append(TrashIssue(source.file, error)) }
+                do {
+                    // 個々の成功をその次のファイル操作より先に永続化する。
+                    // 異常終了しても同じ操作の確認済み部分だけが復元対象になる。
+                    try recordTrash(receipt, groups: plan.groups, operation: operation)
+                    let entries = plan.restoreEntries(from: results)
+                    try storeLastTrashBatch(TrashRestoreBatch(operation: operation, entries: entries))
+                    try db.execute("COMMIT")
+                    publishedCount = entries.count
+                    afterPublication()
+                    try db.execute("BEGIN IMMEDIATE")
+                    guard trashLedgerMatches(fd: lease), try lastTrashAttempt() == operation else {
+                        throw CatalogError.invalidRow
+                    }
+                    // 自身の COMMIT は data_version を進めない。別接続の書き込みは
+                    // 組や共有の判断を変え得るので、残りの原本を移さず停止する。
+                    if !changedSource && outcome.error == nil && index + 1 < plan.identities.count,
+                       try trashLedgerDataVersion() != dataVersion {
+                        failures.append(TrashIssue(nil, "途中で台帳が変わりました。残りを改めて確認してください。"))
+                        break
+                    }
+                } catch {
+                    recordingFailed = true
+                    failures.append(TrashIssue(source.file, "移動済みですが、台帳の記録を確定または再確認できませんでした。"))
+                }
                 if changedSource || outcome.error != nil || recordingFailed { break }
             } else {
                 let problem = outcome.error ?? "ゴミ箱への実際の移動先または原本の同一性を確認できません。"
@@ -153,15 +182,20 @@ extension Catalog {
             failures.append(TrashIssue(nil, "原本の移動結果が未確認です。Finder で確認してください。過去の別操作への復元は保留します。"))
             return TrashResult(outcome: .failed, files: results, issues: failures, recordingFailed: recordingFailed)
         }
+        let published = !entries.isEmpty && publishedCount == entries.count
         do {
+            guard trashLedgerMatches(fd: lease) else { throw CatalogError.invalidRow }
             if sqlite3_get_autocommit(db.handle) != 0 {
-                try recoverLastTrashFinalization(operation, previousAttempt: previousAttempt, entries: entries)
+                try recoverLastTrashFinalization(operation, previousAttempt: previousAttempt, entries: entries, published: published)
             } else {
-                try finalizeLastTrash(operation, previousAttempt: previousAttempt, entries: entries)
+                try finalizeLastTrash(operation, previousAttempt: previousAttempt, entries: entries, published: published)
                 try db.execute("COMMIT")
             }
         } catch {
-            do { try recoverLastTrashFinalization(operation, previousAttempt: previousAttempt, entries: entries) }
+            do {
+                guard trashLedgerMatches(fd: lease) else { throw CatalogError.invalidRow }
+                try recoverLastTrashFinalization(operation, previousAttempt: previousAttempt, entries: entries, published: published)
+            }
             catch {
                 recordingFailed = true
                 failures.append(TrashIssue(nil, "直前の移動結果を保存できませんでした。過去の別操作への復元は保留します。"))

@@ -404,3 +404,166 @@ func restoreManualWithInitialBlock() async throws {
     #expect(try await db.lastTrashRestoreBatch()?.entries.count == 2)
     #expect(try Data(contentsOf: conflicted.original.file) == Data("occupant".utf8))
 }
+
+@Test("同じ原本が置き換えられた親へ手動復元されても記録を消費せず、別の親の復元も開始しない")
+func restoreManualIntoReplacedParent() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, items, folder, _) = try await restoreFixture(tmp, names: ["first/a.png","second/b.png"])
+    let a = try #require(items.first { $0.file.lastPathComponent == "a.png" })
+    let b = try #require(items.first { $0.file.lastPathComponent == "b.png" })
+    let plan = try await db.prepareTrash([.asset(.materials,a.id),.asset(.materials,b.id)])
+    let moved = try await db.executeTrash(plan, confirmed: true) { moveToTestDestination($0, folder: folder) }
+    let first = try #require(moved.moved.first)
+    let second = try #require(moved.moved.last)
+    let oldParent = a.file.deletingLastPathComponent()
+    let heldParent = folder.appending(path: "old-parent", directoryHint: .isDirectory)
+    try FileManager.default.moveItem(at: oldParent, to: heldParent)
+    try FileManager.default.createDirectory(at: oldParent, withIntermediateDirectories: false)
+    try FileManager.default.moveItem(at: first.destination.file, to: first.original.file)
+    let genuine = try TrashFileIdentity.read(first.original.file)
+    #expect(first.original.samePersistedOriginal(as: genuine))
+    #expect(!first.original.matchesRestoredOriginal(genuine))
+    let review = try #require(try await db.prepareTrashRestore())
+    #expect(!review.canMove && !review.canExecute)
+    #expect(review.items.first?.availability != .alreadyRestored)
+    let result = try await db.executeTrashRestore(review, confirmed: true, move: noRestore)
+    #expect(result.outcome == .blocked && result.restoredCount == 0)
+    await #expect(throws: CatalogError.invalidFile) { try await db.register(a.file, in: .materials) }
+    let scan = try await db.scan(.materials)
+    #expect(scan.items.isEmpty && scan.trashConflicts == [a.file])
+    #expect(try await db.lastTrashRestoreBatch()?.entries.count == 2)
+    #expect(try await db.trashMarkers().count == 2)
+    #expect(second.destination.matchesCurrent())
+    let reopened = try Catalog(locations: tmp.locations)
+    #expect(try await reopened.prepareTrashRestore()?.canMove == false)
+    let replacementParent = folder.appending(path: "replacement-parent", directoryHint: .isDirectory)
+    try FileManager.default.moveItem(at: oldParent, to: replacementParent)
+    try FileManager.default.moveItem(at: heldParent, to: oldParent)
+    try FileManager.default.moveItem(at: replacementParent.appending(path: a.file.lastPathComponent), to: a.file)
+    let restoredFirst = try await reopened.scan(.materials)
+    #expect(restoredFirst.items.map(\.id) == [a.id])
+    let retry = try #require(try await reopened.prepareTrashRestore())
+    #expect(retry.items.map { $0.entry.receipt.original.file } == [b.file])
+    let finished = try await reopened.restoreTrashAndScan(retry, confirmed: true)
+    #expect(finished.result.outcome == .completed && finished.result.restoredCount == 1)
+    #expect(Set(finished.scans[.materials]?.items.map(\.id) ?? []) == [a.id,b.id])
+}
+
+@Test("次の移動より先に受領証を確定し、別接続の台帳変更があれば残りを止める")
+func restorePublicationGap() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, items, folder, _) = try await restoreFixture(tmp, names: ["a.png","b.png"])
+    let a = try #require(items.first { $0.file.lastPathComponent == "a.png" })
+    let b = try #require(items.first { $0.file.lastPathComponent == "b.png" })
+    let plan = try await db.prepareTrash([.asset(.materials,a.id),.asset(.materials,b.id)])
+    let support = tmp.locations.support
+    let ledger = support.appending(path: "Library.sqlite")
+    let result = try await db.executeTrash(plan, confirmed: true, afterPublication: {
+        do {
+            let reader = try Database(file: ledger)
+            let count = try reader.query("SELECT COUNT(*) FROM trash_markers") { sqlite3_column_int($0, 0) }
+            #expect(count == [1])
+            let batches = try reader.query("SELECT batch FROM trash_last_batch") { row in
+                try JSONDecoder().decode(TrashRestoreBatch.self, from: Data(String(cString: sqlite3_column_text(row, 0)).utf8))
+            }
+            #expect(batches.first?.entries.map { $0.receipt.original.file } == [a.file])
+            let competing = open(support.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+            try #require(competing >= 0)
+            defer { close(competing) }
+            #expect(flock(competing, LOCK_EX | LOCK_NB) != 0, "同じ台帳の別操作は直列化する")
+            try reader.execute("UPDATE assets SET note='changed in another connection' WHERE id=\(b.id)")
+        } catch { Issue.record("fixture observer failed: \(error)") }
+    }) { file in
+        if file != a.file { Issue.record("別接続の変更後に移動した") }
+        return moveToTestDestination(file, folder: folder)
+    }
+    #expect(result.outcome == .failed && result.moved.count == 1)
+    #expect(result.files.last?.status == .unprocessed)
+    #expect(FileManager.default.fileExists(atPath: b.file.path))
+    #expect(try await db.lastTrashRestoreBatch()?.entries.map(\.receipt) == result.moved)
+    #expect(try await db.lastTrashAttempt() == nil)
+    let reopened = try Catalog(locations: tmp.locations)
+    let restore = try #require(try await reopened.prepareTrashRestore())
+    #expect(restore.canMove)
+    let restored = try await reopened.restoreTrashAndScan(restore, confirmed: true)
+    #expect(restored.result.outcome == .completed && restored.result.restoredCount == 1)
+}
+
+@Test("確定後の別接続による復元は実行中の操作と重ならず、次の操作としてのみ実行できる")
+func restoreOperationLease() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, items, folder, _) = try await restoreFixture(tmp, names: ["a.png"])
+    let a = try #require(items.first)
+    let plan = try await db.prepareTrash([.asset(.materials,a.id)])
+    _ = try await db.executeTrash(plan, confirmed: true) { moveToTestDestination($0, folder: folder) }
+    let second = try Catalog(locations: tmp.locations)
+    let restore = try #require(try await second.prepareTrashRestore())
+    let fd = try #require(await db.acquireTrashOperationLease())
+    #expect(try await second.prepareTrashRestore() == nil)
+    let blocked = try await second.executeTrashRestore(restore, confirmed: true, move: noRestore)
+    #expect(blocked.outcome == .blocked)
+    close(fd)
+    let result = try await second.restoreTrashAndScan(restore, confirmed: true)
+    #expect(result.result.outcome == .completed && result.result.restoredCount == 1)
+}
+
+/// 明示した隔離ディレクトリ専用。child は二つ目の移動直前に実プロセスを終了する。
+/// verify は別プロセスから台帳を開き直す。通常の全テスト中は実行しない。
+@Test("実プロセスの強制終了後も確認済みの直前移動だけを戻せる")
+func restoreCrashLatestVerifiedSubset() async throws {
+    guard let path = ProcessInfo.processInfo.environment["SOZAI_TEST_CRASH_ROOT"],
+          let phase = ProcessInfo.processInfo.environment["SOZAI_TEST_CRASH_PHASE"] else { return }
+    let root = URL(fileURLWithPath: path, isDirectory: true)
+    try #require(root.path.hasPrefix("/private/tmp/sozai-crash-") && root.pathComponents.count == 4)
+    let locations = StorageLocations(supportRoot: root.appending(path: "support"), cacheRoot: root.appending(path: "cache"))
+    let source = root.appending(path: "materials", directoryHint: .isDirectory)
+    let destination = root.appending(path: "substitute", directoryHint: .isDirectory)
+    let old = source.appending(path: "old.png"), a = source.appending(path: "a.png"), b = source.appending(path: "b.png")
+    if phase == "child" {
+        try #require(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: false)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+        for item in [old,a,b] { try Data(item.lastPathComponent.utf8).write(to: item) }
+        let db = try Catalog(locations: locations)
+        var folders = LibraryFolders()
+        try folders.choose(source, for: .materials)
+        try await db.save(folders)
+        let items = try await db.scan(.materials).items
+        let oldID = try #require(items.first { $0.file.lastPathComponent == "old.png" }).id
+        let plan = try await db.prepareTrash([.asset(.materials,oldID)])
+        let first = try await db.executeTrash(plan, confirmed: true) { moveToTestDestination($0, folder: destination) }
+        try #require(first.moved.count == 1)
+        let next = try await db.prepareTrash(items.filter { $0.id != oldID }.map { .asset(.materials,$0.id) })
+        _ = try await db.executeTrash(next, confirmed: true) { file in
+            if ["a.png","b.png"].contains(where: { FileManager.default.fileExists(atPath: destination.appending(path: $0).path) }) { _exit(77) }
+            let target = destination.appending(path: file.lastPathComponent)
+            do {
+                try FileManager.default.moveItem(at: file, to: target)
+                return TrashMoveOutcome(destination: target, error: nil)
+            } catch { return TrashMoveOutcome(destination: nil, error: error.localizedDescription) }
+        }
+        Issue.record("child did not exit")
+    } else {
+        try #require(phase == "verify")
+        let db = try Catalog(locations: locations)
+        let moved = [a,b].filter { FileManager.default.fileExists(atPath: destination.appending(path: $0.lastPathComponent).path) }
+        try #require(moved.count == 1)
+        let remaining = moved[0] == a ? b : a
+        try #require(try Data(contentsOf: destination.appending(path: moved[0].lastPathComponent)) == Data(moved[0].lastPathComponent.utf8))
+        try #require(try Data(contentsOf: remaining) == Data(remaining.lastPathComponent.utf8))
+        try #require(!FileManager.default.fileExists(atPath: moved[0].path))
+        #expect(try await db.lastTrashAttempt() != nil)
+        let batch = try #require(try await db.lastTrashRestoreBatch())
+        #expect(batch.entries.map { $0.receipt.original.file.lastPathComponent } == [moved[0].lastPathComponent])
+        let plan = try #require(try await db.prepareTrashRestore())
+        #expect(plan.canMove)
+        let result = try await db.restoreTrashAndScan(plan, confirmed: true)
+        #expect(result.result.outcome == .completed && result.result.restoredCount == 1)
+        #expect(try Data(contentsOf: moved[0]) == Data(moved[0].lastPathComponent.utf8))
+        #expect(!FileManager.default.fileExists(atPath: old.path))
+        #expect(try await db.lastTrashRestoreBatch() == nil)
+    }
+}

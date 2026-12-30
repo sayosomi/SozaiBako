@@ -345,3 +345,34 @@ func restoreWorkScopes() async throws {
     #expect(FileManager.default.fileExists(atPath: f.project.path) && FileManager.default.fileExists(atPath: f.source.file.path))
     #expect(try await reopened.lastTrashRestoreBatch() == nil)
 }
+
+@Test("管理外の版も置き換えられた親へ戻した原本は復元済みにせず台帳を守る")
+func restoreExternalWorkIntoReplacedParent() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let f = try await workTrashFixture(tmp)
+    let plan = try await f.db.prepareTrash([.version(work: f.work, version: f.short)])
+    let moved = try await f.db.executeTrash(plan, confirmed: true) { fakeWorkTrash($0, in: f.destination) }
+    try #require(moved.moved.count == 2)
+    let parent = f.second.deletingLastPathComponent()
+    let held = f.destination.appending(path: "old-parent", directoryHint: .isDirectory)
+    try FileManager.default.moveItem(at: parent, to: held)
+    try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
+    for receipt in moved.moved {
+        try FileManager.default.moveItem(at: receipt.destination.file, to: receipt.original.file)
+        #expect(try receipt.original.samePersistedOriginal(as: TrashFileIdentity.read(receipt.original.file)))
+    }
+    let scan = try await f.db.scan(.works)
+    #expect(scan.items.first { $0.id == f.work }?.versions.map(\.id) == [f.work])
+    #expect(Set(scan.trashConflicts) == [f.second,f.secondDRT])
+    #expect(try await f.db.lastTrashRestoreBatch()?.entries.count == 2)
+    #expect(try await f.db.prepareTrashRestore()?.canMove == false)
+    let replacement = f.destination.appending(path: "replacement-parent", directoryHint: .isDirectory)
+    try FileManager.default.moveItem(at: parent, to: replacement)
+    try FileManager.default.moveItem(at: held, to: parent)
+    for receipt in moved.moved {
+        try FileManager.default.moveItem(at: replacement.appending(path: receipt.original.file.lastPathComponent), to: receipt.original.file)
+    }
+    #expect(try await f.db.scan(.works).items.first { $0.id == f.work }?.versions.map(\.id) == [f.work,f.short])
+    #expect(try await f.db.lastTrashRestoreBatch() == nil)
+}

@@ -79,7 +79,7 @@ extension Catalog {
         let marks = try trashMarkers(at: file.path)
         guard !marks.isEmpty else { return true }
         guard let actual = try? TrashFileIdentity.read(file) else { return false }
-        return marks.allSatisfy { $0.original.samePersistedOriginal(as: actual) }
+        return marks.allSatisfy { $0.original.matchesRestoredOriginal(actual) }
     }
 
     /// 正常走査中、同じ場所へ同一の原本が戻ったものだけ復元済みにする。
@@ -91,7 +91,7 @@ extension Catalog {
         var restored = [TrashMarker]()
         var conflicts = [String: URL]()
         for mark in marks where found.contains(mark.file.path) {
-            if let actual = try? TrashFileIdentity.read(mark.file), mark.original.samePersistedOriginal(as: actual) {
+            if let actual = try? TrashFileIdentity.read(mark.file), mark.original.matchesRestoredOriginal(actual) {
                 restored.append(mark)
             } else {
                 conflicts[mark.file.path] = mark.file
@@ -122,7 +122,7 @@ extension Catalog {
         var reconciled = Set<String>()
         for marker in restored {
             guard let actual = try? TrashFileIdentity.read(marker.file),
-                  marker.original.samePersistedOriginal(as: actual) else { throw CocoaError(.fileReadUnknown) }
+                  marker.original.matchesRestoredOriginal(actual) else { throw CocoaError(.fileReadUnknown) }
             reconciled.insert(marker.file.path)
             if let operation = marker.operation {
                 _ = try db.query("DELETE FROM trash_intents WHERE asset=? AND role=? AND path=? AND operation=?",
@@ -136,7 +136,7 @@ extension Catalog {
             let remaining = batch.entries.filter { entry in
                 let file = entry.receipt.original.file
                 guard reconciled.contains(file.path), let actual = try? TrashFileIdentity.read(file) else { return true }
-                return !entry.receipt.original.samePersistedOriginal(as: actual)
+                return !entry.receipt.original.matchesRestoredOriginal(actual)
             }
             if remaining != batch.entries { try storeLastTrashBatch(TrashRestoreBatch(operation: batch.operation, entries: remaining)) }
         }
@@ -166,7 +166,7 @@ extension Catalog {
         var restored: [TrashMarker] = [], conflicts = Set<URL>()
         for marker in try trashMarkers() where marker.library == .works {
             guard folders.owner(of: marker.file.path) == nil || state == .ready else { continue }
-            if let actual = try? TrashFileIdentity.read(marker.file), marker.original.samePersistedOriginal(as: actual) {
+            if let actual = try? TrashFileIdentity.read(marker.file), marker.original.matchesRestoredOriginal(actual) {
                 restored.append(marker)
             } else if !TrashFileIdentity.missing(marker.file) {
                 conflicts.insert(marker.file)
