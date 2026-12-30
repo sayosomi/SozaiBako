@@ -266,7 +266,7 @@ func workTrashMarkerMigrationV6() async throws {
     #expect(try await fromBackup.trashMarkers().count == 2)
     #expect(try await fromBackup.scan(.materials).items.isEmpty)
     let reopened = try Catalog(locations: tmp.locations)
-    #expect(try connection.query("PRAGMA user_version") { sqlite3_column_int($0, 0) } == [7])
+    #expect(try connection.query("PRAGMA user_version") { sqlite3_column_int($0, 0) } == [8])
     #expect(try await reopened.trashMarkers().count == 2)
     #expect(try await reopened.trashMarkers().filter { $0.operation != nil }.count == 1)
     #expect(try await reopened.scan(.materials).items.isEmpty)
@@ -312,4 +312,67 @@ func workTrashReceiptFailure() async throws {
     #expect(restored.versions.map(\.id) == [f.work,f.short])
     #expect(try await reopened.trashMarkers().isEmpty)
     #expect(try await reopened.detectExports {}.changed.isEmpty)
+}
+
+@Test("選択版と作品全体の直前の実移動を復元し、管理外付属と履歴を維持")
+func restoreWorkScopes() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let f = try await workTrashFixture(tmp)
+    let before = try await f.db.versionList()
+    let narrow = try await f.db.prepareTrash([.version(work: f.work, version: f.short)])
+    let first = try await f.db.executeTrashAndScan(narrow, in: .works, confirmed: true) { fakeWorkTrash($0, in: f.destination) }
+    #expect(first.result.moved.count == 2)
+    let firstRestore = try #require(try await f.db.prepareTrashRestore())
+    #expect(firstRestore.items.count == 2)
+    let restored = try await f.db.restoreTrashAndScan(firstRestore, confirmed: true)
+    #expect(restored.result.outcome == .completed && restored.result.restoredCount == 2)
+    #expect(restored.scans[.works]?.items.first { $0.id == f.work }?.versions.map(\.id) == [f.work,f.short])
+    let wide = try await f.db.prepareTrash([.work(f.work), .candidate(f.candidate)])
+    let moved = try await f.db.executeTrashAndScan(wide, in: .works, confirmed: true) { fakeWorkTrash($0, in: f.destination) }
+    #expect(moved.result.moved.count == 7)
+    let reopened = try Catalog(locations: tmp.locations)
+    let plan = try #require(try await reopened.prepareTrashRestore())
+    #expect(plan.items.count == 7)
+    let refresh = try await reopened.restoreTrashAndScan(plan, confirmed: true)
+    #expect(refresh.result.outcome == .completed && refresh.result.restoredCount == 7)
+    #expect(refresh.scans[.works]?.items.first { $0.id == f.work }?.work == f.info)
+    #expect(refresh.scans[.works]?.items.contains { $0.id == f.candidate && $0.work == nil } == true)
+    #expect(refresh.scans[.works]?.items.contains { $0.id == f.other } == true)
+    #expect(try await reopened.detectExports {}.changed.isEmpty)
+    #expect(try await reopened.versionList() == before)
+    #expect(try await reopened.trashMarkers().isEmpty)
+    #expect(FileManager.default.fileExists(atPath: f.project.path) && FileManager.default.fileExists(atPath: f.source.file.path))
+    #expect(try await reopened.lastTrashRestoreBatch() == nil)
+}
+
+@Test("管理外の版も置き換えられた親へ戻した原本は復元済みにせず台帳を守る")
+func restoreExternalWorkIntoReplacedParent() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let f = try await workTrashFixture(tmp)
+    let plan = try await f.db.prepareTrash([.version(work: f.work, version: f.short)])
+    let moved = try await f.db.executeTrash(plan, confirmed: true) { fakeWorkTrash($0, in: f.destination) }
+    try #require(moved.moved.count == 2)
+    let parent = f.second.deletingLastPathComponent()
+    let held = f.destination.appending(path: "old-parent", directoryHint: .isDirectory)
+    try FileManager.default.moveItem(at: parent, to: held)
+    try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
+    for receipt in moved.moved {
+        try FileManager.default.moveItem(at: receipt.destination.file, to: receipt.original.file)
+        #expect(try receipt.original.samePersistedOriginal(as: TrashFileIdentity.read(receipt.original.file)))
+    }
+    let scan = try await f.db.scan(.works)
+    #expect(scan.items.first { $0.id == f.work }?.versions.map(\.id) == [f.work])
+    #expect(Set(scan.trashConflicts) == [f.second,f.secondDRT])
+    #expect(try await f.db.lastTrashRestoreBatch()?.entries.count == 2)
+    #expect(try await f.db.prepareTrashRestore()?.canMove == false)
+    let replacement = f.destination.appending(path: "replacement-parent", directoryHint: .isDirectory)
+    try FileManager.default.moveItem(at: parent, to: replacement)
+    try FileManager.default.moveItem(at: held, to: parent)
+    for receipt in moved.moved {
+        try FileManager.default.moveItem(at: replacement.appending(path: receipt.original.file.lastPathComponent), to: receipt.original.file)
+    }
+    #expect(try await f.db.scan(.works).items.first { $0.id == f.work }?.versions.map(\.id) == [f.work,f.short])
+    #expect(try await f.db.lastTrashRestoreBatch() == nil)
 }

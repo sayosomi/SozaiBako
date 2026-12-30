@@ -264,7 +264,7 @@ func trashMarkerMigration() async throws {
     let item = try #require(try await reopened.scan(.materials).items.first)
     #expect(item.id == id && item.note == "old metadata")
     #expect(try await reopened.trashMarkers().isEmpty)
-    #expect(try Database(file: ledger, readOnly: true).query("PRAGMA user_version") { sqlite3_column_int($0, 0) } == [7])
+    #expect(try Database(file: ledger, readOnly: true).query("PRAGMA user_version") { sqlite3_column_int($0, 0) } == [8])
 }
 
 @Test("移動先の記録保存失敗後も確定済みの移動前記録で再走査・再起動から別原本を保護")
@@ -492,15 +492,52 @@ func trashRemountedVolumeIdentity(_ area: Library) async throws {
     try detach(mount); mountAttached = false
     try attach(b, at: filler); fillerAttached = true
     try attach(a, at: mount); mountAttached = true
-    try FileManager.default.moveItem(at: receipt.destination.file, to: body)
+    let remounted = try TrashFileIdentity.read(receipt.destination.file)
+    try #require(receipt.original.object.device != remounted.object.device, "実際のデバイス番号変更が必要")
+    let restore = try #require(try await reopened.prepareTrashRestore())
+    #expect(restore.canMove)
+    let refresh = try await reopened.restoreTrashAndScan(restore, confirmed: true)
+    #expect(refresh.result.outcome == .completed && refresh.result.restoredCount == 1)
     let restored = try TrashFileIdentity.read(body)
-    try #require(receipt.original.object.device != restored.object.device, "実際のデバイス番号変更が必要")
     #expect(!receipt.original.sameOriginal(as: restored))
     #expect(receipt.original.samePersistedOriginal(as: restored))
+    var legacy = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(receipt.original)) as? [String: Any])
+    legacy.removeValue(forKey: "parentVolumes")
+    let oldParentProof = try JSONDecoder().decode(TrashFileIdentity.self, from: JSONSerialization.data(withJSONObject: legacy))
+    #expect(oldParentProof.matchesRestoredOriginal(restored))
     var oldRecord = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(receipt.original)) as? [String: Any])
     oldRecord.removeValue(forKey: "volumeUUID")
     let withoutUUID = try JSONDecoder().decode(TrashFileIdentity.self, from: JSONSerialization.data(withJSONObject: oldRecord))
     #expect(!withoutUUID.samePersistedOriginal(as: restored))
     #expect(try await reopened.scan(area).items.first?.id == item.id)
     #expect(try await reopened.trashMarkers().isEmpty)
+}
+
+@Test("撮影テイク一式の直前移動を戻し、別の撮影テイクを触らず登録と個別情報を保持")
+func restoreFootageGroup() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, _, destination) = try await fixture(tmp)
+    let root = tmp.root.appending(path: "footage", directoryHint: .isDirectory)
+    let a = root.appending(path: "A001.mp4"), b = root.appending(path: "A002.mp4")
+    try await makeMovie(a, vertical: false)
+    try await makeMovie(b, vertical: true)
+    _ = try tmp.file("footage/A001M01.XML")
+    let before = try await db.scan(.footage)
+    let item = try #require(before.items.first { $0.file.lastPathComponent == "A001.mp4" })
+    let other = try #require(before.items.first { $0.file.lastPathComponent == "A002.mp4" })
+    try await db.update(id: item.id, source: "", note: "individual")
+    _ = try await db.toggleFavorite(id: item.id)
+    _ = try await db.toggleRejected(id: item.id)
+    let plan = try await db.prepareTrash([.asset(.footage,item.id)])
+    let moved = try await db.executeTrashAndScan(plan, in: .footage, confirmed: true) { substitute($0, to: destination) }
+    #expect(moved.result.moved.count == 2 && moved.scan?.items.map(\.id) == [other.id])
+    let restore = try #require(try await db.prepareTrashRestore())
+    let refresh = try await db.restoreTrashAndScan(restore, confirmed: true)
+    #expect(refresh.result.outcome == .completed && refresh.result.restoredCount == 2)
+    let actual = try #require(refresh.scans[.footage]?.items.first { $0.id == item.id })
+    #expect(actual.favorite && actual.take?.rejected == true && actual.note == "individual")
+    #expect(actual.companions == item.companions)
+    #expect(refresh.scans[.footage]?.items.contains { $0.id == other.id } == true)
+    #expect(try await db.trashMarkers().isEmpty)
 }

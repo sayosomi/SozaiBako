@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import SQLite3
 
@@ -102,6 +103,8 @@ public actor Catalog {
     let trashAuthority = UUID()
     public nonisolated let locations: StorageLocations
     let db: Database
+    let trashLedgerParent: TrashObjectIdentity?
+    let trashLedgerFile: TrashObjectIdentity?
 
     public init(locations: StorageLocations = .standard) throws {
         guard !FileManager.default.fileExists(atPath: locations.support.appending(path: "Restore.json").path),
@@ -110,7 +113,15 @@ public actor Catalog {
         else { throw BackupError.incomplete }
         self.locations = locations
         try FileManager.default.createDirectory(at: locations.support, withIntermediateDirectories: true)
-        let connection = try Database(file: locations.support.appending(path: "Library.sqlite"))
+        let ledger = locations.support.appending(path: "Library.sqlite")
+        let connection = try Database(file: ledger)
+        var directory = stat(), file = stat()
+        // 別名や特殊な保存先が検証できなくても、従来の台帳読取までは停止しない。
+        // 破壊的な移動だけは同じ台帳の実体が確認できる場合に限定する。
+        trashLedgerParent = stat(locations.support.path, &directory) == 0 && directory.st_mode & S_IFMT == S_IFDIR
+            ? TrashObjectIdentity(directory) : nil
+        trashLedgerFile = lstat(ledger.path, &file) == 0 && file.st_mode & S_IFMT == S_IFREG
+            ? TrashObjectIdentity(file) : nil
         // 最後のテーブル作成まで一括で確定。途中で失敗した場合は接続の解放時にロールバックする。
         try connection.execute("BEGIN IMMEDIATE")
         let version = try connection.query("PRAGMA user_version") { sqlite3_column_int($0, 0) }.first
@@ -141,7 +152,7 @@ public actor Catalog {
                 ALTER TABLE assets ADD COLUMN acquired TEXT NOT NULL DEFAULT '';
                 PRAGMA user_version = 3;
                 """)
-        case 3, 4, 5, 6, 7: break
+        case 3, 4, 5, 6, 7, 8: break
         default: throw CatalogError.unsupportedVersion
         }
         if version == 4 {
@@ -218,7 +229,13 @@ public actor Catalog {
                 path TEXT NOT NULL, original TEXT NOT NULL, operation TEXT NOT NULL, PRIMARY KEY(asset,role,path)
             );
             CREATE INDEX IF NOT EXISTS trash_intents_path ON trash_intents(path);
-            PRAGMA user_version = 7;
+            CREATE TABLE IF NOT EXISTS trash_last_batch (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1), operation TEXT NOT NULL, batch TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS trash_last_attempt (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1), operation TEXT NOT NULL
+            );
+            PRAGMA user_version = 8;
             INSERT OR IGNORE INTO versions(id,work) SELECT id,id FROM works;
             """)
         if version == 6 {

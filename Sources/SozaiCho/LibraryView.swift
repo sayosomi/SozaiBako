@@ -115,6 +115,9 @@ struct LibraryView: View {
         .sheet(item: $model.trashSession) { session in
             TrashConfirmation(model: model, session: session)
         }
+        .sheet(item: $model.restoreTrashSession) { session in
+            RestoreTrashConfirmation(model: model, session: session)
+        }
         .sheet(item: $model.versionSession) { session in
             VersionEditor(model: model, session: session)
         }
@@ -194,7 +197,7 @@ struct LibraryView: View {
 
     private func perform(_ action: KeyAction) {
         guard model.registration == nil, model.appearances == nil, model.licenseTarget == nil, model.historyWork == nil,
-              model.info == nil, model.tags == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, model.trashSession == nil,
+              model.info == nil, model.tags == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, model.trashSession == nil, model.restoreTrashSession == nil,
               !model.setup, !keys.editing, !sidebarSettings.editing else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
@@ -1274,13 +1277,19 @@ struct LibraryView: View {
                         panel.details = false
                         input.transferBreakdown = nil
                         Task { await model.prepareSelectedTrash() }
-                    }
+                    }.disabled(!model.canPrepareTrash)
+                    Button("直前の移動を戻す…") {
+                        input.focused = false
+                        panel.details = false
+                        input.transferBreakdown = nil
+                        Task { await model.prepareRestoreTrash() }
+                    }.disabled(!model.canRestoreTrash)
                 } label: {
                     Image(systemName: "ellipsis.circle").frame(width: 25, height: 28)
                 }
                 .menuStyle(.borderlessButton).fixedSize()
                 .accessibilityLabel("選択中の原本の操作").help("ゴミ箱に入れる…")
-                .disabled(!model.canPrepareTrash)
+                .disabled(!model.canPrepareTrash && !model.canRestoreTrash)
             }
             Spacer()
             if !panel.compact {
