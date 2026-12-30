@@ -243,7 +243,7 @@ func footageCompanionMigration() async throws {
     let preserved = try #require(try await migrated.scan(.materials).items.first)
     #expect(preserved.id == id)
     #expect(preserved.companions.first { $0.role == .txt }?.choice == .excluded)
-    #expect(try Database(file: ledger, readOnly: true).query("PRAGMA user_version") { sqlite3_column_int($0, 0) } == [7])
+    #expect(try Database(file: ledger, readOnly: true).query("PRAGMA user_version") { sqlite3_column_int($0, 0) } == [8])
     let restoredParent = b.locations.support.deletingLastPathComponent()
     try fm.createDirectory(at: restoredParent, withIntermediateDirectories: true)
     try Catalog.restore(from: backup, into: restoredParent)

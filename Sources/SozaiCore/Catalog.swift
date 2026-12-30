@@ -141,7 +141,7 @@ public actor Catalog {
                 ALTER TABLE assets ADD COLUMN acquired TEXT NOT NULL DEFAULT '';
                 PRAGMA user_version = 3;
                 """)
-        case 3, 4, 5, 6, 7: break
+        case 3, 4, 5, 6, 7, 8: break
         default: throw CatalogError.unsupportedVersion
         }
         if version == 4 {
@@ -218,7 +218,13 @@ public actor Catalog {
                 path TEXT NOT NULL, original TEXT NOT NULL, operation TEXT NOT NULL, PRIMARY KEY(asset,role,path)
             );
             CREATE INDEX IF NOT EXISTS trash_intents_path ON trash_intents(path);
-            PRAGMA user_version = 7;
+            CREATE TABLE IF NOT EXISTS trash_last_batch (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1), operation TEXT NOT NULL, batch TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS trash_last_attempt (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1), operation TEXT NOT NULL
+            );
+            PRAGMA user_version = 8;
             INSERT OR IGNORE INTO versions(id,work) SELECT id,id FROM works;
             """)
         if version == 6 {

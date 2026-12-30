@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 
 /// OS の結果をそのまま渡す。エラーと移動先が同時に返った場合も実体を照合する。
 struct TrashMoveOutcome: Sendable {
@@ -44,22 +45,29 @@ extension Catalog {
         // 移動前の同一性を別の確定済みトランザクションに保存する。移動中の異常終了や
         // 受領証の保存失敗後でも、別の原本に旧 ID を渡さない。
         let operation = UUID().uuidString
+        let previousAttempt = try lastTrashAttempt()
+        var attemptCommitted = false
         do {
             let intentCount = try recordTrashIntent(plan, operation: operation)
             if intentCount > 0 {
+                try setLastTrashAttempt(operation)
                 try db.execute("COMMIT")
+                attemptCommitted = true
                 try db.execute("BEGIN IMMEDIATE")
                 // 確定→再ロックの間に他の接続が走査した場合、意図が消えていれば停止。
                 // 意図が残った場合も他の台帳・原本の変化をすべて再照合する。
                 references.removeAll()
-                guard try trashMarkers().filter({ $0.operation == operation }).count == intentCount,
+                guard try lastTrashAttempt() == operation,
+                      try trashMarkers().filter({ $0.operation == operation }).count == intentCount,
                       try buildTrashPlan(plan.targets, references: &references, ignoringIntent: operation) == plan
                 else {
+                    try? recoverLastTrashFinalization(operation, previousAttempt: previousAttempt, entries: [])
                     return TrashResult(outcome: .blocked, files: results,
                         issues: [TrashIssue(nil, "対象または移動前の記録が変わりました。再確認してください。")])
                 }
             }
         } catch {
+            if attemptCommitted { try? recoverLastTrashFinalization(operation, previousAttempt: previousAttempt, entries: []) }
             return TrashResult(outcome: .blocked, files: results,
                 issues: [TrashIssue(nil, "移動前の原本の記録を確定できませんでした。ファイルは移動していません。")])
         }
@@ -69,6 +77,7 @@ extension Catalog {
         }.sorted { $0.file.path < $1.file.path }
         var failures: [TrashIssue] = []
         var recordingFailed = false
+        var uncertainMove = false
         var movedPaths = Set<String>()
         for index in plan.identities.indices {
             guard (try? folders()) == plan.folders else {
@@ -131,13 +140,33 @@ extension Catalog {
                 results[index] = TrashFileResult(file: source.file,
                     status: .failed(message: problem, reportedDestination: outcome.destination))
                 failures.append(TrashIssue(source.file, problem))
+                // OS の返した場所が不明でも、原本が元にあると確認できれば全件失敗。
+                // 原本の行方も不明なら古い別操作を直前の復元として提供しない。
+                uncertainMove = !source.matchesCurrent()
                 break
             }
         }
-        // ファイル操作済みの受領証は台帳保存が失敗しても結果から失わない。
-        if !movedPaths.isEmpty {
-            do { try db.execute("COMMIT") }
+        let entries = plan.restoreEntries(from: results)
+        // 最終の受領証と直前操作の対象を同じ transaction で確定する。台帳側の失敗後も
+        // 実移動の受領証が判明していれば、別取引で直前操作を確定して古い操作を出さない。
+        if entries.isEmpty && uncertainMove {
+            failures.append(TrashIssue(nil, "原本の移動結果が未確認です。Finder で確認してください。過去の別操作への復元は保留します。"))
+            return TrashResult(outcome: .failed, files: results, issues: failures, recordingFailed: recordingFailed)
+        }
+        do {
+            if sqlite3_get_autocommit(db.handle) != 0 {
+                try recoverLastTrashFinalization(operation, previousAttempt: previousAttempt, entries: entries)
+            } else {
+                try finalizeLastTrash(operation, previousAttempt: previousAttempt, entries: entries)
+                try db.execute("COMMIT")
+            }
+        } catch {
+            do { try recoverLastTrashFinalization(operation, previousAttempt: previousAttempt, entries: entries) }
             catch {
+                recordingFailed = true
+                failures.append(TrashIssue(nil, "直前の移動結果を保存できませんでした。過去の別操作への復元は保留します。"))
+            }
+            if !entries.isEmpty {
                 recordingFailed = true
                 failures.append(TrashIssue(nil, "移動の記録を台帳に確定できませんでした。"))
             }

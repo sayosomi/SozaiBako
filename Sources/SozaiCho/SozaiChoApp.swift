@@ -178,7 +178,8 @@ final class LibraryModel: ObservableObject {
     @Published var dragFailureReason: String?
     @Published var enlarged: Asset?
     @Published var trashSession: TrashSession?
-    private(set) var lastTrashReceipts: [TrashReceipt] = []
+    @Published private(set) var lastTrashBatch: TrashRestoreBatch?
+    @Published var restoreTrashSession: RestoreTrashSession?
     @Published private(set) var repeated = TagEdit()
     @Published private(set) var undoStack: [(receipt: EditReceipt, previous: TagEdit, label: String)] = []
     @Published var editMessage: String?
@@ -452,7 +453,7 @@ final class LibraryModel: ObservableObject {
     }
 
     var canPrepareTrash: Bool {
-        !busy && trashSession == nil && catalog != nil &&
+        !busy && trashSession == nil && restoreTrashSession == nil && catalog != nil &&
             TrashSelection(library: library, selection: selection, visible: visible, activeVersions: activeVersions) != nil
     }
 
@@ -509,7 +510,7 @@ final class LibraryModel: ObservableObject {
         do {
             let refresh = try await catalog.executeTrashAndScan(session.plan, in: session.request.library, confirmed: true)
             let moved = refresh.result.movedAssetIDs(in: session.plan)
-            if !refresh.result.moved.isEmpty { lastTrashReceipts = refresh.result.moved }
+            lastTrashBatch = try? await catalog.lastTrashRestoreBatch()
             revision += 1
             if let scan = refresh.scan {
                 results[session.request.library] = scan
@@ -521,6 +522,45 @@ final class LibraryModel: ObservableObject {
             session.refresh = refresh
             errorMessage = refresh.refreshError
         } catch { session.error = "ゴミ箱への移動処理を開始できませんでした。接続と台帳を確認してください。" }
+    }
+
+    var canRestoreTrash: Bool {
+        !busy && trashSession == nil && restoreTrashSession == nil && catalog != nil && lastTrashBatch != nil
+    }
+
+    func prepareRestoreTrash() async {
+        guard canRestoreTrash, let catalog else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            if let plan = try await catalog.prepareTrashRestore() {
+                restoreTrashSession = RestoreTrashSession(plan: plan)
+            } else {
+                lastTrashBatch = nil
+                errorMessage = "戻せる直前の移動記録がありません。"
+            }
+        } catch { errorMessage = "直前の移動記録を確認できませんでした。" }
+    }
+
+    func confirmRestoreTrash(_ session: RestoreTrashSession) async {
+        guard !busy, restoreTrashSession === session, !session.executing, session.refresh == nil,
+              session.plan.canExecute, let catalog else { return }
+        preview.stop()
+        enlarged = nil
+        busy = true
+        session.executing = true
+        defer { busy = false; session.executing = false }
+        do {
+            let refresh = try await catalog.restoreTrashAndScan(session.plan, confirmed: true)
+            revision += 1
+            for (area, scan) in refresh.scans { results[area] = scan }
+            lastTrashBatch = try? await catalog.lastTrashRestoreBatch()
+            session.refresh = refresh
+            errorMessage = refresh.refreshErrors.isEmpty ? nil : "一部の画面を再読み込みできませんでした。接続を確認してください。"
+        } catch {
+            lastTrashBatch = try? await catalog.lastTrashRestoreBatch()
+            session.error = "復元を開始できませんでした。接続と台帳を確認してください。"
+        }
     }
 
     private func removeMovedFromDraft(_ moved: Set<Int64>) {
@@ -554,7 +594,7 @@ final class LibraryModel: ObservableObject {
     }
 
     func activateRow(_ id: Int64, compact: Bool, extend: Bool = false, toggle: Bool = false) {
-        guard trashSession == nil, visible.contains(where: { $0.id == id }) else { return }
+        guard trashSession == nil, restoreTrashSession == nil, visible.contains(where: { $0.id == id }) else { return }
         var next = selection
         preview.activateRow(id, in: visible, selection: &next, compact: compact, extend: extend,
                             toggle: toggle, original: original)
@@ -588,13 +628,13 @@ final class LibraryModel: ObservableObject {
     var selected: Asset? { selection.primary(in: chosen) }
 
     func togglePlayback() {
-        guard trashSession == nil, !selection.multiple, let selected, [.audio, .video].contains(MediaType(selected.file)) else { return }
+        guard trashSession == nil, restoreTrashSession == nil, !selection.multiple, let selected, [.audio, .video].contains(MediaType(selected.file)) else { return }
         preview.toggle(original(selected))
     }
 
     func enlargeSelection() {
         // ショートカットの登録時から選択が変わっている場合がある。
-        guard trashSession == nil, !selection.multiple, let selected, MediaType(selected.file) == .image else { return }
+        guard trashSession == nil, restoreTrashSession == nil, !selection.multiple, let selected, MediaType(selected.file) == .image else { return }
         enlarged = selected
     }
 
@@ -657,6 +697,7 @@ final class LibraryModel: ObservableObject {
         do {
             revision += 1
             results[library] = try await catalog.scan(library)
+            lastTrashBatch = try? await catalog.lastTrashRestoreBatch()
             if library == .works && checkExports { scheduleExports() }
             errorMessage = nil
         } catch {
@@ -681,6 +722,7 @@ final class LibraryModel: ObservableObject {
             observe()
             errorMessage = nil
             results[.materials] = try await database.scan(.materials)
+            lastTrashBatch = try? await database.lastTrashRestoreBatch()
         } catch {
             errorMessage = "台帳またはフォルダ設定を読み込めませんでした。保存先を確認してください。"
         }

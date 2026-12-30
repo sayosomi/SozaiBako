@@ -2,7 +2,7 @@ import Foundation
 import SQLite3
 
 /// 移動前に確定した原本と、実際に移動できた原本を台帳を残したまま保護する。
-/// アプリ内の復元操作・直前の移動履歴の管理はここでは行わない。
+/// 直前の移動バッチは TrashLastBatch で管理する。
 private struct TrashMarkerKey: Hashable {
     let asset: Int64
     let role: TrashRole
@@ -119,9 +119,11 @@ extension Catalog {
 
     /// 登録・関連更新まで同じ原本であることを再確認する。移動の印はこの確認まで残す。
     func finishTrashReconciliation(_ restored: [TrashMarker]) throws {
+        var reconciled = Set<String>()
         for marker in restored {
             guard let actual = try? TrashFileIdentity.read(marker.file),
                   marker.original.samePersistedOriginal(as: actual) else { throw CocoaError(.fileReadUnknown) }
+            reconciled.insert(marker.file.path)
             if let operation = marker.operation {
                 _ = try db.query("DELETE FROM trash_intents WHERE asset=? AND role=? AND path=? AND operation=?",
                                  [String(marker.asset), marker.role.rawValue, marker.file.path, operation]) { _ in () }
@@ -129,6 +131,14 @@ extension Catalog {
                 _ = try db.query("DELETE FROM trash_markers WHERE asset=? AND role=? AND path=?",
                                  [String(marker.asset), marker.role.rawValue, marker.file.path]) { _ in () }
             }
+        }
+        if !reconciled.isEmpty, let batch = try lastTrashRestoreBatch() {
+            let remaining = batch.entries.filter { entry in
+                let file = entry.receipt.original.file
+                guard reconciled.contains(file.path), let actual = try? TrashFileIdentity.read(file) else { return true }
+                return !entry.receipt.original.samePersistedOriginal(as: actual)
+            }
+            if remaining != batch.entries { try storeLastTrashBatch(TrashRestoreBatch(operation: batch.operation, entries: remaining)) }
         }
     }
 
