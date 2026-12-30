@@ -135,8 +135,14 @@ struct VersionControls: View {
     }
 
     private func reveal(_ file: URL) -> some View {
-        Button { NSWorkspace.shared.activateFileViewerSelecting([file]) } label: {
+        let kind: DetailFileKind = model.original(item) == file ? .body : .candidate(.drt)
+        return Button { model.revealDetailFile(item, file: file, kind: kind) } label: {
             Label(file.lastPathComponent, systemImage: "folder").foregroundStyle(colors.blue)
         }.help(file.path)
+            .contextMenu {
+                if let menu = model.detailFileMenu(item, file: file, kind: kind) {
+                    FileMenuRows(presentation: menu)
+                }
+            }
     }
 }

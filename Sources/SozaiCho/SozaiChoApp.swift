@@ -177,6 +177,8 @@ final class LibraryModel: ObservableObject {
     @Published var dragFailed = false
     @Published var dragFailureReason: String?
     @Published var enlarged: Asset?
+    @Published var applicationOpenSession: ApplicationOpenSession?
+    @Published private(set) var fileOpeningNotice: String?
     @Published var trashSession: TrashSession?
     @Published private(set) var lastTrashBatch: TrashRestoreBatch?
     @Published var restoreTrashSession: RestoreTrashSession?
@@ -451,6 +453,27 @@ final class LibraryModel: ObservableObject {
         dragFailed = false
         dragFailureReason = nil
     }
+
+    func reportFileActionError(_ message: String?) { errorMessage = message }
+    func dismissFileOpeningNotice() { fileOpeningNotice = nil }
+
+    func executeFileOpening(_ plan: FileOpeningPlan, mode: FileOpeningMode, validate: () -> Bool) async {
+        guard !busy, validate() else {
+            reportFileActionError("表示中の原本または関連が変わりました。改めて確認してください。")
+            return
+        }
+        busy = true
+        defer { busy = false }
+        let report = await plan.perform(mode, using: MacFileOpeningWorkspace())
+        if report.failures.isEmpty { fileOpeningNotice = nil }
+        else {
+            let prefix = mode == .finder ? "Finder への表示依頼" : "アプリで開く"
+            // 外部アプリから戻って自動再読み込みされても、部分失敗を見落とさない。
+            fileOpeningNotice = "\(prefix)：\(report.succeeded)/\(report.results.count) 件。 " +
+                report.failures.map { $0.file.lastPathComponent + "：" + ($0.error ?? "") }.joined(separator: "／")
+        }
+    }
+
 
     var canPrepareTrash: Bool {
         !busy && trashSession == nil && restoreTrashSession == nil && catalog != nil &&

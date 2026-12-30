@@ -216,11 +216,17 @@ struct WorkDetails: View {
                 Label(url.lastPathComponent + " · 復元待ち", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(colors.warning).help(url.path)
             } else {
+                let kind: DetailFileKind = item.work == nil ? (url == item.file ? .body : .candidate(.drt)) : .workAttachment
                 Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                    model.revealDetailFile(item, file: url, kind: kind)
                 } label: {
                     Label(url.lastPathComponent, systemImage: "folder").foregroundStyle(colors.blue)
                 }.help(url.path)
+                    .contextMenu {
+                        if let menu = model.detailFileMenu(item, file: url, kind: kind) {
+                            FileMenuRows(presentation: menu)
+                        }
+                    }
             }
         }
     }

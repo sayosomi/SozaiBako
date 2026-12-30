@@ -27,6 +27,7 @@ private final class SearchInput: ObservableObject {
     @Published var focused = false
     @Published var cursor = 0
     @Published var transferBreakdown: Bool? = nil
+    @Published var relatedFocus: UUID?
 }
 
 struct LibraryView: View {
@@ -111,6 +112,9 @@ struct LibraryView: View {
             if let catalog = model.catalog {
                 LicenseEditor(catalog: catalog, target: target) { Task { await model.reload() } }
             }
+        }
+        .sheet(item: $model.applicationOpenSession) { session in
+            ApplicationOpenPicker(model: model, session: session)
         }
         .sheet(item: $model.trashSession) { session in
             TrashConfirmation(model: model, session: session)
@@ -197,7 +201,7 @@ struct LibraryView: View {
 
     private func perform(_ action: KeyAction) {
         guard model.registration == nil, model.appearances == nil, model.licenseTarget == nil, model.historyWork == nil,
-              model.info == nil, model.tags == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, model.trashSession == nil, model.restoreTrashSession == nil,
+              model.info == nil, model.tags == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, model.applicationOpenSession == nil, model.trashSession == nil, model.restoreTrashSession == nil,
               !model.setup, !keys.editing, !sidebarSettings.editing else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
@@ -511,6 +515,70 @@ struct LibraryView: View {
                           toggle: modifiers.contains(.command))
     }
 
+    private func bodyFileMenu(_ row: Int64? = nil) -> FileMenuPresentation? {
+        guard !model.busy, model.applicationOpenSession == nil, model.trashSession == nil, model.restoreTrashSession == nil,
+              let request = BodyFileContext(library: model.library, row: row, selection: model.selection,
+                                            visible: model.visible, activeVersions: model.activeVersions) else { return nil }
+        let opening = model.fileOpeningPlan(request.files, library: request.library)
+        return FileMenuPresentation(title: request.title, actions: request.actions) { action in
+            guard let targets = model.fileContextTargets(request) else {
+                model.reportFileActionError("表示中の原本または選択中の版が変わりました。改めて確認してください。")
+                return
+            }
+            input.focused = false
+            input.transferBreakdown = nil
+            model.adoptFileContextTargets(targets)
+            switch action {
+            case .finder, .openDefault, .openWith:
+                model.runFileAction(action, plan: opening, validate: { model.fileContextTargets(request) != nil })
+            case .details:
+                showFileDetails(related: false)
+            case .editCompanions:
+                guard targets.count == 1, let item = targets.first else { return }
+                if item.library == .works, let version = model.version(for: item), item.work != nil {
+                    panel.details = false
+                    model.preview.stop()
+                    model.versionSession = VersionSession(item, version: version, items: model.items)
+                } else { showFileDetails(related: true) }
+            case .editInfo:
+                guard targets.count == 1, let item = targets.first else { return }
+                panel.details = false
+                if item.library == .works { model.editWork(item) }
+                else { model.editInfo() }
+            case .copySpeech:
+                guard targets.count == 1, let item = targets.first else { return }
+                Task { await model.copySpeech(item) }
+            case .trash:
+                panel.details = false
+                guard opening.unavailable.isEmpty else {
+                    model.reportFileActionError("原本が未接続・欠落、または変更されています。再読み込みして確認してください。")
+                    return
+                }
+                // 右クリック元の対象を固定した選択にして、既存の確認・共通移動処理だけを使う。
+                Task {
+                    guard model.fileContextTargets(request) != nil,
+                          model.chosen.map(\.id) == request.entries.map(\.asset),
+                          opening.unavailable.isEmpty else {
+                        model.reportFileActionError("表示中の選択または原本が変わりました。改めて確認してください。")
+                        return
+                    }
+                    await model.prepareSelectedTrash()
+                }
+            }
+        }
+    }
+
+    private func showFileDetails(related: Bool) {
+        sidebarSettings.searching = false
+        input.relatedFocus = related ? UUID() : nil
+        if panel.compact { panel.details = true } else { model.showsDetails = true }
+    }
+
+    @ViewBuilder
+    private func bodyMenuRows(_ item: Asset) -> some View {
+        if let menu = bodyFileMenu(item.id) { FileMenuRows(presentation: menu) }
+    }
+
     private func transferPlan(_ item: Asset? = nil) -> TransferPlan {
         TransferPlan(targets: model.selection.targets(from: item, in: model.visible), original: model.original)
     }
@@ -527,7 +595,7 @@ struct LibraryView: View {
             return transferPlan(item).bodies
         }, failure: { model.dragFailed = true }, click: { flags in
             if let item { activate(item, flags: flags) }
-        })
+        }, contextMenu: item.map { row in { bodyFileMenu(row.id) } })
     }
 
     private func transferHandle(_ inclusive: Bool, plan: TransferPlan) -> some View {
@@ -708,6 +776,7 @@ struct LibraryView: View {
                  multiple: model.selection.multiple, colors: colors,
                  preview: model.preview, revision: model.revision, drag: drag(item),
                  activate: { activate(item) }, select: { select(item) })
+            .contextMenu { bodyMenuRows(item) }
     }
 
     private var collection: some View {
@@ -822,6 +891,12 @@ struct LibraryView: View {
             if model.library == .materials && !model.pending.isEmpty {
                 RegistrationNotice(model: model, keys: keys, colors: colors)
             }
+            if let notice = model.fileOpeningNotice {
+                Button { model.dismissFileOpeningNotice() } label: {
+                    Label(notice, systemImage: "xmark.circle")
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                }.foregroundStyle(colors.warning)
+            }
             if let notice = model.intakeNotice {
                 Button { model.dismissIntakeNotice() } label: {
                     Label(notice, systemImage: "xmark.circle").font(.callout)
@@ -876,7 +951,7 @@ struct LibraryView: View {
                                     WorkCard(item: item, revision: model.revision, video: model.original(item),
                                              colors: colors, active: chosenIDs.contains(item.id), multiple: model.selection.multiple,
                                              preview: model.preview, drag: drag(item)) { activate(item) }
-                                        .id(item.id)
+                                        .contextMenu { bodyMenuRows(item) }.id(item.id)
                                 }
                             }
                             .scrollTargetLayout().background(scrollReference).padding(.bottom, 14)
@@ -896,10 +971,12 @@ struct LibraryView: View {
                                         SoundRow(item: item, active: chosenIDs.contains(item.id), multiple: model.selection.multiple, colors: colors,
                                                  preview: model.preview, revision: model.revision, drag: drag(item),
                                                  activate: { activate(item) }, select: { select(item) })
+                                            .contextMenu { bodyMenuRows(item) }
                                     } else if MediaType(item.file) == .video {
                                         VideoRow(item: item, active: chosenIDs.contains(item.id), multiple: model.selection.multiple, colors: colors,
                                                  preview: model.preview, revision: model.revision, drag: drag(item),
                                                  compact: panel.compact, activate: { activate(item) }, select: { select(item) })
+                                            .contextMenu { bodyMenuRows(item) }
                                     } else {
                                         row(item, active: chosenIDs.contains(item.id))
                                     }
@@ -983,6 +1060,7 @@ struct LibraryView: View {
         .accessibilityAddTraits(active ? .isSelected : [])
         .help(item.file.lastPathComponent)
         .overlay { drag(item) }
+        .contextMenu { bodyMenuRows(item) }
     }
 
     private func row(_ item: Asset, active: Bool) -> some View {
@@ -1012,6 +1090,7 @@ struct LibraryView: View {
         }
         .accessibilityAddTraits(active ? .isSelected : [])
         .overlay { drag(item) }
+        .contextMenu { bodyMenuRows(item) }
     }
 
     private func editLicense() {
@@ -1062,11 +1141,16 @@ struct LibraryView: View {
         }
     }
 
-    private func companionFileButton(_ file: URL) -> some View {
-        Button { NSWorkspace.shared.activateFileViewerSelecting([file]) } label: {
+    private func companionFileButton(_ file: URL, item: Asset, role: CompanionRole) -> some View {
+        Button { model.revealDetailFile(item, file: file, kind: .candidate(role)) } label: {
             Label(file.lastPathComponent, systemImage: "folder")
                 .lineLimit(1).truncationMode(.middle)
         }.help(file.lastPathComponent)
+            .contextMenu {
+                if let menu = model.detailFileMenu(item, file: file, kind: .candidate(role)) {
+                    FileMenuRows(presentation: menu)
+                }
+            }
     }
 
     private func companionDetails(_ item: Asset) -> some View {
@@ -1091,7 +1175,7 @@ struct LibraryView: View {
                     }
                     if relation.needsReview {
                         ForEach(relation.candidates, id: \.self) { file in
-                            companionFileButton(file).font(.caption)
+                            companionFileButton(file, item: item, role: relation.role).font(.caption)
                         }
                         if let file = relation.awaitingRestore {
                             Text("ゴミ箱からの復元待ち： " + file.lastPathComponent).font(.caption)
@@ -1118,6 +1202,7 @@ struct LibraryView: View {
     }
 
     private var details: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 Text(model.library.title + "の詳細").font(.headline)
@@ -1197,7 +1282,7 @@ struct LibraryView: View {
                     rule
                     if !item.companions.isEmpty {
                         if model.library == .materials { speechDetails(item) }
-                        companionDetails(item)
+                        companionDetails(item).id("file-context-companions")
                     }
                     if model.library == .materials {
                         materialField(.materialSource, "配布元 URL", "link", item.source)
@@ -1228,6 +1313,18 @@ struct LibraryView: View {
                 } else { Text("選択なし").foregroundStyle(colors.secondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(18)
+        }
+        .onAppear { focusCompanionDetails(proxy) }
+        .onChange(of: input.relatedFocus) { _, _ in focusCompanionDetails(proxy) }
+        }
+    }
+
+    private func focusCompanionDetails(_ proxy: ScrollViewProxy) {
+        guard let token = input.relatedFocus else { return }
+        DispatchQueue.main.async {
+            guard input.relatedFocus == token else { return }
+            proxy.scrollTo("file-context-companions", anchor: .top)
+            input.relatedFocus = nil
         }
     }
 
@@ -1271,25 +1368,21 @@ struct LibraryView: View {
                 let plan = transferPlan()
                 transferHandle(false, plan: plan)
                 transferHandle(true, plan: plan)
-                Menu {
-                    Button("ゴミ箱に入れる…", role: .destructive) {
-                        input.focused = false
-                        panel.details = false
-                        input.transferBreakdown = nil
-                        Task { await model.prepareSelectedTrash() }
-                    }.disabled(!model.canPrepareTrash)
-                    Button("直前の移動を戻す…") {
-                        input.focused = false
-                        panel.details = false
-                        input.transferBreakdown = nil
-                        Task { await model.prepareRestoreTrash() }
-                    }.disabled(!model.canRestoreTrash)
+                ContextMenuButton(enabled: !model.busy && !model.chosen.isEmpty,
+                                  presentation: { bodyFileMenu() })
+                    .frame(width: 25, height: 28)
+            }
+            if model.lastTrashBatch != nil {
+                Button {
+                    input.focused = false
+                    panel.details = false
+                    input.transferBreakdown = nil
+                    Task { await model.prepareRestoreTrash() }
                 } label: {
-                    Image(systemName: "ellipsis.circle").frame(width: 25, height: 28)
+                    Image(systemName: "arrow.uturn.backward.circle").frame(width: 25, height: 28)
                 }
-                .menuStyle(.borderlessButton).fixedSize()
-                .accessibilityLabel("選択中の原本の操作").help("ゴミ箱に入れる…")
-                .disabled(!model.canPrepareTrash && !model.canRestoreTrash)
+                .accessibilityLabel("直前の移動を戻す…").help("直前の移動を戻す…")
+                .disabled(!model.canRestoreTrash)
             }
             Spacer()
             if !panel.compact {
