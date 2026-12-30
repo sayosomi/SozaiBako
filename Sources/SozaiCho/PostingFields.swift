@@ -35,14 +35,14 @@ struct PostingFields: View {
             }
             HStack {
                 Text("クレジット表記").frame(width: 108, alignment: .leading)
-                let choice = patch.required ?? draft.commonRequired
                 ForEach([false, true], id: \.self) { required in
-                    Button(required ? "必要" : "不要") { patch.required = required }
-                        .buttonStyle(.bordered)
-                        .tint(choice == required ? .accentColor : .secondary)
-                        .accessibilityAddTraits(choice == required ? .isSelected : [])
+                    CreditRequirementButton(required: required, selected: draft.requiredChoice == required) {
+                        var next = draft
+                        next.chooseRequired(required)
+                        patch = next.patch
+                    }
                 }
-                if choice == nil { Text("混在").font(.caption).foregroundStyle(.secondary) }
+                if draft.requiredChoice == nil { Text("混在（未変更）").font(.caption).foregroundStyle(.secondary) }
             }
             if draft.showWording {
                 HStack {
@@ -59,5 +59,31 @@ struct PostingFields: View {
             if !patch.isEmpty { Button("投稿用項目の変更を取り消す") { patch = PostingPatch() }.font(.caption) }
             Divider()
         }
+    }
+}
+
+/// 選択色だけに頼らず、チェックと背景で現在の要否を示す。
+struct CreditRequirementButton: View {
+    let required: Bool
+    let selected: Bool
+    let choose: () -> Void
+
+    private var title: String { required ? "必要" : "不要" }
+
+    var body: some View {
+        Button(action: choose) {
+            Label(title, systemImage: selected ? "checkmark.circle.fill" : "circle")
+                .fontWeight(selected ? .semibold : .regular)
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(selected ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5)
+                    .strokeBorder(selected ? Color.accentColor : Color.secondary.opacity(0.35), lineWidth: selected ? 2 : 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("クレジット表記 " + title)
+        .accessibilityValue(selected ? "選択中" : "未選択")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

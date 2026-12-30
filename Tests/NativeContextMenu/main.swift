@@ -1,5 +1,6 @@
 import AppKit
 import SozaiCore
+import SwiftUI
 
 @main
 @MainActor
@@ -158,7 +159,48 @@ struct NativeContextMenuCheck {
         let restoredGroup = try await db.materialGroups()
         precondition(restoredGroup == [original])
         print("PASS native expanded individual removal is immediate and undo restores")
-
-
+        // Both collapsed material selection and multi-footage use one native information action.
+        let footage = root.appending(path: "footage", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: footage, withIntermediateDirectories: true)
+        for name in ["one.mp4", "two.mov"] {
+            try Data("synthetic".utf8).write(to: footage.appending(path: name))
+        }
+        try folders.choose(footage, for: .footage); try await db.save(folders)
+        let shots = try await db.scan(.footage).items
+        precondition(shots.count == 2)
+        var shotSelection = AssetSelection()
+        shotSelection.setMultiple(true, in: shots); shotSelection.selectGroup(shots)
+        let shotRequest = BodyFileContext(library: .footage, selection: shotSelection, visible: shots)!
+        let currentGroupedScan = try await db.scan(.materials)
+        let currentGrouped = MaterialGroupProjection(items: currentGroupedScan.items, groups: currentGroupedScan.materialGroups, query: LibraryQuery())
+        selection.selectGroup(currentGrouped.rows)
+        let groupRequest = BodyFileContext(library: .materials, selection: selection, visible: currentGrouped.rows, projection: currentGrouped)!
+        for (request, expectedCount) in [(shotRequest, 2), (groupRequest, 3)] {
+            var commands: [FileContextAction] = []
+            let menu = FileMenuPresentation(title: request.title, actions: request.actions) { commands.append($0) }.nativeMenu()
+            let entries = menu.items.filter { $0.title == FileContextAction.editInfo.rawValue }
+            precondition(request.entries.count == expectedCount && entries.count == 1)
+            precondition(NSApp.sendAction(entries[0].action!, to: entries[0].target, from: entries[0]))
+            await Task.yield()
+            precondition(commands == [.editInfo])
+            precondition(KeyAction.materialInfo.materialDetail(in: request.library, count: expectedCount) == .edit(.title))
+            precondition(KeyAction.materialLicense.materialDetail(in: request.library, count: expectedCount) == .license)
+        }
+        print("PASS native grouped and multi-footage selection expose one information edit; E/L retain routes")
+        // Render the production SwiftUI control, without opening a window or actual app.
+        for scheme in [ColorScheme.light, .dark] {
+            for required in [false, true] {
+                func rendered(_ selected: Bool) -> Data? {
+                    let renderer = ImageRenderer(content:
+                        CreditRequirementButton(required: required, selected: selected, choose: {})
+                            .frame(width: 100, height: 40)
+                            .environment(\.colorScheme, scheme))
+                    return renderer.cgImage?.dataProvider?.data as Data?
+                }
+                let selected = rendered(true), unselected = rendered(false)
+                precondition(selected?.isEmpty == false && unselected?.isEmpty == false && selected != unselected)
+            }
+        }
+        print("PASS production credit buttons render distinct selected/unselected appearances in light and dark")
     }
 }

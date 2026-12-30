@@ -43,7 +43,7 @@ struct InfoFields: View {
                     Button("昨日") { values[.acquired] = InfoAssist.day(-1) }
                 }.disabled(filling && dates == 0)
             }
-            PostingFields(patch: $posting, assets: assets, focused: postingFocus)
+            PostingFields(patch: $posting, assets: assets, focused: postingFocus).id(AssetField.note)
             line(.note)
         }
     }

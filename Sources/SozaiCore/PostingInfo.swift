@@ -90,6 +90,11 @@ public struct PostingDraft: Equatable, Sendable {
         guard let first = items.first?.required, items.allSatisfy({ $0.required == first }) else { return nil }
         return first
     }
+    public var requiredChoice: Bool? { patch.required ?? commonRequired }
+    /// 同じ選択に戻したときは変更を残さない。旧条件の文面範囲を暗黙に変更しない。
+    public mutating func chooseRequired(_ required: Bool) {
+        patch.required = required == commonRequired ? nil : required
+    }
     public var showWording: Bool { patch.required ?? items.contains(where: \.required) }
     public var idText: String { patch.id ?? (idMixed ? "" : items.first?.ids.first ?? "") }
     public var wordingText: String { patch.wording ?? (wordingMixed ? "" : items.first?.wordings.first ?? "") }

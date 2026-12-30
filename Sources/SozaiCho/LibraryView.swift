@@ -1269,26 +1269,14 @@ struct LibraryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 Text(model.library.title + "の詳細").font(.headline)
-                if model.library == .footage && model.chosen.count == 1 {
-                    Button {
-                        panel.details = false
-                        model.editInfo()
-                    } label: {
-                        Label("個別メモを編集", systemImage: "square.and.pencil").foregroundStyle(colors.accent)
-                    }.disabled(model.busy)
-                }
-                if model.library == .materials && !model.chosen.isEmpty {
-                    let single = model.chosen.count == 1
-                    if !model.repeated.adding.isEmpty {
-                        detailAction(.repeatTags, "追加  " + model.repeated.adding.joined(separator: "・"), "arrow.uturn.forward")
+                if !model.chosen.isEmpty && model.library != .works {
+                    if model.library == .materials {
+                        if !model.repeated.adding.isEmpty {
+                            detailAction(.repeatTags, "追加  " + model.repeated.adding.joined(separator: "・"), "arrow.uturn.forward")
+                        }
+                        if model.chosen.count > 1 { detailAction(.materialTags, "タグをまとめて編集", "tag") }
                     }
-                    if !single { detailAction(.materialTags, "タグをまとめて編集", "tag") }
-                    detailAction(.materialInfo, single ? "素材情報を編集" : "一括編集", "square.and.pencil")
-                    detailAction(.materialLicense, "投稿用情報を編集", "checklist")
-                } else if model.library == .footage && !model.chosen.isEmpty {
-                    Button { panel.details = false; model.editInfo(focusPosting: true) } label: {
-                        Label("投稿用情報を編集", systemImage: "checklist").foregroundStyle(colors.accent)
-                    }.disabled(model.busy)
+                    detailAction(.materialInfo, "素材情報を編集", "square.and.pencil")
                 }
                 if !model.chosen.isEmpty && (model.selection.multiple || model.chosen.count > 1 || model.containsCollapsedGroup) {
                     if model.library == .footage {
