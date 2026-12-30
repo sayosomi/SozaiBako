@@ -94,10 +94,3 @@ public struct LengthRange: Equatable, Sendable {
             .compactMap { $0 }.joined(separator: "・")
     }
 }
-
-public extension LibraryQuery {
-    var lengthRange: LengthRange {
-        get { LengthRange(lower: atLeast, upper: shorterThan) }
-        set { atLeast = newValue.lower; shorterThan = newValue.upper }
-    }
-}

@@ -22,6 +22,7 @@ struct SearchEditor: View {
     @ObservedObject var settings: SidebarSettings
     @ObservedObject var model: LibraryModel
     let colors: Palette
+    let compact: Bool
     @StateObject private var form = SearchForm()
 
     var body: some View {
@@ -43,15 +44,21 @@ struct SearchEditor: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 13) {
-                    lengthControls
+                    TextField("例 type:audio tag:雨 -雷", text: $model.query.expression)
+                        .accessibilityLabel("検索条件の式")
+                    if compact { SearchChips(query: $model.query, colors: colors) }
+                    Text("空白・&& すべて　|| いずれか　- 除外\nタグの完全一致は tag:=雨")
+                        .font(.caption).foregroundStyle(colors.secondary)
+                    Divider()
+                    lengthControls.disabled(model.query.problem != nil)
                     Divider()
                     if model.library == .footage {
-                        resolutionControls
+                        resolutionControls.disabled(model.query.problem != nil)
                         Divider()
                     }
                     sortControls
                     Divider()
-                    filters
+                    filters.disabled(model.query.problem != nil)
                     Divider()
                     saved
                 }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -59,9 +66,9 @@ struct SearchEditor: View {
             Divider()
             HStack {
                 Button(form.id == nil ? "保存して適用" : "更新して適用") { save(replacing: form.id) }
-                    .disabled(settings.readFailed || form.range == nil)
+                    .disabled(settings.readFailed || form.range == nil || model.query.problem != nil)
                 Spacer()
-                Button(model.readingLengths ? "長さを確認中…" : "\(model.visible.count)件を表示") {
+                Button(model.searchProgress ?? "\(model.visible.count)件を表示") {
                     settings.searching = false
                 }
                 .disabled(form.range == nil)
@@ -184,11 +191,10 @@ struct SearchEditor: View {
     }
 
     @ViewBuilder private var filters: some View {
-        TextField("検索語を空白で区切って入力", text: $model.query.text).accessibilityLabel("検索語")
         if model.library == .materials {
             Picker("種類", selection: $model.query.type) {
                 Text("すべて").tag(nil as MediaType?)
-                ForEach([MediaType.image, .audio, .video, .timeline], id: \.self) { type in
+                ForEach([MediaType.image, .audio, .video, .timeline, .other], id: \.self) { type in
                     Text(type.name).tag(Optional(type))
                 }
             }
@@ -256,7 +262,7 @@ struct SearchEditor: View {
             HStack {
                 Button("削除…", role: .destructive) { form.confirming = true }
                 Spacer()
-                Button("別名で保存") { save(replacing: nil) }.disabled(settings.readFailed || form.range == nil)
+                Button("別名で保存") { save(replacing: nil) }.disabled(settings.readFailed || form.range == nil || model.query.problem != nil)
             }.buttonStyle(.bordered)
         }
         if settings.readFailed { Text("検索を読み込めません。保存は停止しています。").foregroundStyle(colors.warning) }
@@ -264,7 +270,7 @@ struct SearchEditor: View {
     }
 
     private func save(replacing id: UUID?) {
-        guard form.range != nil else { return }
+        guard form.range != nil, model.query.problem == nil else { return }
         var book = settings.book
         do {
             try book.save(model.query, name: form.name, in: model.library, replacing: id)

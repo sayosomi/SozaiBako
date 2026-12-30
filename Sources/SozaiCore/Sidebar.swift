@@ -48,10 +48,12 @@ public struct SidebarCounts {
     private var totals = [SideItem: (query: LibraryQuery, count: Int)]()
 
     private let durations: [Int64: Double]
+    private let files: [Int64: SearchFileInfo]
 
-    public init(_ items: [Asset], durations: [Int64: Double] = [:]) {
+    public init(_ items: [Asset], durations: [Int64: Double] = [:], files: [Int64: SearchFileInfo] = [:]) {
         self.items = items
         self.durations = durations
+        self.files = files
     }
 
     public mutating func count(_ item: SideItem, book: SearchBook) -> Int {
@@ -72,8 +74,8 @@ public struct SidebarCounts {
         }
         query.sort = nil
         // 「最近使用」は現在時刻に依存する。
-        if query.usage != .recent, let cached = totals[item], cached.query == query { return cached.count }
-        let count = query.results(in: items, durations: durations).count
+        if !query.timeDependent, let cached = totals[item], cached.query == query { return cached.count }
+        let count = query.results(in: items, durations: durations, files: files).count
         totals[item] = (query, count)
         return count
     }
