@@ -45,7 +45,6 @@ func audioGroupIntake() async throws {
     let scan = try await db.scan(.materials)
     #expect(scan.items.count == 3)
     #expect(Set(scan.items.filter(InboxFilter.latest.matches).map(\.file.lastPathComponent)) == [a.lastPathComponent, b.lastPathComponent])
-    #expect(Set(scan.items.filter(InboxFilter.pending.matches).map(\.file.lastPathComponent)) == [a.lastPathComponent, b.lastPathComponent])
     let copied = try #require(scan.items.first { $0.file.lastPathComponent == a.lastPathComponent })
     #expect(Set(copied.companions.compactMap { $0.file?.lastPathComponent }) == [txt.lastPathComponent, lab.lastPathComponent])
     #expect(try await db.accept(plan[0], includeCompanions: true) == .existing)

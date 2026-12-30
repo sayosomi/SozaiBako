@@ -52,9 +52,10 @@ public extension LibraryQuery {
         switch key {
         case "type": options = ["image", "audio", "video", "timeline", "other"]
         case "is": options = SearchState.allCases.filter { $0.available(in: library) }.map(\.rawValue)
-        case "has": options = SearchPredicate.metadataPresence + CompanionRole.allCases.filter {
-            $0.available(in: library)
-        }.map(\.rawValue)
+        case "has":
+            options = SearchPredicate.metadataPresence.filter {
+                library == .materials || MaterialField(rawValue: $0)?.materialsOnly != true
+            } + CompanionRole.allCases.filter { $0.available(in: library) }.map(\.rawValue)
         case "companion": options = CompanionFilter.allCases.filter { $0.role == nil && $0.available(in: library) }.map(\.rawValue)
         case "platform": options = library == .works ? SearchPredicate.platforms.keys.sorted() : []
         case "duration": options = ["<3s", "<15s", "1m..3m"]

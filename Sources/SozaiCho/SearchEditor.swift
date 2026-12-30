@@ -18,6 +18,21 @@ private final class SearchForm: ObservableObject {
     }
 }
 
+private extension MaterialField {
+    var label: String {
+        switch self {
+        case .source: AssetField.source.label
+        case .author: AssetField.author.label
+        case .tag: AssetField.tags.label
+        case .date: AssetField.acquired.label
+        case .memo: AssetField.note.label
+        case .title: AssetField.title.label
+        case .niconico: "ニコニコ作品ID"
+        case .credit: "表記文"
+        }
+    }
+}
+
 struct SearchEditor: View {
     @ObservedObject var settings: SidebarSettings
     @ObservedObject var model: LibraryModel
@@ -232,11 +247,24 @@ struct SearchEditor: View {
                     Text(type.name).tag(Optional(type))
                 }
             }
-            Picker("取り込み", selection: $model.query.inbox) {
-                Text("指定なし").tag(nil as InboxFilter?)
-                ForEach(InboxFilter.allCases, id: \.self) { filter in Text(filter.rawValue).tag(Optional(filter)) }
+            Toggle(InboxFilter.title, isOn: Binding(
+                get: { model.query.inbox == .latest }, set: { model.query.inbox = $0 ? .latest : nil }
+            )).help(InboxFilter.hint)
+            Divider()
+            VStack(alignment: .leading, spacing: 8) {
+                Text("未入力の項目").font(.headline)
+                Text("選んだ項目がすべて空欄の素材を表示します。")
+                    .font(.caption).foregroundStyle(colors.secondary)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), alignment: .leading)], spacing: 8) {
+                    ForEach(MaterialField.allCases, id: \.self) { field in
+                        Toggle(field.label, isOn: Binding(
+                            get: { model.query.missingFields.contains(field) },
+                            set: { model.query.setMissing(field, $0) }
+                        ))
+                    }
+                }
             }
-            Toggle("配布元未登録", isOn: $model.query.missingSource)
+            Divider()
         }
         if model.library != .works {
             Toggle("利用条件が未確認・再確認", isOn: Binding(

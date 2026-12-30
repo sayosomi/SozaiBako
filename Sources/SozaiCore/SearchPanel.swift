@@ -6,7 +6,16 @@ struct SearchPanel: Codable, Sendable {
     var type: MediaType?
     var favoritesOnly = false
     var inbox: InboxFilter?
-    var missingSource = false
+    // missingSource は式の保存に対応する前の検索にも含まれる。
+    private var missingSource = false
+    private var otherMissing: Set<MaterialField>?
+    var missingFields: Set<MaterialField> {
+        get { (otherMissing ?? []).union(missingSource ? [.source] : []) }
+        set {
+            missingSource = newValue.contains(.source)
+            otherMissing = newValue.subtracting([.source])
+        }
+    }
     var takeMark: TakeMark?
     var atLeast: Double?
     var shorterThan: Double?
@@ -20,7 +29,7 @@ struct SearchPanel: Codable, Sendable {
     var companionFilters: Set<CompanionFilter>?
 
     enum Control: CaseIterable {
-        case type, favorites, source, inbox, usage, license, mark, work, platform, length, resolution, companion
+        case type, favorites, missing, inbox, usage, license, mark, work, platform, length, resolution, companion
     }
 
     func token(_ control: Control) -> String? {
@@ -30,8 +39,10 @@ struct SearchPanel: Codable, Sendable {
             return tokens.isEmpty ? nil : tokens.joined(separator: " ")
         case .type: return type.map { "type:" + $0.rawValue }
         case .favorites: return favoritesOnly ? "is:star" : nil
-        case .source: return missingSource ? "-has:source" : nil
-        case .inbox: return inbox.map { $0 == .pending ? "is:pending" : "is:latest" }
+        case .missing:
+            let tokens = missingFields.map { "-has:" + $0.rawValue }.sorted()
+            return tokens.isEmpty ? nil : tokens.joined(separator: " ")
+        case .inbox: return inbox.map { $0 == .retired ? "is:pending" : "is:latest" }
         case .usage:
             switch usage {
             case .recent: return "is:recent"
@@ -88,14 +99,16 @@ struct SearchPanel: Codable, Sendable {
             companionFilters = (companionFilters ?? []).union([filter])
             return .companion
         case .term(_, .type(let media)): type = media; return .type
-        case .not(.term(_, .has("source"))): missingSource = true; return .source
+        case .not(.term(_, .has(let key))):
+            guard let field = MaterialField(rawValue: key) else { return nil }
+            missingFields.insert(field)
+            return .missing
         case .not(.term(_, .state(.ng))): takeMark = .excludingRejected; return .mark
         case .term(_, .platform(let target)): uncheckedPlatform = target; return .platform
         case .term(_, .state(let state)):
             switch state {
             case .star: favoritesOnly = true; return .favorites
             case .unchecked: needsLicense = true; return .license
-            case .pending: inbox = .pending; return .inbox
             case .latest: inbox = .latest; return .inbox
             case .recent: usage = .recent; return .usage
             case .used: usage = .used; return .usage

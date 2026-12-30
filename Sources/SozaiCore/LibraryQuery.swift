@@ -125,9 +125,18 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
         get { panel.inbox }
         set { change(.inbox) { $0.inbox = newValue } }
     }
+    public var missingFields: Set<MaterialField> { panel.missingFields }
+
+    public mutating func setMissing(_ field: MaterialField, _ enabled: Bool) {
+        change(.missing) { panel in
+            if enabled { panel.missingFields.insert(field) }
+            else { panel.missingFields.remove(field) }
+        }
+    }
+
     public var missingSource: Bool {
-        get { panel.missingSource }
-        set { change(.source) { $0.missingSource = newValue } }
+        get { missingFields.contains(.source) }
+        set { setMissing(.source, newValue) }
     }
     public var takeMark: TakeMark? {
         get { panel.takeMark }
@@ -171,12 +180,7 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
     }
 
     public var filtersInbox: Bool {
-        contains {
-            switch $0 {
-            case .state(.pending), .state(.latest): true
-            default: false
-            }
-        }
+        contains { if case .state(.latest) = $0 { return true }; return false }
     }
 
     public var hasLengthFilter: Bool {

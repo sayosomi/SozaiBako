@@ -1,5 +1,17 @@
 import Foundation
 
+/// 素材情報のうち、空欄にできる入力欄。検索式とパネルで同じキーを使う。
+public enum MaterialField: String, CaseIterable, Codable, Sendable {
+    case source, author, tag, date, memo, title, niconico, credit
+
+    var materialsOnly: Bool {
+        switch self {
+        case .title, .niconico, .credit: true
+        default: false
+        }
+    }
+}
+
 struct SearchRow {
     let item: Asset
     let duration: Double?
@@ -25,6 +37,9 @@ struct SearchRow {
         case "file": return [item.filename] + item.versions.map { $0.video.lastPathComponent }
         case "ext": return [item.file.pathExtension]
         case "path": return [item.file.path]
+        case "title": return [item.title]
+        case "niconico": return item.posting.ids
+        case "credit": return item.posting.wordings
         case "tag": return item.tagList
         case "memo": return [item.note, item.take?.label.note ?? "", item.work?.memo ?? ""]
         case "speech": return speech
@@ -49,14 +64,14 @@ struct SearchRow {
 }
 
 enum SearchState: String, CaseIterable {
-    case star, used, unused, recent, pending, latest, ng, unmarked, unchecked
+    case star, used, unused, recent, latest, ng, unmarked, unchecked
     case candidate, review, nohistory, noproject
 
     func available(in library: Library) -> Bool {
         switch self {
         case .star: true
         case .used, .unused, .recent, .unchecked: library != .works
-        case .latest, .pending: library == .materials
+        case .latest: library == .materials
         case .ng, .unmarked: library == .footage
         case .candidate, .review, .nohistory, .noproject: library == .works
         }
@@ -69,7 +84,6 @@ enum SearchState: String, CaseIterable {
         case .used: UsageFilter.used.matches(item)
         case .unused: UsageFilter.unused.matches(item)
         case .recent: UsageFilter.recent.matches(item)
-        case .pending: InboxFilter.pending.matches(item)
         case .latest: InboxFilter.latest.matches(item)
         case .ng: TakeMark.rejected.matches(item)
         case .unmarked: TakeMark.blank.matches(item)
@@ -97,7 +111,7 @@ enum SearchPredicate: Sendable {
 
     static let fields = ["type", "ext", "name", "file", "path", "tag", "memo", "author", "source", "work",
                          "date", "duration", "size", "width", "height", "resolution", "count", "is", "has", "platform", "speech", "companion"]
-    static let metadataPresence = ["tag", "memo", "source", "author", "date", "work"]
+    static let metadataPresence = MaterialField.allCases.map(\.rawValue) + ["work"]
     static let presence = metadataPresence + CompanionRole.allCases.map(\.rawValue)
     static let platforms: [String: Platform] = ["youtube": .youtube, "niconico": .niconico, "x": .x]
 
@@ -110,6 +124,9 @@ enum SearchPredicate: Sendable {
             guard let type = MediaType(rawValue: lower) else { throw invalid }
             self = .type(type)
         case "is":
+            if lower == "pending" {
+                throw SearchProblem("is:pending は廃止されました。-has:tag など、探したい項目の条件に変更してください。")
+            }
             guard let state = SearchState(rawValue: lower) else { throw invalid }
             self = .state(state)
         case "has":
@@ -154,7 +171,8 @@ enum SearchPredicate: Sendable {
             if let filter = CompanionFilter(rawValue: key), filter.role != nil {
                 return filter.matches(item, preferredVersion: row.activeVersion)
             }
-            return row.values(key).contains { !$0.isEmpty }
+            if MaterialField(rawValue: key)?.materialsOnly == true && item.library != .materials { return false }
+            return row.values(key).contains { value in value.contains { !$0.isWhitespace } }
         case .companion(let filter): return filter.matches(item, preferredVersion: row.activeVersion)
         case .platform(let platform): return item.versions.contains { $0.checks[platform]?.needsReview == true }
         case .resolution(let size): return (row.resolution ?? .unknown) == size

@@ -48,24 +48,21 @@ struct RegistrationNotice: View {
             HStack {
                 Text("下書き · \(paused.selection.selected.count) 件選択").lineLimit(1)
                 Spacer()
-                Button("下書きを破棄") { model.paused = nil }.help("素材は登録待ちに残ります")
+                Button("下書きを破棄") { model.paused = nil }.help("保存済みの素材情報は変わりません")
                 Button("再開") { model.beginRegistration(resume: true) }.foregroundStyle(colors.purple)
             }.font(.callout).disabled(model.busy)
-        } else if model.query.filtersInbox || !model.arrivals.isEmpty {
-            let pending = model.query.filtersInbox
+        } else if !model.batchItems.isEmpty {
             let count = model.batchItems.count
-            if count > 0 {
-                HStack(spacing: 8) {
-                    Text(pending ? "\(count) 件が登録待ち" : "\(count) 件を取り込みました")
-                        .lineLimit(1).foregroundStyle(colors.blue)
-                    Spacer(minLength: 0)
-                    if !pending { Button("あとで") { Task { await model.deferIntake() } } }
-                    Button("まとめて登録") { model.beginRegistration() }
-                        .help(keys.help("まとめて登録", .openWork)).fontWeight(.semibold).foregroundStyle(colors.base)
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(colors.purple, in: RoundedRectangle(cornerRadius: 6))
-                }.font(.callout).disabled(model.busy)
-            }
+            HStack(spacing: 8) {
+                Text("新着 · \(count) 件")
+                    .lineLimit(1).foregroundStyle(colors.blue).help(InboxFilter.hint)
+                Spacer(minLength: 0)
+                if !model.query.filtersInbox { Button("閉じる") { Task { await model.deferIntake() } } }
+                Button("まとめて入力") { model.beginRegistration() }
+                    .help(keys.help("まとめて入力", .openWork)).fontWeight(.semibold).foregroundStyle(colors.base)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(colors.purple, in: RoundedRectangle(cornerRadius: 6))
+            }.font(.callout).disabled(model.busy)
         }
     }
 }

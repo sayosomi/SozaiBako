@@ -29,7 +29,7 @@ private func fixture(_ tmp: TestStorage) async throws -> (Catalog, LibraryFolder
     return (db, folders, destination)
 }
 
-@Test("表示中の選択だけから確認の内訳を作り、キャンセルは変化なし。部分移動後の絞り込みと登録待ちを更新")
+@Test("表示中の選択だけから確認の内訳を作り、キャンセルは変化なし。部分移動後の絞り込みと新着を更新")
 func materialTrashVisibleSelection() async throws {
     let tmp = TestStorage()
     defer { try? tmp.remove() }
@@ -73,8 +73,8 @@ func materialTrashVisibleSelection() async throws {
     #expect(after.state == .ready && !after.items.contains { $0.id == voice.id })
     #expect(after.items.contains { $0.id == picture.id } && after.items.contains { $0.id == hidden.id })
     #expect(FileManager.default.fileExists(atPath: hidden.file.path))
-    #expect(after.items.filter(InboxFilter.pending.matches).map(\.id).contains(voice.id) == false)
-    #expect(after.items.filter(InboxFilter.pending.matches).map(\.id).contains(hidden.id))
+    #expect(after.items.filter(InboxFilter.latest.matches).map(\.id).contains(voice.id) == false)
+    #expect(after.items.filter(InboxFilter.latest.matches).map(\.id).contains(hidden.id))
     var q = LibraryQuery()
     q.expression = "has:txt"
     #expect(q.results(in: after.items).isEmpty)
@@ -87,7 +87,7 @@ func materialTrashVisibleSelection() async throws {
     #expect(fallback.items.map(\.id) == after.items.map(\.id))
     selection.reconcile(in: after.items.filter { $0.id == picture.id })
     #expect(selection.items(in: after.items).map(\.id) == [picture.id])
-    // 登録待ちの下書きも確認済みの移動分だけ除ける。
+    // まとめて入力の下書きも確認済みの移動分だけ除ける。
     let draft = RegistrationSelection([voice, picture, hidden]).keeping([picture, hidden])
     #expect(draft.selected == [picture.id, hidden.id])
     #expect(draft.ids == [picture.id, hidden.id])
