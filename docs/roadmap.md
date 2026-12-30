@@ -21,6 +21,24 @@
 
 [候補と複数編集](https://github.com/sayosomi/sozai-cho/issues/83) → [タグを再利用](https://github.com/sayosomi/sozai-cho/issues/84) → [出典・日付・メモ](https://github.com/sayosomi/sozai-cho/issues/85) → [登録待ち](https://github.com/sayosomi/sozai-cho/issues/86) → [まとめて登録](https://github.com/sayosomi/sozai-cho/issues/87) → [見本の保存と配布検証](https://github.com/sayosomi/sozai-cho/issues/88)
 
+## 付属ファイルとゴミ箱
+
+[仕様の整理 #99](https://github.com/sayosomi/SozaiBako/issues/99) ／ [管理仕様](spec.md#本体と付属ファイル) ／ [操作仕様](interaction.md#セリフと付属ファイル) ／ [ゴミ箱に入れる範囲](spec.md#ゴミ箱に入れる)
+
+上から 1 件ずつ進める。実機待ちがあれば、前提を満たす次の行に進む。
+
+| Issue | 試せるようになること | 前提 |
+| --- | --- | --- |
+| [#100](https://github.com/sayosomi/SozaiBako/issues/100) | WAV と同名の TXT・LAB を 1 件にまとめ、誤った関連を外せる | #99 |
+| [#101](https://github.com/sayosomi/SozaiBako/issues/101) | セリフの冒頭と付属の印を見て、詳細から全文をコピーできる | #100 |
+| [#102](https://github.com/sayosomi/SozaiBako/issues/102) | セリフ全文と TXT・LAB の有無で検索できる | #101 |
+| [#103](https://github.com/sayosomi/SozaiBako/issues/103) | 撮影した MP4 と同名または M01 付きの XML を 1 テイクとして扱える | #100 |
+| [#104](https://github.com/sayosomi/SozaiBako/issues/104) | WAV の取り込みで付属も一緒にコピーできる | #100 |
+| [#105](https://github.com/sayosomi/SozaiBako/issues/105) | 本体だけ、付属込み、付属単体を選んでドラッグできる | #100・#103 |
+| [#106](https://github.com/sayosomi/SozaiBako/issues/106) | 全画面で使うゴミ箱への移動処理と、失敗時の挙動を検証できる | #100・#103 |
+| [#107](https://github.com/sayosomi/SozaiBako/issues/107) | 素材と撮影映像を付属ごとゴミ箱に入れ、元に戻して履歴を確認できる | #106 |
+| [#108](https://github.com/sayosomi/SozaiBako/issues/108) | 作品でも版・作品全体・未登録の動画を選んでゴミ箱に入れられる | #106・#107 |
+
 ## 先に確かめること
 
 - [DRT の調査](https://github.com/sayosomi/sozai-cho/issues/3)は、どの情報が得られるかを確かめる。作品への自動登録は v0.4 で実装する。
