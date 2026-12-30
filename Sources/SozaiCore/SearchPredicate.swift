@@ -88,6 +88,7 @@ enum SearchPredicate: Sendable {
     case type(MediaType)
     case state(SearchState)
     case has(String)
+    case companion(CompanionFilter)
     case platform(Platform)
     case resolution(VideoResolution)
     case standard(String)
@@ -95,7 +96,7 @@ enum SearchPredicate: Sendable {
     case date(String, String)
 
     static let fields = ["type", "ext", "name", "file", "path", "tag", "memo", "author", "source", "work",
-                         "date", "duration", "size", "width", "height", "resolution", "count", "is", "has", "platform", "speech"]
+                         "date", "duration", "size", "width", "height", "resolution", "count", "is", "has", "platform", "speech", "companion"]
     static let metadataPresence = ["tag", "memo", "source", "author", "date", "work"]
     static let presence = metadataPresence + CompanionRole.allCases.map(\.rawValue)
     static let platforms: [String: Platform] = ["youtube": .youtube, "niconico": .niconico, "x": .x]
@@ -114,6 +115,9 @@ enum SearchPredicate: Sendable {
         case "has":
             guard Self.presence.contains(lower) else { throw invalid }
             self = .has(lower)
+        case "companion":
+            guard let filter = CompanionFilter(rawValue: lower), filter.role == nil else { throw invalid }
+            self = .companion(filter)
         case "platform":
             guard let platform = Self.platforms[lower] else { throw invalid }
             self = .platform(platform)
@@ -147,10 +151,11 @@ enum SearchPredicate: Sendable {
         case .type(let type): return item.media == type
         case .state(let state): return state.matches(item)
         case .has(let key):
-            if let role = CompanionRole(rawValue: key) {
-                return row.hasCompanion(role)
+            if let filter = CompanionFilter(rawValue: key), filter.role != nil {
+                return filter.matches(item, preferredVersion: row.activeVersion)
             }
             return row.values(key).contains { !$0.isEmpty }
+        case .companion(let filter): return filter.matches(item, preferredVersion: row.activeVersion)
         case .platform(let platform): return item.versions.contains { $0.checks[platform]?.needsReview == true }
         case .resolution(let size): return (row.resolution ?? .unknown) == size
         case .standard(let label): return row.resolution?.terms.contains { $0.lowercased() == label } == true

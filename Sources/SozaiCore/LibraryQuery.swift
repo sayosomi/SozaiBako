@@ -100,6 +100,19 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
         expression = words.joined(separator: " ")
     }
 
+    /// UI は通常1条件を選ぶ。手入力の AND は全て表示し、解除は選んだ条件だけを外す。
+    public var companionFilters: Set<CompanionFilter> { panel.companionFilters ?? [] }
+
+    public mutating func toggleCompanionFilter(_ filter: CompanionFilter) {
+        var selected = companionFilters
+        if selected.remove(filter) == nil { selected = [filter] }
+        change(.companion) { $0.companionFilters = selected }
+    }
+
+    public mutating func clearCompanionFilters() {
+        change(.companion) { $0.companionFilters = nil }
+    }
+
     public var type: MediaType? {
         get { panel.type }
         set { change(.type) { $0.type = newValue } }

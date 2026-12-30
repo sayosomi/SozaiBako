@@ -428,6 +428,10 @@ struct LibraryView: View {
                     model.query = saved.query
                 }.help(saved.name)
             }
+        case .companion(let filter):
+            sideRow(item, filter.icon, model.query.companionFilters.contains(filter), total) {
+                model.query.toggleCompanionFilter(filter)
+            }.disabled(model.query.problem != nil)
         case .inbox(let filter):
             sideRow(item, filter == .latest ? "tray.and.arrow.down" : "tray", model.query.inbox == filter, total) {
                 model.query.inbox = model.query.inbox == filter ? nil : filter

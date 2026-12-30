@@ -1,12 +1,25 @@
 import SozaiCore
 import SwiftUI
 
+extension CompanionFilter {
+    var icon: String {
+        switch self {
+        case .txt: "text.alignleft"
+        case .lab, .xml, .drt: "doc.on.doc"
+        case .none: "doc"
+        case .review: "exclamationmark.triangle"
+        }
+    }
+}
+
 extension SideItem {
     func label(in screen: Library, book: SearchBook) -> String {
         switch self {
         case .library: "ライブラリ"
         case .kinds: "種類"
         case .searches: "保存した検索"
+        case .companions: "付属ファイル"
+        case .companion(let filter): filter.label(in: screen)
         case .saved(let id): book.entry(id)?.name ?? ""
         case .all: "すべての" + screen.title
         case .favorites: "お気に入り"
@@ -55,18 +68,20 @@ final class SidebarSettings: ObservableObject {
     func entries(_ group: SideItem? = nil, in screen: Library, all: Bool = false) -> [SideItem] {
         let list: [SideItem]
         switch group {
-        case nil: list = [.library, .kinds, .searches]
+        case nil: list = [.library, .kinds, .companions, .searches]
         case .searches: list = book.entries.map { .saved($0.id) }
+        case .companions: list = CompanionFilter.allCases.map(SideItem.companion)
         case .library: list = [.all, .inbox(.latest), .inbox(.pending), .favorites, .missing] + UsageFilter.allCases.map(SideItem.usage) + TakeMark.allCases.map(SideItem.mark) + WorkFilter.allCases.map(SideItem.work)
         case .kinds: list = [MediaType.image, .audio, .video, .timeline].map(SideItem.kind)
         default: list = []
         }
         return layout.arranged(list, visibleOnly: !all).filter { entry in
+            if case .companion(let filter) = entry { return all || filter.available(in: screen) }
             if case .usage = entry { return all || screen != .works }
             if case .work = entry { return all || screen == .works }
             if case .mark = entry { return all || screen == .footage }
             if case .saved(let id) = entry { return all || book.entry(id)?.library == screen }
-            return screen == .materials || [.library, .all, .favorites, .searches].contains(entry)
+            return screen == .materials || [.library, .all, .favorites, .searches, .companions].contains(entry)
         }
     }
 }
@@ -118,6 +133,8 @@ struct SidebarEditor: View {
         let label: String
         if case .saved(let id) = item, let search = settings.book.entry(id) {
             label = search.library.title + " · " + search.name
+        } else if item == .companion(.none) {
+            label = "付属なし／動画のみ"
         } else { label = item.label(in: .materials, book: settings.book) }
         let visible = Binding(get: { !settings.layout.hidden.contains(item) }, set: { visible in
             if visible { settings.layout.hidden.remove(item) } else { settings.layout.hidden.insert(item) }

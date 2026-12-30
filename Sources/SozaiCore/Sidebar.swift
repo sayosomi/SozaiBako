@@ -1,16 +1,17 @@
 import Foundation
 
 public enum SideItem: Hashable, Codable, Sendable {
-    case library, kinds, searches
+    case library, kinds, searches, companions
     case saved(UUID)
     case inbox(InboxFilter)
     case all, favorites, missing, kind(MediaType)
-    case mark(TakeMark), work(WorkFilter), usage(UsageFilter)
+    case mark(TakeMark), work(WorkFilter), usage(UsageFilter), companion(CompanionFilter)
 
     public var parent: SideItem? {
         switch self {
-        case .library, .kinds, .searches: nil
+        case .library, .kinds, .searches, .companions: nil
         case .saved: .searches
+        case .companion: .companions
         case .all, .inbox, .favorites, .missing, .mark, .work, .usage: .library
         case .kind: .kinds
         }
@@ -70,10 +71,11 @@ public struct SidebarCounts {
         case .usage(let usage): query.usage = usage
         case .mark(let mark): query.takeMark = mark
         case .work(let filter): query.workFilter = filter
+        case .companion(let filter): query.toggleCompanionFilter(filter)
         case .saved(let id):
             guard let saved = book.entry(id), saved.library == items.first?.library else { return 0 }
             query = saved.query
-        case .library, .kinds, .searches: return 0
+        case .library, .kinds, .searches, .companions: return 0
         }
         query.sort = nil
         // 「最近使用」は現在時刻に依存する。
