@@ -43,6 +43,7 @@ struct TakeTile: View {
     let item: Asset
     let style: TakeLayout
     let active: Bool
+    let multiple: Bool
     let colors: Palette
     @ObservedObject var preview: PreviewPlayer
     let revision: Int
@@ -90,15 +91,21 @@ struct TakeTile: View {
                 } else if let seconds = item.take?.duration {
                     Text(MediaTime.label(seconds)).monospacedDigit().foregroundStyle(colors.secondary)
                 }
-                Button {
-                    select()
-                    pointer.scene = nil
-                    preview.toggle(item.file)
-                } label: {
-                    Image(systemName: playing && preview.playing ? "pause.fill" : "play.fill")
-                        .frame(width: 22, height: 22).foregroundStyle(colors.purple).contentShape(Rectangle())
+                if multiple {
+                    Button(action: activate) {
+                        SelectionCheck(active: active, colors: colors).frame(width: 22, height: 22)
+                    }.accessibilityLabel((active ? "選択を外す " : "選択する ") + item.rowTitle)
+                } else {
+                    Button {
+                        select()
+                        pointer.scene = nil
+                        preview.toggle(item.file)
+                    } label: {
+                        Image(systemName: playing && preview.playing ? "pause.fill" : "play.fill")
+                            .frame(width: 22, height: 22).foregroundStyle(colors.purple).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel((playing && preview.playing ? "一時停止 " : "再生 ") + item.rowTitle)
                 }
-                .accessibilityLabel((playing && preview.playing ? "一時停止 " : "再生 ") + item.rowTitle)
             }
             .font(.caption)
             let size = item.take?.resolution ?? .unknown

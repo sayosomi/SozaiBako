@@ -232,7 +232,9 @@ final class LibraryModel: ObservableObject {
         await switchTo(previous.library, following: true)
         activeVersions = previous.active
         query = previous.query
-        selection = previous.selection
+        var restored = previous.selection
+        if searchProgress == nil { restored.reconcile(in: visible) }
+        selection = restored
         scrollID = previous.scroll ?? selected?.id
         revealID = scrollID
         historyWork = previous.historyWork
@@ -433,13 +435,27 @@ final class LibraryModel: ObservableObject {
                 return filtered.isEmpty ? nil : VisibleTakes(group: group, items: filtered)
             }
         }
-        updateSelection()
+        var next = selection
+        // 長さなどを読み込み中の仮の空一覧では選択を落とさない。
+        if searchProgress == nil, next.reconcile(in: visible) { selection = next }
+        else { updateSelection() }
     }
 
     private func updateSelection() {
         chosen = selection.items(in: visible)
         preview.keepOnly(selected.map(original))
         dragFailed = false
+    }
+
+    func toggleMultipleSelection() {
+        var next = selection
+        next.setMultiple(!next.multiple, in: visible)
+        preview.stop()
+        selection = next
+    }
+
+    func removeSelection(_ id: Int64) {
+        selection.remove(id, in: visible)
     }
 
     func activateRow(_ id: Int64, compact: Bool, extend: Bool = false, toggle: Bool = false) {
@@ -463,7 +479,7 @@ final class LibraryModel: ObservableObject {
     }
 
     func toggleFavorite() async {
-        guard !busy, let catalog, let selected else { return }
+        guard !busy, let catalog, chosen.count == 1, let selected else { return }
         busy = true
         defer { busy = false }
         do {
@@ -477,20 +493,24 @@ final class LibraryModel: ObservableObject {
     var selected: Asset? { selection.primary(in: chosen) }
 
     func togglePlayback() {
-        guard let selected, [.audio, .video].contains(MediaType(selected.file)) else { return }
+        guard !selection.multiple, let selected, [.audio, .video].contains(MediaType(selected.file)) else { return }
         preview.toggle(original(selected))
     }
 
     func enlargeSelection() {
         // ショートカットの登録時から選択が変わっている場合がある。
-        guard let selected, MediaType(selected.file) == .image else { return }
+        guard !selection.multiple, let selected, MediaType(selected.file) == .image else { return }
         enlarged = selected
     }
 
     func switchTo(_ next: Library, following: Bool = false) async {
         guard !busy else { return }
         if !following { trail.removeAll() }
-        if library != next { preview.stop() }
+        if library != next {
+            preview.stop()
+            visible = []
+            groups = []
+        }
         library = next
         intakeNotice = nil
         selection = AssetSelection()

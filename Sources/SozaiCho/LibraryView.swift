@@ -491,15 +491,18 @@ struct LibraryView: View {
                                toggle: flags.contains(.command))
     }
 
-    private func activate(_ item: Asset, flags: NSEvent.ModifierFlags = []) {
+    private func activate(_ item: Asset, flags: NSEvent.ModifierFlags? = nil) {
         input.focused = false
-        model.activateRow(item.id, compact: panel.compact, extend: flags.contains(.shift),
-                          toggle: flags.contains(.command))
+        // チェックボタンを直接押しても行のマウス操作と同じ修飾キーを扱う。
+        let event = NSApp.currentEvent
+        let modifiers = flags ?? (event?.type == .leftMouseUp ? event?.modifierFlags : nil) ?? []
+        model.activateRow(item.id, compact: panel.compact, extend: modifiers.contains(.shift),
+                          toggle: modifiers.contains(.command))
     }
 
     private func drag(_ item: Asset? = nil) -> DragSource {
         DragSource(identity: .init(library: model.library, asset: item?.id,
-                                   original: item.map(model.original), compact: panel.compact), files: {
+                                   original: item.map(model.original), compact: panel.compact, multiple: model.selection.multiple), files: {
             model.dragFailed = false
             return model.selection.targets(from: item, in: model.visible).map(model.original)
         }, failure: { model.dragFailed = true }, click: { flags in
@@ -623,7 +626,8 @@ struct LibraryView: View {
     }
 
     private func takeCell(_ item: Asset, selected: Set<Int64>) -> some View {
-        TakeTile(item: item, style: takeLayout, active: selected.contains(item.id), colors: colors,
+        TakeTile(item: item, style: takeLayout, active: selected.contains(item.id),
+                 multiple: model.selection.multiple, colors: colors,
                  preview: model.preview, revision: model.revision, drag: drag(item),
                  activate: { activate(item) }, select: { select(item) })
     }
@@ -664,7 +668,18 @@ struct LibraryView: View {
                     }
                 }
                 Text("\(items.count) 件").foregroundStyle(colors.secondary)
-                Spacer()
+                Spacer(minLength: 0)
+                Button { model.toggleMultipleSelection() } label: {
+                    Label("複数選択", systemImage: model.selection.multiple ? "checkmark.square.fill" : "checkmark.square")
+                        .font(.callout).fixedSize()
+                        .foregroundStyle(model.selection.multiple ? colors.accent : colors.secondary)
+                        .padding(.horizontal, 6).padding(.vertical, 4)
+                        .background(model.selection.multiple ? colors.accent.opacity(0.14) : colors.raised,
+                                    in: RoundedRectangle(cornerRadius: 6))
+                }
+                .accessibilityAddTraits(model.selection.multiple ? .isSelected : [])
+                .help(model.selection.multiple ? "複数選択を終了" : "複数選択を開始")
+                .disabled(model.busy)
                 if model.library == .footage && model.chosen.count > 1 {
                     Text(TakeSummary(model.chosen).label).font(.callout).monospacedDigit().foregroundStyle(colors.blue)
                 }
@@ -689,13 +704,13 @@ struct LibraryView: View {
                     .accessibilityLabel(chosen.favorite ? "お気に入りから外す" : "お気に入りに追加")
                     .help(chosen.favorite ? "お気に入りから外す" : "お気に入りに追加")
                 }
-                if let chosen = model.selected, MediaType(chosen.file) == .image {
+                if !model.selection.multiple, let chosen = model.selected, MediaType(chosen.file) == .image {
                     Button { model.enlargeSelection() } label: {
                         Label("拡大", systemImage: "arrow.up.left.and.arrow.down.right")
                     }
                     .help(keys.help("大きく表示", .preview))
                 }
-                if let chosen = model.selected, [.audio, .video].contains(MediaType(chosen.file)) {
+                if !model.selection.multiple, let chosen = model.selected, [.audio, .video].contains(MediaType(chosen.file)) {
                     PlaybackControls(preview: model.preview, isVideo: MediaType(chosen.file) == .video,
                                      hint: keys.help("再生・一時停止", .preview), toggle: model.togglePlayback)
                 }
@@ -775,7 +790,7 @@ struct LibraryView: View {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: takeWidth), spacing: 12)], spacing: 14) {
                                 ForEach(items) { item in
                                     WorkCard(item: item, revision: model.revision, video: model.original(item),
-                                             colors: colors, active: chosenIDs.contains(item.id),
+                                             colors: colors, active: chosenIDs.contains(item.id), multiple: model.selection.multiple,
                                              preview: model.preview, drag: drag(item)) { activate(item) }
                                         .id(item.id)
                                 }
@@ -794,11 +809,11 @@ struct LibraryView: View {
                             LazyVStack(spacing: 7) {
                                 ForEach(items) { item in
                                     if MediaType(item.file) == .audio {
-                                        SoundRow(item: item, active: chosenIDs.contains(item.id), colors: colors,
+                                        SoundRow(item: item, active: chosenIDs.contains(item.id), multiple: model.selection.multiple, colors: colors,
                                                  preview: model.preview, revision: model.revision, drag: drag(item),
                                                  activate: { activate(item) }, select: { select(item) })
                                     } else if MediaType(item.file) == .video {
-                                        VideoRow(item: item, active: chosenIDs.contains(item.id), colors: colors,
+                                        VideoRow(item: item, active: chosenIDs.contains(item.id), multiple: model.selection.multiple, colors: colors,
                                                  preview: model.preview, revision: model.revision, drag: drag(item),
                                                  compact: panel.compact, activate: { activate(item) }, select: { select(item) })
                                     } else {
@@ -859,7 +874,7 @@ struct LibraryView: View {
     }
 
     private func tile(_ item: Asset, active: Bool) -> some View {
-        Button { select(item) } label: {
+        Button { activate(item) } label: {
             VStack(spacing: 6) {
                 Picture(file: item.file, colors: colors)
                     .id(model.revision)
@@ -867,7 +882,9 @@ struct LibraryView: View {
                     .overlay(RoundedRectangle(cornerRadius: 9)
                         .strokeBorder(active ? colors.accent : colors.border, lineWidth: active ? 2 : 1))
                     .overlay(alignment: .topTrailing) {
-                        if active {
+                        if model.selection.multiple {
+                            SelectionCheck(active: active, colors: colors).padding(7)
+                        } else if active {
                             Image(systemName: "checkmark.circle.fill").foregroundStyle(colors.accent)
                                 .background(colors.base, in: Circle()).padding(7)
                         }
@@ -886,7 +903,7 @@ struct LibraryView: View {
 
     private func row(_ item: Asset, active: Bool) -> some View {
         let type = MediaType(item.file)
-        return Button { select(item) } label: {
+        return Button { activate(item) } label: {
             HStack(spacing: 11) {
                 if type == .image {
                     Picture(file: item.file, colors: colors).id(model.revision).frame(width: 40, height: 40)
@@ -901,7 +918,8 @@ struct LibraryView: View {
                 }
                 Spacer()
                 if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
-                if active { Image(systemName: "checkmark.circle.fill").foregroundStyle(colors.accent) }
+                if model.selection.multiple { SelectionCheck(active: active, colors: colors) }
+                else if active { Image(systemName: "checkmark.circle.fill").foregroundStyle(colors.accent) }
             }
             .padding(10).background(colors.surface, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? colors.accent : colors.border,
@@ -1039,7 +1057,7 @@ struct LibraryView: View {
                               systemImage: "checklist").foregroundStyle(colors.accent)
                     }.disabled(model.busy)
                 }
-                if model.chosen.count > 1 {
+                if !model.chosen.isEmpty && (model.selection.multiple || model.chosen.count > 1) {
                     if model.library == .footage {
                         Text(TakeSummary(model.chosen).label).font(.title3.bold()).monospacedDigit()
                     } else {
@@ -1047,14 +1065,18 @@ struct LibraryView: View {
                     }
                     ForEach(model.chosen) { item in
                         HStack {
-                            Label(item.rowTitle, systemImage: MediaType(item.file).icon)
-                                .lineLimit(1).truncationMode(.middle).help(model.original(item).path)
-                            if model.library == .footage {
-                                Spacer(minLength: 1)
-                                Button { select(item, flags: .command) } label: {
-                                    Image(systemName: "minus.circle").foregroundStyle(colors.secondary)
-                                }.accessibilityLabel(item.rowTitle + " を選択から外す")
+                            VStack(alignment: .leading, spacing: 3) {
+                                Label(item.rowTitle, systemImage: MediaType(item.file).icon)
+                                    .lineLimit(1).truncationMode(.middle).help(model.original(item).path)
+                                if let version = model.version(for: item) {
+                                    Text(version.name + " · " + version.video.lastPathComponent)
+                                        .font(.caption).lineLimit(1).truncationMode(.middle)
+                                }
                             }
+                            Spacer(minLength: 1)
+                            Button { model.removeSelection(item.id) } label: {
+                                Image(systemName: "minus.circle").foregroundStyle(colors.secondary)
+                            }.accessibilityLabel(item.rowTitle + " を選択から外す")
                         }
                     }
                 } else if let item = model.selected, model.library == .works {

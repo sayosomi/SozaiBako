@@ -106,6 +106,7 @@ struct WorkCard: View {
     let video: URL
     let colors: Palette
     let active: Bool
+    let multiple: Bool
     @ObservedObject var preview: PreviewPlayer
     let drag: DragSource
     let select: () -> Void
@@ -126,6 +127,9 @@ struct WorkCard: View {
                             Image(systemName: poster.failed ? "exclamationmark.triangle" : "film")
                         }
                     }.clipShape(RoundedRectangle(cornerRadius: 7))
+                    .overlay(alignment: .topTrailing) {
+                        if multiple { SelectionCheck(active: active, colors: colors).padding(6) }
+                    }
                 HStack {
                     if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
                     Text(item.rowTitle).fontWeight(.medium).lineLimit(1).truncationMode(.middle)

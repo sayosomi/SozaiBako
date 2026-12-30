@@ -65,7 +65,7 @@ public final class PreviewPlayer: ObservableObject {
                                         original: original)
         keepOnly(selection.primary(in: selection.items(in: visible)).map(original))
         if let target { self.toggle(target) }
-        else if compact && (extend || toggle) { stop() }
+        else if selection.multiple || (compact && (extend || toggle)) { stop() }
     }
 
     public func stop() {

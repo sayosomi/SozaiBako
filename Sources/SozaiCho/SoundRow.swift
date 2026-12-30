@@ -21,6 +21,7 @@ private final class WaveState: ObservableObject {
 struct SoundRow: View {
     let item: Asset
     let active: Bool
+    let multiple: Bool
     let colors: Palette
     @ObservedObject var preview: PreviewPlayer
     let revision: Int
@@ -34,17 +35,23 @@ struct SoundRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Button {
-                select()
-                preview.toggle(item.file)
-            } label: {
-                Image(systemName: playing ? "pause.fill" : "play.fill")
-                    .foregroundStyle(playing ? colors.surface : colors.blue)
-                    .frame(width: 34, height: 34)
-                    .background(playing ? colors.blue : colors.blue.opacity(0.13), in: Circle())
-                    .contentShape(Rectangle())
+            if multiple {
+                Button(action: activate) {
+                    SelectionCheck(active: active, colors: colors).frame(width: 34, height: 34)
+                }.accessibilityLabel((active ? "選択を外す " : "選択する ") + item.rowTitle)
+            } else {
+                Button {
+                    select()
+                    preview.toggle(item.file)
+                } label: {
+                    Image(systemName: playing ? "pause.fill" : "play.fill")
+                        .foregroundStyle(playing ? colors.surface : colors.blue)
+                        .frame(width: 34, height: 34)
+                        .background(playing ? colors.blue : colors.blue.opacity(0.13), in: Circle())
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel((playing ? "一時停止 " : "試聴 ") + item.file.lastPathComponent)
             }
-            .accessibilityLabel((playing ? "一時停止 " : "試聴 ") + item.file.lastPathComponent)
             Button(action: activate) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
