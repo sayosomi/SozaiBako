@@ -35,7 +35,7 @@ func bodyContextVisibleSelection() async throws {
     let selected = try #require(BodyFileContext(library: .materials, row: voice.id, selection: selection, visible: visible))
     #expect(selected.files == [a.file,voice.file])
     #expect(selected.title == "2 件の本体")
-    #expect(selected.actions == FileContextAction.fileActions + [.details,.trash])
+    #expect(selected.actions == FileContextAction.fileActions + [.details,.editInfo,.trash])
     #expect(selected.currentTargets(library: .materials, selection: selection, visible: visible, activeVersions: [:]) == [a,voice])
     let footer = try #require(BodyFileContext(library: .materials, selection: selection, visible: visible))
     #expect(footer.entries == selected.entries && footer.actions == selected.actions)

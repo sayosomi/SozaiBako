@@ -135,7 +135,7 @@ struct RegistrationEditor: View {
         switch action {
         case .preview: session.selection.toggle(session.cursor)
         case .openWork: if count > 0 { session.editing = true }
-        case .materialSource: session.editing = true; session.jump = .source
+        case .materialInfo, .materialSource: session.editing = true; session.jump = .source
         case .materialTags: session.editing = true; session.jump = .tags
         case .materialLicense: session.editing = true; session.jump = .note
         default: return .ignored
@@ -148,7 +148,7 @@ struct RegistrationEditor: View {
             fields
                 .onChange(of: session.jump, initial: true) { _, target in
                     guard let target else { return }
-                    reader.scrollTo(target == .note ? AssetField.source : target)
+                    reader.scrollTo(target)
                     switch target {
                     case .source: fieldFocus = .source
                     case .tags: focus = .tag

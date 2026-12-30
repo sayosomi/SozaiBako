@@ -68,6 +68,14 @@ public enum KeyAction: String, Codable, CaseIterable, Sendable {
     ]
 
     public func materialDetail(in library: Library, count: Int) -> MaterialDetail? {
+        if library == .footage {
+            guard count > 0 else { return nil }
+            switch self {
+            case .materialInfo: return .edit(.title)
+            case .materialLicense: return .license
+            default: return nil
+            }
+        }
         guard library == .materials else { return nil }
         if self == .undoEdit { return .undoEdit }
         guard count > 0 else { return nil }

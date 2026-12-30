@@ -58,8 +58,8 @@ public struct BodyFileContext: Equatable, Sendable {
             }
             if library == .materials, item.speech.body?.isEmpty == false { commands.append(.copySpeech) }
         }
+        if library != .works, !commands.contains(.editInfo) { commands.append(.editInfo) }
         if let projection, library == .materials {
-            if !commands.contains(.editInfo) { commands.append(.editInfo) }
             commands.append(.editTags)
             if projection.canCreate(rows) { commands.append(.createGroup) }
             if !projection.addDestinations(rows).isEmpty { commands.append(.addToGroup) }

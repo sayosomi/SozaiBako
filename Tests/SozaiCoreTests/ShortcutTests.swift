@@ -76,10 +76,12 @@ func materialDetailKeys() {
         #expect(action.materialDetail(in: .materials, count: 0) == nil)
         let bulk: MaterialDetail? = [.materialInfo, .materialLicense, .materialTags].contains(action) ? detail : nil
         #expect(action.materialDetail(in: .materials, count: 2) == bulk)
-        for library in [Library.footage, .works] {
-            #expect(action.materialDetail(in: library, count: 1) == nil)
-            #expect(action.materialDetail(in: library, count: 2) == nil)
+        let shoot: MaterialDetail? = [.materialInfo, .materialLicense].contains(action) ? detail : nil
+        for count in [1, 2] {
+            #expect(action.materialDetail(in: .footage, count: count) == shoot)
+            #expect(action.materialDetail(in: .works, count: count) == nil)
         }
+        #expect(action.materialDetail(in: .footage, count: 0) == nil)
         #expect(config.localAction(code: code, modifiers: [], layout: detailLayout,
                                    editing: true, composing: false) == nil)
         #expect(config.localAction(code: code, modifiers: [], layout: detailLayout,
