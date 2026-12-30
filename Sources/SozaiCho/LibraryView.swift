@@ -938,6 +938,56 @@ struct LibraryView: View {
         .help(keys.help(title, action)).disabled(model.busy)
     }
 
+    private func companionDetails(_ item: Asset) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("付属ファイル").font(.caption.bold()).foregroundStyle(colors.secondary)
+            ForEach(item.companions, id: \.role) { relation in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(relation.role.label).font(.caption.bold())
+                        if relation.needsReview {
+                            Label("要確認", systemImage: "exclamationmark.triangle")
+                                .font(.caption).foregroundStyle(colors.secondary)
+                        } else if relation.choice == .excluded {
+                            Text("関連解除").font(.caption).foregroundStyle(colors.secondary)
+                        } else if relation.file == nil {
+                            Text("なし").font(.caption).foregroundStyle(colors.secondary)
+                        }
+                    }
+                    if let file = relation.file {
+                        Button {
+                            NSWorkspace.shared.activateFileViewerSelecting([file])
+                        } label: {
+                            Label(file.lastPathComponent, systemImage: "folder")
+                                .lineLimit(1).truncationMode(.middle)
+                        }.help(file.lastPathComponent)
+                    }
+                    if relation.needsReview {
+                        ForEach(relation.candidates, id: \.self) { file in
+                            Text(file.lastPathComponent).font(.caption).textSelection(.enabled)
+                        }
+                        if case .selected(let file) = relation.choice, !relation.candidates.contains(file) {
+                            Text("指定したファイルなし： " + file.lastPathComponent).font(.caption)
+                        }
+                    }
+                    Menu("関連を編集") {
+                        Button("自動判定に戻す") {
+                            Task { await model.changeCompanion(for: item, role: relation.role, choice: .automatic) }
+                        }
+                        Button("関連を外す") {
+                            Task { await model.changeCompanion(for: item, role: relation.role, choice: .excluded) }
+                        }
+                        ForEach(relation.candidates, id: \.self) { file in
+                            Button(file.lastPathComponent + " を指定") {
+                                Task { await model.changeCompanion(for: item, role: relation.role, choice: .selected(file)) }
+                            }
+                        }
+                    }.disabled(model.busy)
+                }
+            }
+        }
+    }
+
     private var details: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
@@ -1011,6 +1061,7 @@ struct LibraryView: View {
                         .help(item.file.deletingLastPathComponent().path)
                     rule
                     if model.library == .materials {
+                        if !item.companions.isEmpty { companionDetails(item) }
                         materialField(.materialSource, "配布元 URL", "link", item.source)
                         materialField(.materialTags, "タグ", "tag", item.tags)
                         materialField(.materialNote, "メモ", "note.text", item.note)
