@@ -53,14 +53,17 @@ public struct Registration: Sendable {
     public var terms = ""
     public init() {}
 
-    public mutating func add(_ text: String) {
-        for value in text.components(separatedBy: CharacterSet(charactersIn: ",，、\n")) {
-            let tag = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !tag.isEmpty, !tags.contains(where: {
-                $0.compare(tag, options: [.caseInsensitive, .widthInsensitive]) == .orderedSame
-            }) else { continue }
-            tags.append(tag)
-        }
+    @discardableResult
+    public mutating func add(_ text: String, resolving: (String) -> String = { $0 }) -> Bool {
+        guard let names = TagText.input(text), !names.isEmpty else { return false }
+        for tag in names { addTag(resolving(tag)) }
+        return true
+    }
+
+    /// 候補ボタンの既存タグは再解析しない。
+    public mutating func addTag(_ tag: String) {
+        guard !tag.isEmpty, !TagText.contains(tags, equivalentTo: tag) else { return }
+        tags.append(tag)
     }
 
     func changes(_ items: [Asset]) throws -> [AssetChange] {
@@ -77,10 +80,12 @@ public struct Registration: Sendable {
         return items.compactMap { item in
             var values = InfoAssist.changes([item], fields: input, filling: true).first?.fields ?? [:]
             let old = item.tagList
-            let additions = tags.filter { name in
-                !old.contains { $0.compare(name, options: [.caseInsensitive, .widthInsensitive]) == .orderedSame }
+            var additions = [String]()
+            for name in tags where !TagText.contains(old, equivalentTo: name) &&
+                !TagText.contains(additions, equivalentTo: name) {
+                additions.append(name)
             }
-            if !additions.isEmpty { values[.tags] = (old + additions).joined(separator: ", ") }
+            if !additions.isEmpty { values[.tags] = TagText.storage(old + additions) }
             return values.isEmpty ? nil : AssetChange(item, values)
         }
     }

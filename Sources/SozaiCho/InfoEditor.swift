@@ -16,7 +16,7 @@ extension AssetField {
     var hint: String {
         switch self {
         case .title: "空欄ならファイル名を使います"
-        case .tags: "BGM、静か、春"
+        case .tags: "BGM 静か 春"
         case .source: "https://…"
         case .acquired: "年-月-日（例 2026-04-01）"
         default: "任意"
@@ -32,6 +32,8 @@ final class InfoSession: ObservableObject, Identifiable {
     @Published var posting = PostingPatch()
     @Published var blanks = [AssetField: String]()
     @Published var recent: [SourcePair] = []
+
+    var invalidTags: Bool { (assets.count <= 1 || replace) && draft.invalidTags }
 
     var changes: [AssetChange] {
         let fill = assets.count > 1 && !replace
@@ -70,7 +72,7 @@ struct InfoEditor: View {
     var onClose: (() -> Void)? = nil
     private var bulk: Bool { session.draft.ids.count > 1 }
 
-    private var canSave: Bool { !model.busy && !session.saving && (!session.changes.isEmpty || !session.postingChanges.isEmpty) }
+    private var canSave: Bool { !model.busy && !session.saving && !session.invalidTags && (!session.changes.isEmpty || !session.postingChanges.isEmpty) }
 
     private func save() {
         guard canSave else { return }
@@ -96,6 +98,7 @@ struct InfoEditor: View {
                 InfoFields(values: bulk ? $session.blanks : $session.draft.fields, posting: $session.posting, postingFocus: $postingFocused, recent: session.recent,
                            assets: session.assets, filling: bulk, focused: $focused)
             }
+            if session.invalidTags { Text("タグの引用符と区切り文字を確認してください。").foregroundStyle(.red) }
             if let error = session.error { Text(error).foregroundStyle(.red) }
             HStack {
                 if bulk { Text("\(Set(session.changes.map { $0.asset.id } + session.postingChanges.map { $0.asset.id }).count) 件を変更").foregroundStyle(.secondary) }

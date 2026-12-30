@@ -91,10 +91,12 @@ func preserveMemoAndDetails() async throws {
     let license = try #require(try await db.licenses().effective(.asset(id)))
     #expect(license.state == .checked)
     var draft = InfoDraft(before)
-    #expect(draft.fields == originalFields)
+    var displayed = originalFields
+    displayed[.tags] = "春 テスト"
+    #expect(draft.fields == displayed)
     #expect(draft.changes.isEmpty)
     draft.fields[.title] = "新しい表示名"
-    draft.fields[.tags] = "春, 変更"
+    draft.fields[.tags] = "春 変更"
     draft.fields[.source] = "https://example.invalid/updated"
     draft.fields[.author] = "新しい作者"
     draft.fields[.acquired] = "2026-04-02"

@@ -404,7 +404,7 @@ final class LibraryModel: ObservableObject {
     }
 
     func saveInfo(_ session: InfoSession, onClose: (() -> Void)? = nil) async {
-        guard (session === info || onClose != nil), !busy, let catalog else { return }
+        guard (session === info || onClose != nil), !busy, !session.invalidTags, let catalog else { return }
         session.saving = true
         busy = true
         defer { busy = false; session.saving = false }
@@ -1127,8 +1127,10 @@ final class LibraryModel: ObservableObject {
         do {
             let available = Set(self.items.map(\.id))
             guard items.allSatisfy({ available.contains($0.id) }) else { throw RegistrationError.outdated }
-            var form = session.form
-            form.add(session.newTag)
+            guard let form = session.formForSave else {
+                session.error = "タグの引用符と区切り文字を確認してください。"
+                return
+            }
             let receipt = try await catalog.registerBatch(form, items: items)
             remember(receipt, "\(receipt.count) 件に保存")
             registration = nil

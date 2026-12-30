@@ -3,8 +3,7 @@ import SQLite3
 
 extension Asset {
     public var tagList: [String] {
-        tags.components(separatedBy: CharacterSet(charactersIn: ",，、\n"))
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        TagText.stored(tags)
     }
 }
 
@@ -35,17 +34,20 @@ public struct TagChoices: Sendable {
         counts = found
     }
 
+    public func canonical(_ name: String) -> String {
+        all.contains(name) ? name : all.first { TagText.equivalent($0, name) } ?? name
+    }
+
     public func suggestions(_ query: String, recent: [String]) -> (recent: [String], more: [String]) {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if q.isEmpty {
+        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let first = Array(recent.filter { counts[$0] == nil && frequent.contains($0) }.prefix(4))
             return (first, Array(frequent.lazy.filter { counts[$0] == nil && !first.contains($0) }.prefix(8)))
         }
-        guard !q.contains(where: { ",，、\n".contains($0) }) else { return ([], []) }
+        guard let tags = TagText.input(query), tags.count == 1, let q = tags.first else { return ([], []) }
         func same(_ value: String) -> Bool {
-            value.compare(q, options: [.caseInsensitive, .widthInsensitive]) == .orderedSame
+            TagText.equivalent(value, q)
         }
-        let exact = all.first(where: same) ?? q
+        let exact = canonical(q)
         let rest = all.lazy.filter { counts[$0] == nil && !same($0) && $0.localizedCaseInsensitiveContains(q) }
         return ([], (counts[exact] == nil ? [exact] : []) + rest.prefix(11))
     }
@@ -62,23 +64,37 @@ public struct TagEdit: Sendable {
         return result
     }
 
+    public func isAdding(_ tag: String) -> Bool {
+        TagText.contains(adding, equivalentTo: tag)
+    }
+
     public mutating func toggle(_ tag: String, remove: Bool = false) {
         if remove {
             adding.removeAll { $0 == tag }
             if !removing.insert(tag).inserted { removing.remove(tag) }
         } else {
             removing.remove(tag)
-            if let i = adding.firstIndex(of: tag) { adding.remove(at: i) }
+            if let i = adding.firstIndex(where: { TagText.equivalent($0, tag) }) { adding.remove(at: i) }
             else { adding.append(tag) }
+        }
+    }
+
+    /// テキストの確定では繰り返し入力しても追加を取り消さない。
+    public mutating func addTags(_ tags: [String]) {
+        for tag in tags {
+            removing.remove(tag)
+            if !isAdding(tag) { adding.append(tag) }
         }
     }
 
     public func changes(_ assets: [Asset]) -> [AssetChange] {
         assets.compactMap { item in
             let old = item.tagList
-            let next = old.filter { !removing.contains($0) } + adding.filter { !old.contains($0) }
+            let retained = old.filter { !removing.contains($0) }
+            // 旧台帳の複数表記は消さず、新たな同値タグだけを追加しない。
+            let next = retained + adding.filter { !TagText.contains(retained, equivalentTo: $0) }
             guard old != next else { return nil }
-            return AssetChange(item, [.tags: next.joined(separator: ", ")])
+            return AssetChange(item, [.tags: TagText.storage(next)])
         }
     }
 }

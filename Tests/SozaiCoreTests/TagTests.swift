@@ -110,3 +110,112 @@ func repeatAndUndoBindings() throws {
         #expect(action(false, true) == nil)
     }
 }
+
+
+@Test("新規入力はスペースと旧区切り、保存済みの複数語と引用符は往復して保持する")
+func tagTextCompatibility() {
+    #expect(TagText.input("BGM 静か　春, 夏、秋，冬\n春") == ["BGM","静か","春","夏","秋","冬"])
+    let old = ["two words", "全角　空白", "引用\"符", "逆\\線", "BGM"]
+    let stored = old.joined(separator: "、")
+    #expect(TagText.stored(stored) == old)
+    #expect(TagText.input(TagText.display(old)) == old)
+    #expect(TagText.input(#""two words" 春 "two words""#) == ["two words","春"])
+    #expect(TagText.input(#""既存,タグ""#) == nil)
+    #expect(TagText.input(#""閉じていない"#) == nil)
+    #expect(TagText.input(#""閉じた"続き"#) == nil)
+    #expect(TagText.input(" \t　") == [])
+}
+
+
+@Test("旧複数語タグの情報編集・新規スペース入力・候補・検索・一括Undo")
+func spaceTagsInfoRoundTrip() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let db = try Catalog(locations: tmp.locations)
+    let a = try await db.register(tmp.file("a.png"), in: .materials)
+    let b = try await db.register(tmp.file("b.png"), in: .materials)
+    try await db.edit([a,b], changes: [.tags: "two words, 静か"])
+    let old = try await db.assets(in: .materials)
+    var single = InfoDraft([old[0]])
+    #expect(single.fields[.tags] == #""two words" 静か"#)
+    #expect(single.changes.isEmpty && !single.invalidTags)
+    single.fields[.note] = "別項目"
+    #expect(single.changes == [.note:"別項目"])
+    var bulk = InfoDraft(old)
+    bulk.enabled = [.tags]
+    bulk.fields[.tags] = #""two words" 静か　春 春 後"#
+    #expect(bulk.changes[.tags] == "two words, 静か, 春, 後")
+    let receipt = try #require(try await db.applyInfo(InfoAssist.changes(old, fields: bulk.changes, filling:false)))
+    let saved = try await db.assets(in:.materials)
+    #expect(saved.allSatisfy { $0.tagList == ["two words","静か","春","後"] })
+    #expect(InfoDraft(saved).fields[.tags] == #""two words" 静か 春 後"#)
+    #expect(try await db.recentTags(for:saved).contains("春"))
+    var exact = LibraryQuery()
+    exact.expression = #"tag:="two words""#
+    #expect(exact.results(in:saved).map(\.id) == [a,b])
+    exact.expression = "tag:=two"
+    #expect(exact.results(in:saved).isEmpty)
+    let choices = TagChoices([], among:saved)
+    #expect(choices.suggestions(#""two words""#, recent:[]).more == ["two words"])
+    #expect(choices.suggestions("two words", recent:[]).more.isEmpty)
+    try await db.undoEdit(receipt)
+    #expect(try await db.assets(in:.materials) == old)
+    bulk.fields[.tags] = #""broken"#
+    #expect(bulk.invalidTags)
+    #expect(bulk.changes[.tags] == nil)
+    var registration = Registration()
+    registration.addTag("two words")
+    let accepted = registration.add("春　夏 春")
+    #expect(accepted)
+    #expect(registration.tags == ["two words","春","夏"])
+    let invalid = registration.add(#""broken"#)
+    #expect(!invalid)
+    #expect(registration.tags == ["two words","春","夏"])
+}
+
+@Test("新規入力・候補追加・既存タグ照合は完全一致検索と同じ同値判定、旧表記とUndoは保持")
+func tagEquivalentAuthoring() async throws {
+    let input = "BGM bgm ＢＧＭ"
+    #expect(TagText.input(input) == ["BGM"])
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let db = try Catalog(locations: tmp.locations)
+    let a = try await db.register(tmp.file("a.png"), in:.materials)
+    let b = try await db.register(tmp.file("b.png"), in:.materials)
+    try await db.edit([a], changes:[.tags:"BGM, bgm, ＢＧＭ, two words"])
+    let old = try await db.assets(in:.materials)
+    #expect(old[0].tagList == ["BGM","bgm","ＢＧＭ","two words"])
+    var single = InfoDraft([old[0]])
+    #expect(single.fields[.tags] == #"BGM bgm ＢＧＭ "two words""# && single.changes.isEmpty)
+    single.fields[.note] = "別項目"
+    let note = try #require(try await db.applyInfo(InfoAssist.changes([old[0]],fields:single.changes,filling:false)))
+    #expect(try await db.assets(in:.materials).first?.tags == old[0].tags)
+    try await db.undoEdit(note)
+    var form = Registration(); form.add(input); form.addTag("bgm")
+    #expect(form.tags == ["BGM"])
+    var dedicated = TagEdit()
+    dedicated.addTags(["BGM","bgm"])
+    dedicated.addTags(["ＢＧＭ"])
+    #expect(dedicated.adding == ["BGM"] && dedicated.isAdding("bgm"))
+    dedicated.toggle("ＢＧＭ")
+    #expect(dedicated.adding.isEmpty)
+    dedicated.addTags(["BGM","NEW"])
+    dedicated.addTags(["new","ＮＥＷ"])
+    #expect(dedicated.adding == ["BGM","NEW"])
+    let receipt = try #require(try await db.applyTags(dedicated,to:old))
+    let updated = try await db.assets(in:.materials)
+    #expect(updated[0].tagList == ["BGM","bgm","ＢＧＭ","two words","NEW"])
+    #expect(updated[1].tagList == ["BGM","NEW"])
+    #expect(try await db.recentTags(for:updated).filter { TagText.equivalent($0,"NEW") } == ["NEW"])
+    var q = LibraryQuery(); q.expression = "tag:=ｂｇｍ"
+    #expect(q.results(in:updated).map { $0.id } == [a,b])
+    try await db.undoEdit(receipt)
+    #expect(try await db.assets(in:.materials) == old)
+    var bulk = InfoDraft(old); bulk.enabled = [.tags]; bulk.fields[.tags] = input
+    #expect(bulk.changes[.tags] == "BGM")
+    let overwrite = try #require(try await db.applyInfo(InfoAssist.changes(old,fields:bulk.changes,filling:false)))
+    #expect(try await db.assets(in:.materials).map { $0.tagList } == [["BGM"],["BGM"]])
+    try await db.undoEdit(overwrite)
+    #expect(try await db.assets(in:.materials) == old)
+    #expect(dedicated.changes([old[0]]).first?.fields[.tags] == "BGM, bgm, ＢＧＭ, two words, NEW")
+}

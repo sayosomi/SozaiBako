@@ -61,7 +61,7 @@ struct RegistrationEditor: View {
                 Button("情報を入力") { session.editing = true }.disabled(count == 0)
             } else {
                 Button("\(count) 件に保存") { Task { await model.saveRegistration(session) } }
-                    .keyboardShortcut(.return, modifiers: .command).disabled(count == 0 || model.busy)
+                    .keyboardShortcut(.return, modifiers: .command).disabled(count == 0 || model.busy || session.formForSave == nil)
                     .buttonStyle(.borderedProminent).tint(colors.purple)
             }
         }
@@ -177,17 +177,21 @@ struct RegistrationEditor: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(keys.help("共通タグ", .materialTags)).font(.headline).foregroundStyle(colors.blue)
             HStack {
-                TextField("検索・タグを追加", text: $session.newTag)
+                TextField("BGM 静か 春", text: $session.newTag)
+                    .accessibilityLabel("タグを検索・追加（スペース区切り）")
                     .focused($focus, equals: .tag)
-                    .onSubmit { session.add(session.newTag) }
-                Button("追加") { session.add(session.newTag) }.disabled(session.newTag.isEmpty)
+                    .onSubmit { session.addInput() }
+                Button("追加") { session.addInput() }.disabled(TagText.input(session.newTag)?.isEmpty != false)
+            }
+            if TagText.input(session.newTag) == nil {
+                Text("タグの引用符と区切り文字を確認してください。").font(.caption).foregroundStyle(.secondary)
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 106))]) {
                 ForEach(session.form.tags + session.suggestions, id: \.self) { tag in
                     let selected = session.form.tags.contains(tag)
                     Button {
                         if selected { session.form.tags.removeAll { $0 == tag } }
-                        else { session.add(tag) }
+                        else { session.choose(tag) }
                     } label: {
                         Label(tag, systemImage: selected ? "checkmark.circle.fill" : "plus")
                             .foregroundStyle(selected ? colors.purple : colors.text)
@@ -197,6 +201,35 @@ struct RegistrationEditor: View {
                         .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }.lineLimit(1).controlSize(.small)
+        }
+    }
+}
+
+struct RegistrationNotice: View {
+    @ObservedObject var model: LibraryModel
+    @ObservedObject var keys: KeyController
+    let colors: Palette
+
+    var body: some View {
+        if let paused = model.paused {
+            HStack {
+                Text("下書き · \(paused.selection.selected.count) 件選択").lineLimit(1)
+                Spacer()
+                Button("下書きを破棄") { model.paused = nil }.help("保存済みの素材情報は変わりません")
+                Button("再開") { model.beginRegistration(resume: true) }.foregroundStyle(colors.purple)
+            }.font(.callout).disabled(model.busy)
+        } else if !model.batchItems.isEmpty {
+            let count = model.batchItems.count
+            HStack(spacing: 8) {
+                Text("新着 · \(count) 件")
+                    .lineLimit(1).foregroundStyle(colors.blue).help(InboxFilter.hint)
+                Spacer(minLength: 0)
+                if !model.query.filtersInbox { Button("閉じる") { Task { await model.deferIntake() } } }
+                Button("まとめて入力") { model.beginRegistration() }
+                    .help(keys.help("まとめて入力", .openWork)).fontWeight(.semibold).foregroundStyle(colors.base)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(colors.purple, in: RoundedRectangle(cornerRadius: 6))
+            }.font(.callout).disabled(model.busy)
         }
     }
 }

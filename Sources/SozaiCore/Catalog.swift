@@ -314,7 +314,7 @@ public actor Catalog {
                 guard rows.first == id else { throw CatalogError.unknownRecord }
             }
             if let tags = changes[.tags] {
-                let names = try AssetField.tags.normalized(tags).components(separatedBy: ", ").filter { !$0.isEmpty }
+                let names = TagText.stored(try AssetField.tags.normalized(tags))
                 var kinds = Set<MediaType>()
                 for id in ids {
                     let kind = try db.query("SELECT path FROM assets WHERE id=? AND area='materials'", [String(id)]) {
