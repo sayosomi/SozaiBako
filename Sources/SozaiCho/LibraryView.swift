@@ -63,6 +63,9 @@ struct LibraryView: View {
                     details.frame(width: 246).background(colors.surface)
                 }
             }
+            if panel.compact && sidebarSettings.searching && model.showsFilenameTagFeedback {
+                editFeedback.padding(.horizontal, 12).padding(.vertical, 6)
+            }
             rule
             footer
         }
@@ -196,7 +199,7 @@ struct LibraryView: View {
     private var disabledDetails: Set<KeyAction> {
         let covered = panel.compact && sidebarSettings.searching
         return Set(KeyAction.materialActions.filter {
-            covered || model.busy || ($0 == .repeatTags && model.repeated.adding.isEmpty) ||
+            (covered && !($0 == .undoEdit && model.canUndoFilenameTags)) || model.busy || ($0 == .repeatTags && model.repeated.adding.isEmpty) ||
             ($0 == .undoEdit && !model.canUndoEdit) || $0.materialDetail(in: model.library, count: model.chosen.count) == nil
         })
     }
@@ -212,6 +215,7 @@ struct LibraryView: View {
         if panel.compact && sidebarSettings.searching {
             switch action {
             case .search, .call, .conditions, .details, .back, .mode: break
+            case .undoEdit where model.canUndoFilenameTags: break
             default: return
             }
         }
@@ -985,20 +989,7 @@ struct LibraryView: View {
                 }
                     .foregroundStyle(colors.warning).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
-            if (model.library == .materials || model.canUndoEdit), model.editMessage != nil || model.canUndoEdit {
-                HStack {
-                    if let message = model.editMessage {
-                        Button { model.editMessage = nil } label: {
-                            Label(message, systemImage: "xmark.circle").lineLimit(1)
-                        }
-                    }
-                    Spacer()
-                    if model.canUndoEdit, let last = model.undoStack.last {
-                        Button(keys.help("取り消す", .undoEdit)) { perform(.undoEdit) }
-                            .help(last.label).disabled(model.busy)
-                    }
-                }.font(.callout).foregroundStyle(colors.blue)
-            }
+            if model.visibleEditMessage != nil || model.canUndoEdit { editFeedback }
             if model.library == .materials {
                 RegistrationNotice(model: model, keys: keys, colors: colors)
             }
@@ -1450,6 +1441,21 @@ struct LibraryView: View {
             Text(label).font(.caption).foregroundStyle(colors.secondary)
             Text(value).textSelection(.enabled)
         }
+    }
+
+    private var editFeedback: some View {
+        HStack {
+            if let message = model.visibleEditMessage {
+                Button { model.editMessage = nil } label: {
+                    Label(message, systemImage: "xmark.circle").lineLimit(1)
+                }
+            }
+            Spacer()
+            if model.canUndoEdit, let last = model.undoStack.last {
+                Button(keys.help("取り消す", .undoEdit)) { perform(.undoEdit) }
+                    .help(last.label).disabled(model.busy)
+            }
+        }.font(.callout).foregroundStyle(colors.blue)
     }
 
     private var footer: some View {

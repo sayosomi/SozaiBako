@@ -118,6 +118,9 @@ extension Catalog {
     private func match(_ reading: TimelineReading, scope: LibraryFolders, retaining: [SourceUse]) throws -> [SourceUse] {
         let saved = Dictionary(uniqueKeysWithValues: retaining.map { ($0.id, $0) })
         var found = [String: SourceUse]()
+        // DRT 一版の全クリップで一つのルール版・評価量を共有する。
+        // 超過時は呼び出し元の履歴＋登録トランザクションが全件を戻す。
+        var tagOperation = AutomaticTagOperation(context: try automaticTagContext(scope))
         for (index, clip) in reading.clips.enumerated() {
             try Task.checkCancellation()
             let original = clip.path
@@ -132,7 +135,7 @@ extension Catalog {
                    source.accepts(MediaType(file)), try recordedArea(file) != .works,
                    try trashIdentityAllows(file) {
                     area = source.library
-                    id = try register(file, in: source.library)
+                    id = try register(file, in: source.library, tagOperation: &tagOperation)
                 }
             }
             let key = original ?? "\(clip.track) · \(clip.start.map(String.init) ?? "?") f · \(index + 1)"

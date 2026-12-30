@@ -279,11 +279,11 @@ public actor Catalog {
     /// 既存の入力欄を保持したまま、原本の場所に対して一意の ID を返す。
     @discardableResult
     public func register(_ file: URL, in library: Library) throws -> Int64 {
-        var budget = 20_000_000
-        return try register(file, in: library, tagContext: nil, tagBudget: &budget)
+        var tags = AutomaticTagOperation()
+        return try register(file, in: library, tagOperation: &tags)
     }
 
-    func register(_ file: URL, in library: Library, tagContext: AutomaticTagContext?, tagBudget: inout Int) throws -> Int64 {
+    func register(_ file: URL, in library: Library, tagOperation: inout AutomaticTagOperation) throws -> Int64 {
         guard file.isFileURL, file.host == nil || file.host == "" || file.host == "localhost",
               !file.hasDirectoryPath, !file.path.contains("\0") else { throw CatalogError.invalidFile }
         // 大小文字の異なる名前が同一か別かは保存先のファイルシステムに従う。
@@ -295,11 +295,12 @@ public actor Catalog {
         var tags = ""
         // 新規IDのみ。既存原本の再走査・改名元・復元・使用履歴は手入力タグを保持する。
         if library != .works {
-            let context = try tagContext ?? automaticTagContext()
+            let context = try tagOperation.context ?? automaticTagContext()
+            tagOperation.context = context
             let original = URL(fileURLWithPath: path)
             if !context.matcher.entries.isEmpty, context.accepts(original, library: library),
                try recordedArea(original) == nil {
-                tags = TagText.storage(try context.matcher.additions(original.lastPathComponent, budget: &tagBudget))
+                tags = TagText.storage(try context.matcher.additions(original.lastPathComponent, budget: &tagOperation.budget))
             }
         }
         let ids = try db.query("""
@@ -396,15 +397,16 @@ extension Catalog {
 
     func inventory(_ library: Library, companionEdit: CompanionEdit? = nil) throws -> ScanResult {
         let scope = try folders()
+        var tagOperation = AutomaticTagOperation()
         guard library == .footage else {
-            return try inventoryRoot(FolderRoot(library: library), scope: scope, companionEdit: companionEdit)
+            return try inventoryRoot(FolderRoot(library: library), scope: scope, companionEdit: companionEdit, tagOperation: &tagOperation)
         }
         // 撮影は1画面・1回の登録処理。各物理フォルダの未接続は従来どおりキャッシュを返すが、
         // 評価量超過などの例外で一方だけ新規自動タグを確定しない。
         var result: ScanResult?
         try atomicEdit {
-            let main = try inventoryRoot(.footage, scope: scope, companionEdit: companionEdit, nested: true)
-            let photos = try inventoryRoot(.photos, scope: scope, nested: true)
+            let main = try inventoryRoot(.footage, scope: scope, companionEdit: companionEdit, nested: true, tagOperation: &tagOperation)
+            let photos = try inventoryRoot(.photos, scope: scope, nested: true, tagOperation: &tagOperation)
             let states = [FolderRoot.footage: main.state, .photos: photos.state]
             let state: FolderState = states.values.contains(.ready) ? .ready :
                 states.values.contains(.unreadable) ? .unreadable :
@@ -418,7 +420,7 @@ extension Catalog {
     }
 
     private func inventoryRoot(_ source: FolderRoot, scope: LibraryFolders, companionEdit: CompanionEdit? = nil,
-                               nested: Bool = false) throws -> ScanResult {
+                               nested: Bool = false, tagOperation: inout AutomaticTagOperation) throws -> ScanResult {
         let library = source.library
         let inventory = Inventory.readRoot(source, folders: scope, timelines: library == .works)
         let root = library == .materials ? scope.paths[.materials] : nil
@@ -453,11 +455,12 @@ extension Catalog {
             let filtered = try reconcileTrash(inventory, edit: companionEdit)
             conflicts = filtered.conflicts
             availableWorkFiles = library == .works ? filtered.files : []
-            let tagContext = library == .works ? nil : try automaticTagContext(scope)
-            var tagBudget = 20_000_000
+            if library != .works, tagOperation.context == nil {
+                tagOperation.context = try automaticTagContext(scope)
+            }
             for file in filtered.files where !completed.contains(file.path) && (library != .works || MediaType(file) == .video) {
                 try Task.checkCancellation()
-                let id = try register(file, in: library, tagContext: tagContext, tagBudget: &tagBudget)
+                let id = try register(file, in: library, tagOperation: &tagOperation)
                 current.insert(id)
                 if policy?.acceptsBody(file) == true { bodies[id] = file }
             }

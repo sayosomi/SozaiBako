@@ -68,8 +68,9 @@ public enum KeyAction: String, Codable, CaseIterable, Sendable {
     ]
 
     public func materialDetail(in library: Library, count: Int) -> MaterialDetail? {
+        // 一括自動タグの Undo は設定を開いたタブを問わない。実行可否は受領証で判定。
+        if self == .undoEdit { return .undoEdit }
         if library == .footage {
-            if self == .undoEdit { return .undoEdit }
             guard count > 0 else { return nil }
             switch self {
             case .materialInfo: return .edit(.title)
@@ -78,7 +79,6 @@ public enum KeyAction: String, Codable, CaseIterable, Sendable {
             }
         }
         guard library == .materials else { return nil }
-        if self == .undoEdit { return .undoEdit }
         guard count > 0 else { return nil }
         switch self {
         case .repeatTags: return .repeatTags

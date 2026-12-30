@@ -183,6 +183,37 @@ struct NativeDetailsNavigationCheck {
         await model.reload()
         precondition(model.items.first { $0.file.lastPathComponent == "shot.jpg" }?.tagList == ["BGM","new tag"])
         print("PASS actual native model settings route, rule sample, explicit photo/video preview/apply, shooting Undo, new-file-only registration")
+        // 設定は作品画面からも開ける。作品タグは対象外だが自動タグ受領証の通知・Undoは同じタブで使える。
+        await model.switchTo(.works)
+        model.openFilenameTags()
+        let worksSession = FilenameTagSession()
+        await worksSession.load(model)
+        await worksSession.makePreview(model)
+        let worksPlan = worksSession.plan!
+        precondition(worksPlan.entries.count == 2 && worksPlan.entries.allSatisfy { $0.library == .footage })
+        await worksSession.apply(worksPlan,model:model)
+        precondition(worksSession.error == nil && !model.autoTagsOpen && model.library == .works)
+        precondition(model.canUndoEdit && model.canUndoFilenameTags && model.showsFilenameTagFeedback && model.visibleEditMessage == "2 件に自動タグを追加")
+        precondition(KeyAction.undoEdit.materialDetail(in:.works,count:0) == .undoEdit)
+        await model.undoEdit()
+        precondition(model.library == .works && !model.canUndoEdit && model.showsFilenameTagFeedback && model.visibleEditMessage?.hasPrefix("取り消しました") == true)
+        let afterWorksUndo = try await model.catalog!.assets(in:.footage)
+        precondition(afterWorksUndo.filter { $0.file.lastPathComponent != "shot.jpg" }.allSatisfy { $0.tags.isEmpty })
+        precondition(afterWorksUndo.first { $0.file.lastPathComponent == "shot.jpg" }?.tagList == ["BGM","new tag"])
+        // 素材の通常編集受領証は作品画面から取り消す対象に広げない。
+        let material = try await model.catalog!.assets(in:.materials).first!
+        var ordinary = TagEdit(); ordinary.addTags(["ordinary"])
+        let ordinaryReceipt = try await model.catalog!.applyTags(ordinary,to:[material])!
+        model.remember(ordinaryReceipt,"普通の素材編集")
+        precondition(!model.canUndoEdit && !model.showsFilenameTagFeedback && model.visibleEditMessage == nil)
+        await model.undoEdit()
+        precondition(model.undoStack.last?.receipt.isFilenameTagEdit == false)
+        await model.switchTo(.materials)
+        precondition(model.canUndoEdit)
+        await model.undoEdit()
+        precondition(!model.canUndoEdit)
+        print("PASS global filename-tag operation entered from Works retains completion and Undo on Works, ordinary material Undo remains restricted")
+
 
 
     }

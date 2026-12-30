@@ -174,7 +174,7 @@ func filenameTagBudgetAtomic() async throws {
     var folders = LibraryFolders(); try folders.choose(first.deletingLastPathComponent(),for:.materials)
     let db = try Catalog(locations:tmp.locations); try await db.save(folders)
     _ = try await db.scan(.materials)
-    let rules = [rule(".png","applied")] + (0..<31).map { _ in
+    let rules = [rule(".","applied")] + (0..<31).map { _ in
         rule(String(repeating:"z",count:256),"never")
     }
     let settings = try await db.saveFilenameTagRules(rules,replacing:.empty)
@@ -188,14 +188,67 @@ func filenameTagBudgetAtomic() async throws {
     _ = try await db.saveFilenameTagRules(rules,replacing:cleared)
     await #expect(throws: FilenameTagError.complex) { try await db.previewFilenameTags() }
     #expect(try await db.assets(in:.materials).allSatisfy { $0.tags.isEmpty })
-    // 同じ撮影画面の先に処理する映像も、写真側の評価上限でロールバックされる。
+    // 両方の物理ルートが単独では上限内でも、同じ撮影画面の登録処理全体では超過する。
     let video = try tmp.file("movies/first.mp4")
     let photo = try tmp.file("photos/first.png")
-    for i in 0..<20 { _ = try tmp.file("photos/"+String(repeating:"a",count:220)+"-\(i).png") }
+    for i in 0..<8 {
+        _ = try tmp.file("photos/"+String(repeating:"a",count:220)+"-\(i).png")
+        _ = try tmp.file("movies/"+String(repeating:"a",count:220)+"-\(i).mp4")
+    }
     try folders.choose(video.deletingLastPathComponent(),for:.footage)
     try folders.chooseRoot(photo.deletingLastPathComponent(),for:.photos)
     try await db.save(folders)
     await #expect(throws: FilenameTagError.complex) { try await db.scan(.footage,analyzeFootage:false) }
     #expect(try await db.assets(in:.footage).isEmpty)
     #expect(FileManager.default.fileExists(atPath:video.path))
+    // 個々のルートの量は許容範囲であり、失敗は連続した処理全体の予算による。
+    try folders.chooseRoot(photo.deletingLastPathComponent(),for:.photos)
+    let photoPath = folders.photoPath
+    folders.photoPath = nil; try await db.save(folders)
+    let videos = try await db.scan(.footage,analyzeFootage:false)
+    #expect(videos.items.count == 9 && videos.items.allSatisfy { $0.tagList == ["applied"] })
+    folders.paths[.footage] = nil; folders.photoPath = photoPath; try await db.save(folders)
+    let photos = try await db.scan(.footage,analyzeFootage:false)
+    #expect(photos.items.count == 9 && photos.items.allSatisfy { $0.tagList == ["applied"] })
+}
+
+
+@Test("実DRTの全クリップで登録評価量を共有し、超過時は履歴と新規IDを一括取消・簡易ルールで再試行")
+func filenameTagDRTOperationBudget() async throws {
+    let tmp = TestStorage(); defer { try? tmp.remove() }
+    let workRoot = try tmp.file("works/fixture.txt").deletingLastPathComponent()
+    let movie = workRoot.appending(path:"finished.mov"), drt = workRoot.appending(path:"finished.drt")
+    try await makeMovie(movie,vertical:false,frames:20)
+    let db = try Catalog(locations:tmp.locations)
+    var files = [URL]()
+    for i in 0..<20 {
+        files.append(try tmp.file("materials/" + String(repeating:"a",count:220) + "-\(i).png"))
+    }
+    var folders = LibraryFolders()
+    try folders.choose(files[0].deletingLastPathComponent(),for:.materials)
+    try folders.choose(workRoot,for:.works)
+    try await db.save(folders)
+    let work = try await db.saveWork(video:movie,info:WorkInfo(video:movie))
+    let clips = try files.enumerated().map { index, file in clipFixture(try actualPath(file),index,1) }.joined()
+    try archiveFixture(drt,xml:sequenceFixture(trackFixture(clips)))
+    let detected = try await db.detectExports {}
+    #expect(detected.changed == [work])
+    let before = try #require(try await db.versionList().first)
+    let rules = [rule(".png","tag")] + (0..<31).map { _ in
+        rule(String(repeating:"z",count:256),"never")
+    }
+    let settings = try await db.saveFilenameTagRules(rules,replacing:.empty)
+    // 同じファイル集合の通常走査と実DRTの直接照合は同じ上限。旧版は後者だけ予算を毎クリップ初期化していた。
+    await #expect(throws: FilenameTagError.complex) { try await db.scan(.materials) }
+    await #expect(throws: FilenameTagError.complex) { try await db.refreshUsage() }
+    #expect(try await db.assets(in:.materials).isEmpty)
+    #expect(try await db.versionList().first?.history == before.history)
+    _ = try await db.saveFilenameTagRules([rule(".png","tag")],replacing:settings)
+    try await db.refreshUsage()
+    let after = try await db.assets(in:.materials)
+    #expect(after.count == 20 && after.allSatisfy { $0.tagList == ["tag"] })
+    let report = try #require(try await db.versionList().first?.history)
+    #expect(report.used.count == 20 && report.pending.isEmpty && report.warning == nil)
+    #expect(Set(report.used.compactMap(\.asset)) == Set(after.map(\.id)))
+    #expect(report.recorded != nil)
 }

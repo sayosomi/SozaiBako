@@ -37,6 +37,7 @@ public struct FilenameTagRules: Codable, Equatable, Sendable {
 
 /// すべての経路で同一の検証とタグ同値判定を使う。評価は Catalog actor 上で実行する。
 struct FilenameTagMatcher: Sendable {
+    static let operationBudget = 20_000_000
     let entries: [(rule: FilenameTagRule, expression: FilenameTagRegex?)]
     init(_ rules: [FilenameTagRule]) throws {
         guard rules.count <= 32, Set(rules.map(\.id)).count == rules.count else { throw FilenameTagError.complex }
@@ -135,6 +136,12 @@ extension Catalog {
         }
     }
 
+    /// 一括登録の入口で作り、同じ処理の全原本へ渡す。クリップや物理フォルダ単位で上限をリセットしない。
+    struct AutomaticTagOperation {
+        var context: AutomaticTagContext?
+        var budget = FilenameTagMatcher.operationBudget
+    }
+
     func automaticTagContext(_ scope: LibraryFolders? = nil, settings: FilenameTagRules? = nil) throws -> AutomaticTagContext {
         let matcher = try FilenameTagMatcher(settings?.rules ?? filenameTagRules().rules)
         let scope = try scope ?? folders()
@@ -157,7 +164,7 @@ extension Catalog {
         let settings = try filenameTagRules()
         let context = try automaticTagContext(settings: settings)
         var entries = [FilenameTagPreview.Entry]()
-        var budget = 20_000_000
+        var budget = FilenameTagMatcher.operationBudget
         guard !context.matcher.entries.isEmpty else {
             return FilenameTagPreview(entries: [], settings: settings, folders: context.folders)
         }

@@ -180,10 +180,16 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var repeated = TagEdit()
     @Published private(set) var undoStack: [(receipt: EditReceipt, previous: TagEdit, label: String)] = []
     @Published var editMessage: String?
+    private var editMessageIsFilenameTag = false
+    var visibleEditMessage: String? {
+        library == .materials || editMessageIsFilenameTag ? editMessage : nil
+    }
     @Published var autoTagsOpen = false
+    var canUndoFilenameTags: Bool { undoStack.last?.receipt.isFilenameTagEdit == true }
+    var showsFilenameTagFeedback: Bool { (editMessageIsFilenameTag && editMessage != nil) || canUndoFilenameTags }
     var canUndoEdit: Bool {
         guard let last = undoStack.last else { return false }
-        return library == .materials || (library == .footage && last.receipt.isFilenameTagEdit)
+        return library == .materials || last.receipt.isFilenameTagEdit
     }
 
     func openFilenameTags() {
@@ -421,6 +427,7 @@ final class LibraryModel: ObservableObject {
     func remember(_ receipt: EditReceipt, _ label: String) {
         undoStack.append((receipt, repeated, label))
         if undoStack.count > 30 { undoStack.removeFirst() }
+        editMessageIsFilenameTag = receipt.isFilenameTagEdit
         editMessage = label
     }
 
@@ -432,6 +439,7 @@ final class LibraryModel: ObservableObject {
         defer { busy = false }
         do {
             guard let receipt = try await catalog.applyTags(edit, to: assets, materialGroupClaims: session?.materialGroupClaims ?? materialProjection?.claims(for: chosenRows)) else {
+                editMessageIsFilenameTag = false
                 editMessage = "すべてのタグが付いています"
                 return
             }
@@ -442,7 +450,7 @@ final class LibraryModel: ObservableObject {
             await reload()
         } catch {
             let error = "保存できませんでした。最新の一覧からやり直してください。"
-            if let session { session.error = error } else { editMessage = error }
+            if let session { session.error = error } else { editMessageIsFilenameTag = false; editMessage = error }
         }
     }
 
@@ -457,10 +465,12 @@ final class LibraryModel: ObservableObject {
                 var next = selection; next.selectGroup([]); selection = next; preview.stop()
             }
             repeated = last.previous
+            editMessageIsFilenameTag = last.receipt.isFilenameTagEdit
             editMessage = "取り消しました · " + (last.label.components(separatedBy: " · ").first ?? last.label)
             if last.receipt.isFilenameTagEdit { await refreshFilenameTagEdits() }
             else { busy = false; await reload() }
         } catch {
+            editMessageIsFilenameTag = last.receipt.isFilenameTagEdit
             editMessage = "記録が変わったか、取り消せませんでした"
         }
     }
@@ -1281,6 +1291,7 @@ final class LibraryModel: ObservableObject {
             undoStack.removeAll()
             repeated = TagEdit()
             editMessage = nil
+            editMessageIsFilenameTag = false
             folders = draft
             observe()
             revision += 1
