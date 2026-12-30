@@ -186,14 +186,14 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
     }
 
     public func results(in items: [Asset], durations: [Int64: Double] = [:],
-                        files: [Int64: SearchFileInfo] = [:]) -> [Asset] {
+                        files: [Int64: SearchFileInfo] = [:], activeVersions: [Int64: Int64] = [:]) -> [Asset] {
         guard problem == nil else { return [] }
         if tree == nil && sort == nil && items.first?.library != .works { return items }
         let includeCandidates = contains { if case .state(.candidate) = $0 { return true }; return false }
         func duration(_ item: Asset) -> Double? { item.take?.duration ?? durations[item.id] }
         let matches = items.filter { item in
             if item.library == .works && item.work == nil && !includeCandidates { return false }
-            return tree?.matches(SearchRow(item: item, duration: duration(item), info: files[item.id])) ?? true
+            return tree?.matches(SearchRow(item: item, duration: duration(item), info: files[item.id], activeVersion: activeVersions[item.id])) ?? true
         }
         guard let sort else { return matches }
         func key(_ item: Asset) -> Double? {

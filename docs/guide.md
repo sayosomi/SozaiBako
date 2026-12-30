@@ -69,12 +69,14 @@ type:audio (tag:雨 || tag:風) -tag:=雷 duration:<3s
 | 解像度 | `resolution:1920x1080` は向きも指定。`resolution:4K`、`resolution:FHD`、`resolution:HD` は縦横どちらも対象。`resolution:unknown` は不明 |
 | お気に入り、利用条件 | `is:star`、`is:unchecked`（未確認・再確認） |
 | 使用履歴 | `is:unused`、`is:used`、`is:recent`（過去30日）、`work:夏祭り`（その作品で使用）、`count:>=3`（同じ作品の別の版をまとめて3作品以上） |
-| 有無 | `has:tag`、`has:memo`、`has:source`、`has:author`、`has:date`、`has:work`。未登録を探すには `-has:source` など。音声の確定した付属は `has:txt`、`has:lab` |
+| 有無 | `has:tag`、`has:memo`、`has:source`、`has:author`、`has:date`、`has:work`。未登録を探すには `-has:source` など。確定した付属は音声の `has:txt`、`has:lab`、撮影映像の `has:xml`、作品の `has:drt` |
 | 素材の取り込み | `is:pending` は登録待ち、`is:latest` は今回の取り込み |
 | 撮影映像の印 | `is:ng`、`-is:ng`、`is:unmarked`（星もNGもなし） |
 | 作品 | `is:candidate`（未登録の動画）、`is:review`（公開前の要確認）、`is:nohistory`、`is:noproject`。投稿先の要確認は `platform:youtube`、`platform:niconico`、`platform:x` |
 
 素材で `tag:挨拶 speech:朝` はタグが「挨拶」を含み、本文に「朝」がある音声。 `has:txt -has:lab` は TXT があり LAB はない音声。空や読めない TXT も有無では数え、本文には一致しない。本文と有無の条件は引用符・除外・OR、チップや保存した検索にも使える。本文は走査後のメモリを利用し、検索入力のたびに原本を読み直さない。
+
+付属の実ファイル名は通常の語で検索できます。例えば撮影映像で `A001M01.XML` は対応の確定した MP4、作品で `has:drt` は選択中の版に完成版 DRT が確定した作品を表示します。版を切り替えると付属名と有無の検索・保存済み検索の件数も更新します。候補未確定・関連解除・別の版の DRT は含めず、XML・LAB・DRT の本文は検索しません。`file:` と `ext:` は従来の本体ファイルに対する条件です。再利用用 DRT は素材の本体として従来どおり検索でき、作品の付属としては数えません。未接続などで版の組を確認できない間は要確認となり、保存された DRT の関連は消さず再接続後に検索へ反映します。
 
 数値には `<`、`<=`、`>`、`>=` を使える。`..` は下限以上、上限未満。不明な値は数値条件に一致しない。サイズや寸法を使うときは必要に応じてファイルを読み取る。保存した検索の件数にも同じ条件を使う。
 

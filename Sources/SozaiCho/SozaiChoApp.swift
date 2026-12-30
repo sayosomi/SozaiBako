@@ -109,7 +109,7 @@ final class LibraryModel: ObservableObject {
         searchFiles = info
         loadedSizes = true
         loadedDimensions = dimensions
-        sidebarCounts = SidebarCounts(items, durations: durations, files: searchFiles)
+        sidebarCounts = SidebarCounts(items, durations: durations, files: searchFiles, activeVersions: activeVersions)
         updateList()
     }
 
@@ -130,7 +130,7 @@ final class LibraryModel: ObservableObject {
         searchFiles = [:]
         durationsLoaded = false
         if reset { durations = [:] }
-        sidebarCounts = SidebarCounts(items, durations: durations)
+        sidebarCounts = SidebarCounts(items, durations: durations, activeVersions: activeVersions)
     }
 
     func readDurations() async {
@@ -141,7 +141,7 @@ final class LibraryModel: ObservableObject {
               !Task.isCancelled, generation == durationRevision else { return }
         durations = values
         durationsLoaded = true
-        sidebarCounts = SidebarCounts(items, durations: values, files: searchFiles)
+        sidebarCounts = SidebarCounts(items, durations: values, files: searchFiles, activeVersions: activeVersions)
         updateList()
     }
 
@@ -260,7 +260,7 @@ final class LibraryModel: ObservableObject {
     }
 
     func version(for item: Asset) -> WorkVersion? {
-        item.versions.first { $0.id == activeVersions[item.id] } ?? item.versions.first
+        item.activeVersion(preferred: activeVersions[item.id])
     }
 
     func original(_ item: Asset) -> URL { version(for: item)?.video ?? item.file }
@@ -427,7 +427,7 @@ final class LibraryModel: ObservableObject {
 
     var items: [Asset] { results[library]?.items ?? [] }
     private func updateList() {
-        visible = searchProgress == nil ? query.results(in: items, durations: durations, files: searchFiles) : []
+        visible = searchProgress == nil ? query.results(in: items, durations: durations, files: searchFiles, activeVersions: activeVersions) : []
         groups = []
         if library == .footage && query.sort == nil {
             let ids = Set(visible.map(\.id))

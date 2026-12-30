@@ -11,6 +11,13 @@ public struct WorkVersion: Identifiable, Equatable, Sendable {
     public internal(set) var checks = [Platform: PublicationCheck]()
 }
 
+public extension Asset {
+    /// 表示・検索・受け渡しの版を同じ規則で選ぶ。
+    func activeVersion(preferred id: Int64?) -> WorkVersion? {
+        versions.first { $0.id == id } ?? versions.first
+    }
+}
+
 public struct VideoInfo: Equatable, Sendable {
     public let width: Int
     public let height: Int
