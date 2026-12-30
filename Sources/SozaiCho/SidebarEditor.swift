@@ -12,6 +12,11 @@ extension CompanionFilter {
     }
 }
 
+extension InboxFilter {
+    static let title = "新着"
+    static let hint = "最後にまとめて見つかった素材です。新しい素材を検出すると入れ替わります。"
+}
+
 extension SideItem {
     func label(in screen: Library, book: SearchBook) -> String {
         switch self {
@@ -26,7 +31,7 @@ extension SideItem {
         case .mark(let mark): mark.rawValue
         case .work(let filter): filter.rawValue
         case .usage(let filter): filter.rawValue
-        case .inbox(let filter): filter.rawValue
+        case .inbox: InboxFilter.title
         case .missing: "配布元未登録"
         case .kind(let type): type.name
         }
@@ -71,7 +76,7 @@ final class SidebarSettings: ObservableObject {
         case nil: list = [.library, .kinds, .companions, .searches]
         case .searches: list = book.entries.map { .saved($0.id) }
         case .companions: list = CompanionFilter.allCases.map(SideItem.companion)
-        case .library: list = [.all, .inbox(.latest), .inbox(.pending), .favorites, .missing] + UsageFilter.allCases.map(SideItem.usage) + TakeMark.allCases.map(SideItem.mark) + WorkFilter.allCases.map(SideItem.work)
+        case .library: list = [.all, .inbox(.latest), .favorites, .missing] + UsageFilter.allCases.map(SideItem.usage) + TakeMark.allCases.map(SideItem.mark) + WorkFilter.allCases.map(SideItem.work)
         case .kinds: list = [MediaType.image, .audio, .video, .timeline].map(SideItem.kind)
         default: list = []
         }

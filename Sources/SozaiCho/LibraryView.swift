@@ -229,7 +229,7 @@ struct LibraryView: View {
         case .call: panel.call()
         case .openWork:
             if model.library == .works { panel.details = false; model.openHistory(model.selected) }
-            if model.library == .materials && !model.pending.isEmpty {
+            if model.library == .materials, model.paused != nil || !model.batchItems.isEmpty {
                 panel.details = false
                 model.beginRegistration(resume: model.paused != nil)
             }
@@ -441,9 +441,9 @@ struct LibraryView: View {
                 model.query.toggleCompanionFilter(filter)
             }.disabled(model.query.problem != nil)
         case .inbox(let filter):
-            sideRow(item, filter == .latest ? "tray.and.arrow.down" : "tray", model.query.inbox == filter, total) {
+            sideRow(item, "tray.and.arrow.down", model.query.inbox == filter, total) {
                 model.query.inbox = model.query.inbox == filter ? nil : filter
-            }
+            }.help(InboxFilter.hint)
         case .usage(let filter):
             sideRow(item, "clock", model.query.usage == filter, total) {
                 model.query.usage = model.query.usage == filter ? nil : filter
@@ -969,7 +969,7 @@ struct LibraryView: View {
                     }
                 }.font(.callout).foregroundStyle(colors.blue)
             }
-            if model.library == .materials && !model.pending.isEmpty {
+            if model.library == .materials {
                 RegistrationNotice(model: model, keys: keys, colors: colors)
             }
             if let notice = model.fileOpeningNotice {

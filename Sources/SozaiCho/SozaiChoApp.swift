@@ -65,15 +65,14 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var results: [Library: ScanResult] = [:] {
         didSet {
-            pending = results[.materials]?.items.filter(InboxFilter.pending.matches) ?? []
-            arrivals = pending.filter { $0.arrival?.notify == true }
+            arrivals = results[.materials]?.items.filter(InboxFilter.latest.matches) ?? []
             invalidateSearchData()
             takeGroups = library == .footage ? TakeGroup.organize(items) : []
             updateList()
         }
     }
-    private(set) var arrivals = [Asset]()
-    private(set) var pending = [Asset]()
+    private var arrivals = [Asset]()
+    private(set) var batchItems = [Asset]()
     @Published var registration: RegistrationSession?
     @Published var paused: RegistrationSession?
     private(set) var revision = 0
@@ -456,6 +455,9 @@ final class LibraryModel: ObservableObject {
             materialProjection = projection
             lastMaterialProjection = projection
             visible = projection.rows
+            // 折りたたみ中も、代表の代わりに検索に一致した新着の原本を選ぶ。
+            batchItems = query.filtersInbox || arrivals.first?.arrival?.notify == true
+                ? arrivals.filter { projection.matching.contains($0.id) } : []
             // 同じ折りたたみグループの代表が復元・変更されたときは選択した組を保持する。
             if let previous {
                 var changed = false
@@ -475,6 +477,7 @@ final class LibraryModel: ObservableObject {
         } else {
             materialProjection = nil
             visible = searchProgress == nil ? query.results(in: items, durations: durations, files: searchFiles, activeVersions: activeVersions) : []
+            batchItems = []
         }
         groups = []
         if library == .footage && query.sort == nil {
@@ -1076,17 +1079,11 @@ final class LibraryModel: ObservableObject {
         return panel.runModal() == .alertFirstButtonReturn
     }
 
-    var batchItems: [Asset] {
-        guard query.problem == nil else { return [] }
-        if query.filtersInbox { return visible.filter(InboxFilter.pending.matches) }
-        return arrivals.isEmpty ? pending : arrivals
-    }
-
     func beginRegistration(resume: Bool = false) {
         guard !busy, library == .materials, registration == nil else { return }
         preview.stop()
         if resume, let paused {
-            let current = Dictionary(uniqueKeysWithValues: pending.map { ($0.id, $0) })
+            let current = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
             let refreshed = paused.assets.compactMap { current[$0.id] }
             guard !refreshed.isEmpty else { self.paused = nil; return }
             registration = refreshedDraft(paused, items: refreshed)
@@ -1100,9 +1097,6 @@ final class LibraryModel: ObservableObject {
         guard let registration, !registration.saving else { return }
         paused = registration
         self.registration = nil
-        var next = LibraryQuery()
-        next.inbox = .pending
-        query = next
     }
 
     func saveRegistration(_ session: RegistrationSession) async {
@@ -1113,14 +1107,12 @@ final class LibraryModel: ObservableObject {
         busy = true
         defer { busy = false; session.saving = false }
         do {
-            let available = Set(pending.map(\.id))
+            let available = Set(self.items.map(\.id))
             guard items.allSatisfy({ available.contains($0.id) }) else { throw RegistrationError.outdated }
             var form = session.form
             form.add(session.newTag)
             let receipt = try await catalog.registerBatch(form, items: items)
-            let left = pending.count - receipt.count
-            let label = "\(receipt.count) 件に登録" + (left > 0 ? " · 残り \(left) 件" : "")
-            remember(receipt, label)
+            remember(receipt, "\(receipt.count) 件に保存")
             registration = nil
             if let paused, !Set(paused.assets.map(\.id)).isDisjoint(with: items.map(\.id)) { self.paused = nil }
             busy = false
@@ -1131,10 +1123,12 @@ final class LibraryModel: ObservableObject {
             session.error = "入手日は 2026-04-01 の形式で入力してください。"
         } catch PostingError.id {
             session.error = "ニコニコ作品IDは空白やカンマを含まない1件のIDを入力してください。"
+        } catch RegistrationError.unchanged {
+            session.error = "保存する変更がありません。"
         } catch RegistrationError.empty {
             session.error = "配布元、作者、タグ、メモ、投稿用情報のいずれかを入力してください。"
         } catch {
-            session.error = "登録できませんでした。最新の登録待ちを確認してください。"
+            session.error = "保存できませんでした。対象の素材と入力内容を確認してください。"
         }
     }
 

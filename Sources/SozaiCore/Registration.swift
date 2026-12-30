@@ -40,7 +40,7 @@ public struct RegistrationSelection: Sendable {
     }
 }
 
-public enum RegistrationError: Error { case empty, assigned, outdated }
+public enum RegistrationError: Error { case empty, unchanged, assigned, outdated }
 
 public struct Registration: Sendable {
     public var fields: [AssetField: String] = [.acquired: InfoAssist.day(0)]
@@ -67,14 +67,15 @@ public struct Registration: Sendable {
         let source = try AssetField.source.normalized(fields[.source] ?? "")
         let author = try AssetField.author.normalized(fields[.author] ?? "")
         let memo = try AssetField.note.normalized(fields[.note] ?? "")
-        _ = try AssetField.acquired.normalized(fields[.acquired] ?? "")
+        let date = try AssetField.acquired.normalized(fields[.acquired] ?? "")
+        let input: [AssetField: String] = [.source: source, .author: author, .note: memo, .acquired: date]
         if grouped && sameURL && source.isEmpty { throw InfoError.source }
         let hasTerms = grouped && !(terms + (sameURL ? "" : termsURL)).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         guard !items.isEmpty, !source.isEmpty || !author.isEmpty || !tags.isEmpty || !memo.isEmpty || hasTerms || !posting.isEmpty ||
             items.allSatisfy({ !$0.tags.isEmpty || !$0.source.isEmpty || !$0.author.isEmpty || !$0.note.isEmpty })
         else { throw RegistrationError.empty }
         return items.compactMap { item in
-            var values = InfoAssist.changes([item], fields: fields, filling: true).first?.fields ?? [:]
+            var values = InfoAssist.changes([item], fields: input, filling: true).first?.fields ?? [:]
             let old = item.tagList
             let additions = tags.filter { name in
                 !old.contains { $0.compare(name, options: [.caseInsensitive, .widthInsensitive]) == .orderedSame }
@@ -93,30 +94,26 @@ struct RegistrationReceipt: Sendable {
 }
 
 extension Catalog {
-    private func markPending(_ items: [Asset], pending: Bool) throws {
-        guard let root = try folders().paths[.materials] else { throw RegistrationError.outdated }
+    // 別の取り込み後にも下書きを再開できる。対象のフォルダ・取込回・原本は保存と取消の両方で照合する。
+    private func validateBatch(_ items: [Asset], undo: Bool = false) throws {
+        guard let root = try folders().paths[.materials], Set(items.map(\.id)).count == items.count
+        else { throw RegistrationError.outdated }
         for item in items {
             try Task.checkCancellation()
-            guard item.library == .materials, let entry = item.arrival, entry.pending else {
-                throw RegistrationError.outdated
-            }
+            guard item.library == .materials, let entry = item.arrival else { throw RegistrationError.outdated }
             let rows = try db.query("""
-                UPDATE inbox SET pending=? WHERE folder=? AND asset=? AND batch=? AND pending=?
-                AND folder IN (SELECT id FROM inbox_roots WHERE path=?)
-                AND asset IN (
-                    SELECT id FROM assets WHERE area='materials' AND path=?
-                    AND (?='undo' OR (source=? AND author=? AND note=? AND tags=? AND acquired=?))
-                )
-                RETURNING asset
-                """, [pending ? "1" : "0", String(entry.folder), String(item.id), entry.batch,
-                      pending ? "0" : "1", root, item.file.path, pending ? "undo" : "register",
+                SELECT asset FROM inbox JOIN inbox_roots ON folder=inbox_roots.id JOIN assets ON asset=assets.id
+                WHERE folder=? AND asset=? AND batch=? AND inbox_roots.path=? AND area='materials' AND assets.path=?
+                AND (?='undo' OR (source=? AND author=? AND note=? AND tags=? AND acquired=?))
+                """, [String(entry.folder), String(item.id), entry.batch, root, item.file.path, undo ? "undo" : "save",
                       item.source, item.author, item.note, item.tags, item.acquired]) { sqlite3_column_int64($0, 0) }
             guard rows.first == item.id else { throw RegistrationError.outdated }
         }
     }
 
-    /// 登録待ち・個別の情報・配布セットを一度に確定。既存の個別条件には触れない。
+    /// 個別の情報と配布セットを一度に確定。既存の個別条件には触れない。
     public func registerBatch(_ form: Registration, items: [Asset]) throws -> EditReceipt {
+        var affected = items
         var changes = [AssetChange]()
         var postingReceipts = [PostingReceipt]()
         let group = form.grouped ? form.name.trimmingCharacters(in: .whitespacesAndNewlines) : nil
@@ -124,7 +121,7 @@ extension Catalog {
         var revision: UUID?
         try atomicEdit {
             // 変更しない項目も含めて台帳と一致した場合だけ、入力済みの情報を登録の根拠にする。
-            try markPending(items, pending: false)
+            try validateBatch(items)
             changes = try form.changes(items)
             try writeChanges(changes)
             postingReceipts = try writePosting(items.map { PostingChange(asset: $0, patch: form.posting) })
@@ -154,17 +151,21 @@ extension Catalog {
                     revision = record.revision
                 }
                 try linkSet(items.map(\.id), name: group)
+            } else {
+                let changed = Set(changes.map { $0.asset.id } + postingReceipts.map(\.asset))
+                guard !changed.isEmpty else { throw RegistrationError.unchanged }
+                affected = items.filter { changed.contains($0.id) }
             }
-            for item in items where item.arrival?.notify == true {
+            for item in affected where item.arrival?.notify == true {
                 if let entry = item.arrival { try deferIntake(entry); break }
             }
         }
-        let registration = RegistrationReceipt(items: items, group: group, revision: revision, created: created)
+        let registration = RegistrationReceipt(items: affected, group: group, revision: revision, created: created)
         return EditReceipt(changes: changes, registration: registration, posting: postingReceipts)
     }
 
     func undoRegistration(_ receipt: RegistrationReceipt) throws {
-        try markPending(receipt.items, pending: true)
+        try validateBatch(receipt.items, undo: true)
         guard let name = receipt.group else { return }
         let key = LicenseKey.group(name)
         let book = try licenses()

@@ -19,7 +19,7 @@ struct RegistrationEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("まとめて登録", systemImage: "tray.and.arrow.down").font(.title2.bold())
+                Label("まとめて入力", systemImage: "tray.and.arrow.down").font(.title2.bold())
                 Spacer()
                 Text("\(count) / \(session.assets.count) 件を選択").bold().monospacedDigit().foregroundStyle(colors.purple)
             }
@@ -49,7 +49,7 @@ struct RegistrationEditor: View {
     private var footer: some View {
         HStack {
             let left = session.assets.count - count
-            Text(left == 0 ? "選択した素材に登録" : "\(left) 件は登録待ちに残ります")
+            Text(left == 0 ? "選択した素材に保存" : "\(left) 件は変更しません")
                 .foregroundStyle(.secondary).font(.callout).lineLimit(2)
             Spacer(minLength: 2)
             if compact && session.editing {
@@ -60,7 +60,7 @@ struct RegistrationEditor: View {
             if compact && picking {
                 Button("情報を入力") { session.editing = true }.disabled(count == 0)
             } else {
-                Button("\(count) 件に登録") { Task { await model.saveRegistration(session) } }
+                Button("\(count) 件に保存") { Task { await model.saveRegistration(session) } }
                     .keyboardShortcut(.return, modifiers: .command).disabled(count == 0 || model.busy)
                     .buttonStyle(.borderedProminent).tint(colors.purple)
             }

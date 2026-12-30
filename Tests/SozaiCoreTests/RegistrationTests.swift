@@ -2,7 +2,7 @@ import Foundation
 import SozaiCore
 import Testing
 
-private func waiting(_ tmp: TestStorage, count: Int = 3) async throws -> (Catalog, [Asset]) {
+private func latestBatch(_ tmp: TestStorage, count: Int = 3) async throws -> (Catalog, [Asset]) {
     let db = try Catalog(locations: tmp.locations)
     let root = try tmp.file("素材/既存.png").deletingLastPathComponent()
     var folders = LibraryFolders()
@@ -10,14 +10,14 @@ private func waiting(_ tmp: TestStorage, count: Int = 3) async throws -> (Catalo
     try await db.save(folders)
     _ = try await db.scan(.materials)
     for index in 0..<count { _ = try tmp.file("素材/セット/絵\(index).png") }
-    return (db, try await db.scan(.materials).items.filter(InboxFilter.pending.matches))
+    return (db, try await db.scan(.materials).items.filter(InboxFilter.latest.matches))
 }
 
-@Test("50件から2件を範囲で外して登録。反転、未確認の共通条件、個別の保持、残りと取消")
+@Test("50件から2件を範囲で外して登録。反転、未確認の共通条件、個別の保持、除外と取消")
 func intakeFifty() async throws {
     let tmp = TestStorage()
     defer { try? tmp.remove() }
-    let (db, items) = try await waiting(tmp, count: 50)
+    let (db, items) = try await latestBatch(tmp, count: 50)
     var selection = RegistrationSelection(items)
     #expect(selection.selected.count == 50)
     selection.toggle(7)
@@ -49,7 +49,10 @@ func intakeFifty() async throws {
     let receipt = try await db.registerBatch(form, items: targets)
     #expect(receipt.count == 48)
     let after = try await db.scan(.materials).items
-    #expect(after.filter(InboxFilter.pending.matches).count == 2)
+    var untouched = LibraryQuery()
+    untouched.expression = "is:latest -has:tag"
+    #expect(untouched.results(in: after).map(\.id) == items.prefix(2).map(\.id))
+    #expect(after.allSatisfy { $0.arrival?.notify != true })
     #expect(after.filter(InboxFilter.latest.matches).count == 50)
     let example = try #require(after.first { $0.id == first })
     #expect(example.author == "先着" && example.source.isEmpty)
@@ -64,7 +67,7 @@ func intakeFifty() async throws {
     #expect(try await reopened.scan(.materials).items == after)
     try await db.undoEdit(receipt)
     let restored = try await db.scan(.materials).items
-    #expect(restored.filter(InboxFilter.pending.matches).count == 50)
+    #expect(restored.filter(InboxFilter.latest.matches).count == 50)
     #expect(restored.map(\.tags) == before.map(\.tags))
     #expect(restored.map(\.source) == before.map(\.source))
     #expect(restored.map(\.note) == before.map(\.note))
@@ -77,14 +80,14 @@ func intakeFifty() async throws {
 func registrationRollback() async throws {
     let tmp = TestStorage()
     defer { try? tmp.remove() }
-    let (db, items) = try await waiting(tmp)
+    let (db, items) = try await latestBatch(tmp)
     var form = Registration()
     form.grouped = true
     form.name = "共通"
     form.add("青")
     form.termsURL = "URLではない"
     await #expect(throws: InfoError.source) { _ = try await db.registerBatch(form, items: items) }
-    #expect(try await db.scan(.materials).items.filter(InboxFilter.pending.matches) == items)
+    #expect(try await db.scan(.materials).items.filter(InboxFilter.latest.matches) == items)
     form.termsURL = "https://example.org/terms"
     let first = try await db.registerBatch(form, items: [items[0]])
     await #expect(throws: RegistrationError.outdated) { _ = try await db.registerBatch(form, items: [items[0]]) }
@@ -99,7 +102,7 @@ func registrationRollback() async throws {
     record.clauses[0].terms = "編集済み"
     try await db.saveLicense(record, for: .group("共通"), confirming: false)
     await #expect(throws: RegistrationError.outdated) { try await db.undoEdit(first) }
-    #expect(try await db.scan(.materials).items.filter(InboxFilter.pending.matches).count == 2)
+    #expect(try await db.scan(.materials).items.filter { $0.tags == "青" }.map(\.id) == [items[0].id])
     #expect(try await db.licenses().memberships.count == 1)
 }
 
@@ -107,7 +110,7 @@ func registrationRollback() async throws {
 func ungroupedRegistration() async throws {
     let tmp = TestStorage()
     defer { try? tmp.remove() }
-    let (db, items) = try await waiting(tmp)
+    let (db, items) = try await latestBatch(tmp)
     var form = Registration()
     await #expect(throws: RegistrationError.empty) { _ = try await db.registerBatch(form, items: items) }
     try await db.saveLicense(LicenseRecord(), for: .group("前"), confirming: false, newMembers: [items[0].id])
@@ -121,45 +124,109 @@ func ungroupedRegistration() async throws {
     #expect(try await db.licenses().memberships[items[0].id] == "前")
     try await db.edit([items[2].id], changes: [.tags: "編集済み"])
     await #expect(throws: CatalogError.unknownRecord) { try await db.undoEdit(receipt) }
-    #expect(try await db.scan(.materials).items.filter(InboxFilter.pending.matches).isEmpty)
+    #expect(try await db.scan(.materials).items.filter(InboxFilter.latest.matches).map(\.tags) == ["空", "空", "編集済み"])
     #expect(try await db.assets(in: .materials).last?.tags == "編集済み")
 }
 
-@Test("下書きを閉じた後で最後のタグを消した素材は日付だけで登録済みにならない")
+@Test("下書きを閉じた後で最後のタグを消した素材は日付だけでは保存しない")
 func staleRegistration() async throws {
     let tmp = TestStorage()
     defer { try? tmp.remove() }
-    let (db, items) = try await waiting(tmp)
+    let (db, items) = try await latestBatch(tmp)
     try await db.edit(items.map(\.id), changes: [.tags: "一時"])
-    let paused = try await db.scan(.materials).items.filter(InboxFilter.pending.matches)
+    let paused = try await db.scan(.materials).items.filter(InboxFilter.latest.matches)
     try await db.edit([items[2].id], changes: [.tags: ""])
-    let current = try await db.scan(.materials).items.filter(InboxFilter.pending.matches)
+    let current = try await db.scan(.materials).items.filter(InboxFilter.latest.matches)
     await #expect(throws: RegistrationError.outdated) { _ = try await db.registerBatch(Registration(), items: paused) }
     await #expect(throws: RegistrationError.empty) { _ = try await db.registerBatch(Registration(), items: current) }
-    #expect(try await db.scan(.materials).items.filter(InboxFilter.pending.matches) == current)
+    #expect(try await db.scan(.materials).items.filter(InboxFilter.latest.matches) == current)
 }
 
-@Test("新規まとめて登録の投稿用項目は選択分だけに保存し登録取消で元に戻す")
+@Test("まとめて入力の投稿用項目は選択分だけに保存し取り消しで元に戻す")
 func registerPostingMetadata() async throws {
     let tmp = TestStorage()
     defer { try? tmp.remove() }
-    let (db, items) = try await waiting(tmp)
+    let (db, items) = try await latestBatch(tmp)
     var form = Registration()
     form.posting = PostingPatch(id: "sm123 nc456", required: true, wording: "登録時の表記")
     await #expect(throws: PostingError.id) { _ = try await db.registerBatch(form, items: [items[0], items[1]]) }
-    #expect(try await db.scan(.materials).items.filter(InboxFilter.pending.matches) == items)
+    #expect(try await db.scan(.materials).items.filter(InboxFilter.latest.matches) == items)
     form.posting.id = "sm123"
     let receipt = try await db.registerBatch(form, items: [items[0], items[1]])
     let after = try await db.scan(.materials).items.filter { items.map(\.id).contains($0.id) }
-    #expect(after.filter(InboxFilter.pending.matches).map(\.id) == [items[2].id])
+    #expect(after.filter(InboxFilter.latest.matches).map(\.id) == items.map(\.id))
     #expect(after.prefix(2).allSatisfy { $0.posting.ids == ["sm123"] && $0.posting.required && $0.posting.wordings == ["登録時の表記"] })
     #expect(after.last?.posting == items[2].posting)
     #expect(try await db.licenses().memberships.isEmpty)
     try await db.undoEdit(receipt)
-    let restored = try await db.scan(.materials).items.filter(InboxFilter.pending.matches)
+    let restored = try await db.scan(.materials).items.filter(InboxFilter.latest.matches)
     #expect(restored.map(\.id) == items.map(\.id))
     #expect(restored.map(\.posting) == items.map(\.posting))
     #expect(restored.map { InfoDraft([$0]).fields } == items.map { InfoDraft([$0]).fields })
-    // 通知済みフラグは従来どおり登録取消でも再通知しない。
+    // 通知済みフラグは従来どおり取り消しでも再通知しない。
     #expect(restored.allSatisfy { $0.arrival?.notify == false })
+}
+
+@Test("個別入力は即座に未入力検索へ反映。新着は入力方法によらず最後に検出した一組だけ")
+func recentMaterialEdits() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, items) = try await latestBatch(tmp, count: 2)
+    var missing = LibraryQuery()
+    missing.expression = "is:latest -has:tag"
+    var latest = LibraryQuery()
+    latest.inbox = .latest
+    try await db.edit([items[0].id], changes: [.tags: "個別", .source: "https://example.invalid/test"])
+    let after = try await db.scan(.materials).items
+    #expect(missing.results(in: after).map(\.id) == [items[1].id])
+    #expect(latest.results(in: after).map(\.id) == items.map(\.id))
+    var form = Registration()
+    form.add("一括")
+    let receipt = try await db.registerBatch(form, items: missing.results(in: after))
+    let saved = try await db.scan(.materials).items
+    #expect(missing.results(in: saved).isEmpty)
+    #expect(latest.results(in: saved).map(\.tags) == ["個別", "一括"])
+    _ = try tmp.file("素材/次.png")
+    let next = try await db.scan(.materials).items
+    #expect(latest.results(in: next).map(\.displayName) == ["次"])
+    try await db.undoEdit(receipt)
+    let restored = try await db.scan(.materials).items
+    #expect(missing.results(in: restored).map(\.displayName) == ["次"])
+    #expect(restored.first { $0.id == items[0].id }?.tags == "個別")
+    #expect(restored.first { $0.id == items[1].id }?.tags == "")
+}
+
+@Test("同じ情報の再保存は履歴を作らず、変更のある素材だけを数えて取り消す")
+func repeatedBatchInput() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, items) = try await latestBatch(tmp, count: 2)
+    var form = Registration()
+    form.add("風")
+    form.posting = PostingPatch(id: "nc1")
+    let first = try await db.registerBatch(form, items: [items[0]])
+    let edited = try await db.scan(.materials).items.filter(InboxFilter.latest.matches)
+    await #expect(throws: RegistrationError.unchanged) { _ = try await db.registerBatch(form, items: [edited[0]]) }
+    let second = try await db.registerBatch(form, items: edited)
+    #expect(second.count == 1)
+    try await db.undoEdit(second)
+    #expect(try await db.scan(.materials).items.filter(InboxFilter.latest.matches) == edited)
+    try await db.undoEdit(first)
+    let undone = try await db.scan(.materials).items.filter(InboxFilter.latest.matches)
+    #expect(undone.allSatisfy { $0.tags.isEmpty && $0.acquired.isEmpty && $0.posting.ids.isEmpty })
+}
+
+@Test("個別に付けたタグと空白の補完欄だけなら、新着通知を消さず履歴も作らない")
+func emptyBatchFields() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, items) = try await latestBatch(tmp, count: 1)
+    try await db.edit([items[0].id], changes: [.tags: "雨"])
+    let before = try await db.scan(.materials).items.filter(InboxFilter.latest.matches)
+    #expect(before.first?.arrival?.notify == true)
+    var form = Registration()
+    form.add("雨")
+    form.fields = [.acquired: "　", .source: " ", .author: "　", .note: " "]
+    await #expect(throws: RegistrationError.unchanged) { _ = try await db.registerBatch(form, items: before) }
+    #expect(try await db.scan(.materials).items.filter(InboxFilter.latest.matches) == before)
 }

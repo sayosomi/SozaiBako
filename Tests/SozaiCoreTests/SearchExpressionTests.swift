@@ -70,14 +70,14 @@ func expressionEdits() {
     #expect(q.expression == "雨 -音 風")
     q.removeChip(1)
     #expect(q.expression == "雨 風")
-    q.expression = "is:pending || is:latest"
+    q.expression = "is:star || is:latest"
     #expect(q.filtersInbox && q.inbox == nil)
     q.expression = "type:audio || type:video"
     #expect(q.type == nil)
     q.favoritesOnly = true
     #expect(q.expression == "(type:audio || type:video) is:star")
-    q.expression = "type:audio is:star -has:source is:pending is:unused duration:1m..3m is:unchecked"
-    #expect(q.type == .audio && q.favoritesOnly && q.missingSource && q.inbox == .pending)
+    q.expression = "type:audio is:star -has:source is:latest is:unused duration:1m..3m is:unchecked"
+    #expect(q.type == .audio && q.favoritesOnly && q.missingSource && q.inbox == .latest)
     #expect(q.usage == .unused && q.needsLicense == true && q.lengthRange == LengthRange(lower: 60, upper: 180))
     q.lengthRange = LengthRange(upper: 0.5)
     #expect(q.expression.hasSuffix("duration:<0.5s"))
@@ -195,4 +195,57 @@ func literalWordsAndLibraryStates() async throws {
     #expect(search("is:candidate").results(in: videos).map(\.id) == [video])
     #expect(search("is:candidate is:unused").results(in: videos).isEmpty)
     #expect(search("is:candidate is:unchecked").results(in: videos).isEmpty)
+}
+
+@Test("未入力の項目は個別に選択でき、OR の枝や付属の除外、保存した検索を壊さない")
+func missingMaterialFields() throws {
+    var query = search("(type:image || type:audio) -has:txt -has:memo")
+    query.setMissing(.tag, true)
+    query.missingSource = true
+    #expect(query.missingFields == [.memo, .tag, .source])
+    #expect(query.expression == "(type:image || type:audio) -has:txt -has:memo -has:source -has:tag")
+    query.setMissing(.memo, false)
+    query.missingSource = false
+    #expect(query.expression == "(type:image || type:audio) -has:txt -has:tag")
+    let restored = try JSONDecoder().decode(LibraryQuery.self, from: JSONEncoder().encode(query))
+    #expect(restored == query && restored.missingFields == [.tag])
+    query.expression = "-has:source || -has:author"
+    #expect(query.missingFields.isEmpty)
+    query.setMissing(.date, true)
+    #expect(query.expression == "(-has:source || -has:author) -has:date")
+    query.removeChip(2)
+    #expect(query.expression == "-has:source || -has:author")
+}
+
+@Test("各項目の未入力は素材の値で判定。ファイル名の代用、空白だけの表記文、登録済みの他項目を無視する")
+func materialFieldValues() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let db = try Catalog(locations: tmp.locations)
+    let a = try await db.register(tmp.file("a.png"), in: .materials)
+    let b = try await db.register(tmp.file("b.png"), in: .materials)
+    let c = try await db.register(tmp.file("c.png"), in: .materials)
+    try await db.edit([a], changes: [.source: "https://example.invalid/a", .tags: "花"])
+    try await db.edit([b], changes: [.author: "作者", .tags: "草", .acquired: "2026-02-03"])
+    try await db.edit([c], changes: [.title: "絵", .note: "メモ", .acquired: "2026-01-01"])
+    let before = try await db.assets(in: .materials)
+    let posting = [PostingChange(asset: before[0], patch: PostingPatch(id: "nc1", wording: "　 ")),
+                   PostingChange(asset: before[1], patch: PostingPatch(wording: "表記")),
+                   PostingChange(asset: before[2], patch: PostingPatch(id: "nc2", wording: "表記"))]
+    _ = try await db.applyInfo([], posting: posting)
+    let items = try await db.assets(in: .materials)
+    let checks: [(MaterialField, String, [Int64])] = [
+        (.source, "-has:source", [b,c]), (.author, "-has:author", [a,c]),
+        (.tag, "-has:tag", [c]), (.date, "-has:date", [a]),
+        (.memo, "-has:memo", [a,b]), (.title, "-has:title", [a,b]),
+        (.niconico, "-has:niconico", [b]), (.credit, "-has:credit", [a])
+    ]
+    let options = search("-has:").completions { SearchTags([]) }.map(\.expression)
+    for (field, expression, expected) in checks {
+        var query = LibraryQuery()
+        query.setMissing(field, true)
+        #expect(query.expression == expression)
+        #expect(options.contains(expression + " "))
+        #expect(query.results(in: items).map(\.id) == expected)
+    }
 }

@@ -1,12 +1,14 @@
 import Foundation
 import SQLite3
 
-public enum InboxFilter: String, Codable, CaseIterable, Sendable {
-    case latest = "今回の取り込み", pending = "登録待ち"
+public enum InboxFilter: String, Codable, Sendable {
+    // 保存済みの検索・サイドバーと互換性を保つため、保存値は表示名と分ける。
+    case latest = "今回の取り込み"
+    // 旧版で並べ替え・非表示にしたサイドバーと保存済み検索を読み込むためだけに残す。
+    case retired = "登録待ち"
 
     public func matches(_ item: Asset) -> Bool {
-        guard item.library == .materials, let entry = item.arrival else { return false }
-        return self == .pending ? entry.pending : entry.latest
+        self == .latest && item.library == .materials && item.arrival?.latest == true
     }
 }
 
@@ -14,7 +16,6 @@ public struct Arrival: Equatable, Sendable {
     let folder: Int64
     let batch: String
     public let latest: Bool
-    public let pending: Bool
     public let notify: Bool
 }
 
@@ -40,8 +41,9 @@ extension Catalog {
         let batch = known.isEmpty ? "" : UUID().uuidString
         for id in arrivals {
             try Task.checkCancellation()
-            _ = try db.query("INSERT INTO inbox(folder,asset,batch,pending) VALUES(?,?,?,?)",
-                             [key, String(id), batch, batch.isEmpty ? "0" : "1"]) { _ in () }
+            // 旧台帳の NOT NULL 列には固定値を入れ、既存の値も判定には使わない。
+            _ = try db.query("INSERT INTO inbox(folder,asset,batch,pending) VALUES(?,?,?,0)",
+                             [key, String(id), batch]) { _ in () }
         }
         if !batch.isEmpty {
             _ = try db.query("UPDATE inbox_roots SET latest=?, notify=1 WHERE id=?", [batch, key]) { _ in () }
@@ -50,15 +52,13 @@ extension Catalog {
 
     func withIntake(_ items: [Asset], root: String) throws -> [Asset] {
         let rows = try db.query("""
-            SELECT asset, folder, batch, batch=latest, pending, notify
+            SELECT asset, folder, batch, batch=latest, notify
             FROM inbox JOIN inbox_roots ON inbox_roots.id=folder
-            WHERE path=? AND batch!='' AND (pending OR batch=latest)
+            WHERE path=? AND batch!=''
             """, [root]) { row in
             let latest = sqlite3_column_int(row, 3) != 0
-            let pending = sqlite3_column_int(row, 4) != 0
             let entry = Arrival(folder: sqlite3_column_int64(row, 1), batch: String(cString: sqlite3_column_text(row, 2)),
-                                latest: latest, pending: pending,
-                                notify: latest && pending && sqlite3_column_int(row, 5) != 0)
+                                latest: latest, notify: latest && sqlite3_column_int(row, 4) != 0)
             return (sqlite3_column_int64(row, 0), entry)
         }
         guard !rows.isEmpty else { return items }
