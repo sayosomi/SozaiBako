@@ -75,7 +75,7 @@ func speechSearchExpressions() async throws {
     #expect(names("speech:無関係", in: items).isEmpty)
     #expect(names("無関係の本文", in: items).isEmpty)
     #expect(names("file:txt", in: items).isEmpty)
-    #expect(speechQuery("has:xml").problem != nil)
+    #expect(names("has:xml", in: items).isEmpty)
     #expect(speechQuery("has:speech").problem != nil)
 }
 

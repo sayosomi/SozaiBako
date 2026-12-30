@@ -5,6 +5,14 @@ public enum CompanionRole: String, Codable, CaseIterable, Sendable {
     case txt, lab, xml, drt
 
     public var label: String { rawValue.uppercased() }
+
+    public func available(in library: Library) -> Bool {
+        switch self {
+        case .txt, .lab: library == .materials
+        case .xml: library == .footage
+        case .drt: library == .works
+        }
+    }
 }
 
 public enum CompanionChoice: Codable, Equatable, Sendable {

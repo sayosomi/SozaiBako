@@ -19,6 +19,16 @@ public extension Asset {
     func transferRelations(for body: URL) -> [CompanionRelation] {
         library == .works ? workFileGroup(for: body).map { [$0.relation] } ?? [] : companions
     }
+    /// 現在選んだ版に対応する関連だけ。未確定候補も区別できる。
+    func relatedCompanions(preferredVersion: Int64? = nil) -> [CompanionRelation] {
+        let body = activeVersion(preferred: preferredVersion)?.video ?? file
+        return transferRelations(for: body).filter { $0.role.available(in: library) }
+    }
+
+    func confirmedCompanions(preferredVersion: Int64? = nil) -> [CompanionRelation] {
+        relatedCompanions(preferredVersion: preferredVersion).filter { !$0.needsReview && $0.file != nil }
+    }
+
 }
 
 /// 台帳の書き出し受領証を用い、現在も同じ組かを確認する。新規の推定組は移動・受け渡しに使わない。
