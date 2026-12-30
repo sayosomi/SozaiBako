@@ -316,7 +316,7 @@ func restoreBatchMigrationBackup() async throws {
     let connection = try Database(file: tmp.locations.support.appending(path: "Library.sqlite"))
     try connection.execute("DROP TABLE trash_last_batch; DROP TABLE trash_last_attempt; PRAGMA user_version=7;")
     let migrated = try Catalog(locations: tmp.locations)
-    #expect(try connection.query("PRAGMA user_version") { sqlite3_column_int($0, 0) } == [10])
+    #expect(try connection.query("PRAGMA user_version") { sqlite3_column_int($0, 0) } == [11])
     #expect(try await migrated.trashMarkers().count == 1)
     #expect(try await migrated.prepareTrashRestore() == nil)
     let newPlan = try await migrated.prepareTrash([.asset(.materials,fresh.id)])

@@ -17,6 +17,8 @@ public struct EditReceipt: Sendable {
     var registration: RegistrationReceipt? = nil
     var posting: [PostingReceipt] = []
     var materialGroups: [MaterialGroupEdit] = []
+    var filenameTagPlan: FilenameTagPreview? = nil
+    public var isFilenameTagEdit: Bool { filenameTagPlan != nil }
     public var changesMaterialGroups: Bool { !materialGroups.isEmpty }
     public var count: Int { registration?.items.count ?? Set(changes.map { $0.asset.id } + posting.map(\.asset) + materialGroups.flatMap { ($0.before?.members ?? []) + ($0.after?.members ?? []) }).count }
 }
@@ -68,6 +70,7 @@ extension Catalog {
     public func undoEdit(_ receipt: EditReceipt) throws {
         try atomicEdit {
             if let registration = receipt.registration { try undoRegistration(registration) }
+            if let plan = receipt.filenameTagPlan { try validateFilenameTagUndo(plan) }
             try writeChanges(receipt.changes, reversing: true)
             try undoPosting(receipt.posting)
             try undoMaterialGroups(receipt.materialGroups)

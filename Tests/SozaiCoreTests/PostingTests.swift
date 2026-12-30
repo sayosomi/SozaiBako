@@ -132,7 +132,7 @@ func legacyPostingMigration() async throws {
     let oldValue = String(decoding:try JSONSerialization.data(withJSONObject:encoded),as:UTF8.self)
     _ = try connection.query("UPDATE posts SET info=?",[oldValue]) { _ in () }
     let legacy = try Catalog(locations:tmp.locations)
-    #expect(try connection.query("PRAGMA user_version"){sqlite3_column_int($0,0)} == [10])
+    #expect(try connection.query("PRAGMA user_version"){sqlite3_column_int($0,0)} == [11])
     let migrated = try await checkOf(legacy,work,.niconico)
     #expect(migrated.postingCopy.ids == "sm1 nc2 sm3")
     #expect(migrated.postingCopy.credits == "共通文面\n別の文面\n個別文面")

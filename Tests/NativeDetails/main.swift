@@ -137,6 +137,84 @@ struct NativeDetailsNavigationCheck {
         await model.goBack()
         precondition(model.library == .materials)
         print("PASS actual LibraryModel shooting photo root settings, filter, static thumbnail and enlarged preview, no video playback/NG, mixed originals, offline opening refusal and same-ID reconnect/history navigation")
+        // 実モデルの設定起動・明示プレビュー適用と撮影側からの共通Undo。
+        await model.switchTo(.footage)
+        model.openFilenameTags()
+        precondition(model.autoTagsOpen && model.preview.file == nil)
+        let session = FilenameTagSession()
+        await session.load(model)
+        precondition(session.saved == .empty && session.drafts.count == 1 && session.selectedID == session.drafts[0].id)
+        let rule = FilenameTagRule(pattern: "^(shot|take)\\.", regex: true, tags: ["BGM","new tag"])
+        session.drafts[0] = FilenameTagSession.Draft(rule)
+        session.selectedID = rule.id
+        session.add()
+        let malformed = session.selectedID!
+        session.drafts[1].rule.regex = true
+        session.drafts[1].rule.pattern = "("
+        session.drafts[1].text = "invalid"
+        session.selectedID = rule.id
+        await session.save(model)
+        precondition(session.error != nil && session.selectedID == malformed && session.invalid[malformed] != nil)
+        precondition(session.saved == .empty && session.drafts[0].rule == rule)
+        session.removeSelected()
+        precondition(session.selectedID == rule.id && session.drafts.count == 1)
+        session.sample = "SHOT.png"
+        await session.validate(session.validationInput,model:model)
+        precondition(session.sampleResult == "一致: BGM \"new tag\"")
+        await session.makePreview(model)
+        precondition(session.plan == nil && session.error != nil)
+        await session.save(model)
+        precondition(session.error == nil && session.saved?.rules == [rule])
+        await session.makePreview(model)
+        let cancelled = session.plan!
+        precondition(cancelled.entries.count == 2 && model.items.allSatisfy { $0.tags.isEmpty })
+        session.cancelPreview()
+        await session.apply(cancelled, model: model)
+        precondition(session.error != nil && model.autoTagsOpen && model.items.allSatisfy { $0.tags.isEmpty })
+        await session.makePreview(model)
+        await session.apply(session.plan!,model: model)
+        precondition(session.error == nil && !model.autoTagsOpen)
+        precondition(model.canUndoEdit && model.items.allSatisfy { $0.tagList == ["BGM","new tag"] })
+        precondition(KeyAction.undoEdit.materialDetail(in:.footage,count:0) == .undoEdit)
+        await model.undoEdit()
+        precondition(!model.canUndoEdit && model.items.allSatisfy { $0.tags.isEmpty })
+        let new = photos.appending(path:"shot.jpg")
+        try FileManager.default.copyItem(at:photoURL,to:new)
+        await model.reload()
+        precondition(model.items.first { $0.file.lastPathComponent == "shot.jpg" }?.tagList == ["BGM","new tag"])
+        print("PASS actual native model settings route, rule sample, explicit photo/video preview/apply, shooting Undo, new-file-only registration")
+        // 設定は作品画面からも開ける。作品タグは対象外だが自動タグ受領証の通知・Undoは同じタブで使える。
+        await model.switchTo(.works)
+        model.openFilenameTags()
+        let worksSession = FilenameTagSession()
+        await worksSession.load(model)
+        await worksSession.makePreview(model)
+        let worksPlan = worksSession.plan!
+        precondition(worksPlan.entries.count == 2 && worksPlan.entries.allSatisfy { $0.library == .footage })
+        await worksSession.apply(worksPlan,model:model)
+        precondition(worksSession.error == nil && !model.autoTagsOpen && model.library == .works)
+        precondition(model.canUndoEdit && model.canUndoFilenameTags && model.showsFilenameTagFeedback && model.visibleEditMessage == "2 件に自動タグを追加")
+        precondition(KeyAction.undoEdit.materialDetail(in:.works,count:0) == .undoEdit)
+        await model.undoEdit()
+        precondition(model.library == .works && !model.canUndoEdit && model.showsFilenameTagFeedback && model.visibleEditMessage?.hasPrefix("取り消しました") == true)
+        let afterWorksUndo = try await model.catalog!.assets(in:.footage)
+        precondition(afterWorksUndo.filter { $0.file.lastPathComponent != "shot.jpg" }.allSatisfy { $0.tags.isEmpty })
+        precondition(afterWorksUndo.first { $0.file.lastPathComponent == "shot.jpg" }?.tagList == ["BGM","new tag"])
+        // 素材の通常編集受領証は作品画面から取り消す対象に広げない。
+        let material = try await model.catalog!.assets(in:.materials).first!
+        var ordinary = TagEdit(); ordinary.addTags(["ordinary"])
+        let ordinaryReceipt = try await model.catalog!.applyTags(ordinary,to:[material])!
+        model.remember(ordinaryReceipt,"普通の素材編集")
+        precondition(!model.canUndoEdit && !model.showsFilenameTagFeedback && model.visibleEditMessage == nil)
+        await model.undoEdit()
+        precondition(model.undoStack.last?.receipt.isFilenameTagEdit == false)
+        await model.switchTo(.materials)
+        precondition(model.canUndoEdit)
+        await model.undoEdit()
+        precondition(!model.canUndoEdit)
+        print("PASS global filename-tag operation entered from Works retains completion and Undo on Works, ordinary material Undo remains restricted")
+
+
 
     }
 }

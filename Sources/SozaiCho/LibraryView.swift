@@ -63,6 +63,9 @@ struct LibraryView: View {
                     details.frame(width: 246).background(colors.surface)
                 }
             }
+            if panel.compact && sidebarSettings.searching && model.showsFilenameTagFeedback {
+                editFeedback.padding(.horizontal, 12).padding(.vertical, 6)
+            }
             rule
             footer
         }
@@ -145,6 +148,9 @@ struct LibraryView: View {
                 .onAppear { keys.showingImage = true }
                 .onDisappear { keys.showingImage = false }
         }
+        .sheet(isPresented: $model.autoTagsOpen) {
+            FilenameTagEditor(model: model).buttonStyle(.automatic)
+        }
         .sheet(isPresented: $model.setup) {
             FolderSetup(model: model).buttonStyle(.automatic)
         }
@@ -193,15 +199,15 @@ struct LibraryView: View {
     private var disabledDetails: Set<KeyAction> {
         let covered = panel.compact && sidebarSettings.searching
         return Set(KeyAction.materialActions.filter {
-            covered || model.busy || ($0 == .repeatTags && model.repeated.adding.isEmpty) ||
-            ($0 == .undoEdit && model.undoStack.isEmpty) || $0.materialDetail(in: model.library, count: model.chosen.count) == nil
+            (covered && !($0 == .undoEdit && model.canUndoFilenameTags)) || model.busy || ($0 == .repeatTags && model.repeated.adding.isEmpty) ||
+            ($0 == .undoEdit && !model.canUndoEdit) || $0.materialDetail(in: model.library, count: model.chosen.count) == nil
         })
     }
 
     private func perform(_ action: KeyAction) {
         guard model.registration == nil, model.appearances == nil, model.historyWork == nil,
               model.info == nil, model.tags == nil, model.materialGroupSession == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, model.applicationOpenSession == nil, model.trashSession == nil, model.restoreTrashSession == nil,
-              !model.setup, !keys.editing, !sidebarSettings.editing else { return }
+              !model.setup, !model.autoTagsOpen, !keys.editing, !sidebarSettings.editing else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
             return
@@ -209,6 +215,7 @@ struct LibraryView: View {
         if panel.compact && sidebarSettings.searching {
             switch action {
             case .search, .call, .conditions, .details, .back, .mode: break
+            case .undoEdit where model.canUndoFilenameTags: break
             default: return
             }
         }
@@ -343,6 +350,7 @@ struct LibraryView: View {
                 if model.library == .works { Button("作品を追加") { model.editWork() } }
                 Button("再読み込み") { Task { await model.reload() } }
                 Button("フォルダ設定") { model.setup = true }
+                Button("自動タグ付け") { model.openFilenameTags() }
                 Button("キー設定") { keys.editing = true }
             } label: {
                 Label(model.library.title, systemImage: model.library.icon).fixedSize()
@@ -416,6 +424,11 @@ struct LibraryView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)
                     .frame(height: 26).contentShape(Rectangle())
             }
+            Button { model.openFilenameTags() } label: {
+                Label("自動タグ付け", systemImage: "tag")
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)
+                    .frame(height: 26).contentShape(Rectangle())
+            }.disabled(model.busy || model.catalog == nil)
             Button { model.setup = true } label: {
                 Label("フォルダ設定", systemImage: "folder.badge.gearshape")
                     .frame(maxWidth: .infinity, alignment: .leading).padding(10)
@@ -976,20 +989,7 @@ struct LibraryView: View {
                 }
                     .foregroundStyle(colors.warning).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
-            if model.library == .materials, model.editMessage != nil || !model.undoStack.isEmpty {
-                HStack {
-                    if let message = model.editMessage {
-                        Button { model.editMessage = nil } label: {
-                            Label(message, systemImage: "xmark.circle").lineLimit(1)
-                        }
-                    }
-                    Spacer()
-                    if let last = model.undoStack.last {
-                        Button(keys.help("取り消す", .undoEdit)) { perform(.undoEdit) }
-                            .help(last.label).disabled(model.busy)
-                    }
-                }.font(.callout).foregroundStyle(colors.blue)
-            }
+            if model.visibleEditMessage != nil || model.canUndoEdit { editFeedback }
             if model.library == .materials {
                 RegistrationNotice(model: model, keys: keys, colors: colors)
             }
@@ -1441,6 +1441,21 @@ struct LibraryView: View {
             Text(label).font(.caption).foregroundStyle(colors.secondary)
             Text(value).textSelection(.enabled)
         }
+    }
+
+    private var editFeedback: some View {
+        HStack {
+            if let message = model.visibleEditMessage {
+                Button { model.editMessage = nil } label: {
+                    Label(message, systemImage: "xmark.circle").lineLimit(1)
+                }
+            }
+            Spacer()
+            if model.canUndoEdit, let last = model.undoStack.last {
+                Button(keys.help("取り消す", .undoEdit)) { perform(.undoEdit) }
+                    .help(last.label).disabled(model.busy)
+            }
+        }.font(.callout).foregroundStyle(colors.blue)
     }
 
     private var footer: some View {

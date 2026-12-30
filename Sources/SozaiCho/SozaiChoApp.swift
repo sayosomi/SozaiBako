@@ -180,6 +180,41 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var repeated = TagEdit()
     @Published private(set) var undoStack: [(receipt: EditReceipt, previous: TagEdit, label: String)] = []
     @Published var editMessage: String?
+    private var editMessageIsFilenameTag = false
+    var visibleEditMessage: String? {
+        library == .materials || editMessageIsFilenameTag ? editMessage : nil
+    }
+    @Published var autoTagsOpen = false
+    var canUndoFilenameTags: Bool { undoStack.last?.receipt.isFilenameTagEdit == true }
+    var showsFilenameTagFeedback: Bool { (editMessageIsFilenameTag && editMessage != nil) || canUndoFilenameTags }
+    var canUndoEdit: Bool {
+        guard let last = undoStack.last else { return false }
+        return library == .materials || last.receipt.isFilenameTagEdit
+    }
+
+    func openFilenameTags() {
+        guard !busy, catalog != nil else { return }
+        preview.stop()
+        autoTagsOpen = true
+    }
+
+    func applyFilenameTags(_ plan: FilenameTagPreview) async throws {
+        guard let catalog, !busy, autoTagsOpen else { throw FilenameTagError.stale }
+        busy = true
+        defer { busy = false }
+        guard let receipt = try await catalog.applyFilenameTags(plan) else { return }
+        remember(receipt, "\(receipt.count) 件に自動タグを追加")
+        await refreshFilenameTagEdits()
+    }
+
+    private func refreshFilenameTagEdits() async {
+        guard let catalog else { return }
+        revision += 1
+        for area in [Library.materials, .footage] where folders.configured(area) {
+            do { results[area] = try await catalog.scan(area, analyzeFootage: area == library) }
+            catch { errorMessage = "タグは変更しましたが一覧を再読み込みできませんでした。" }
+        }
+    }
     @Published var tags: TagSession?
     @Published var info: InfoSession?
     @Published var appearances: AppearanceSession?
@@ -392,6 +427,7 @@ final class LibraryModel: ObservableObject {
     func remember(_ receipt: EditReceipt, _ label: String) {
         undoStack.append((receipt, repeated, label))
         if undoStack.count > 30 { undoStack.removeFirst() }
+        editMessageIsFilenameTag = receipt.isFilenameTagEdit
         editMessage = label
     }
 
@@ -403,6 +439,7 @@ final class LibraryModel: ObservableObject {
         defer { busy = false }
         do {
             guard let receipt = try await catalog.applyTags(edit, to: assets, materialGroupClaims: session?.materialGroupClaims ?? materialProjection?.claims(for: chosenRows)) else {
+                editMessageIsFilenameTag = false
                 editMessage = "すべてのタグが付いています"
                 return
             }
@@ -413,12 +450,12 @@ final class LibraryModel: ObservableObject {
             await reload()
         } catch {
             let error = "保存できませんでした。最新の一覧からやり直してください。"
-            if let session { session.error = error } else { editMessage = error }
+            if let session { session.error = error } else { editMessageIsFilenameTag = false; editMessage = error }
         }
     }
 
     func undoEdit() async {
-        guard library == .materials, let last = undoStack.last, let catalog, !busy else { return }
+        guard canUndoEdit, let last = undoStack.last, let catalog, !busy else { return }
         busy = true
         defer { busy = false }
         do {
@@ -428,10 +465,12 @@ final class LibraryModel: ObservableObject {
                 var next = selection; next.selectGroup([]); selection = next; preview.stop()
             }
             repeated = last.previous
+            editMessageIsFilenameTag = last.receipt.isFilenameTagEdit
             editMessage = "取り消しました · " + (last.label.components(separatedBy: " · ").first ?? last.label)
-            busy = false
-            await reload()
+            if last.receipt.isFilenameTagEdit { await refreshFilenameTagEdits() }
+            else { busy = false; await reload() }
         } catch {
+            editMessageIsFilenameTag = last.receipt.isFilenameTagEdit
             editMessage = "記録が変わったか、取り消せませんでした"
         }
     }
@@ -951,6 +990,8 @@ final class LibraryModel: ObservableObject {
             lastTrashBatch = try? await catalog.lastTrashRestoreBatch()
             if library == .works && checkExports { scheduleExports() }
             errorMessage = nil
+        } catch let error as FilenameTagError {
+            errorMessage = error.localizedDescription
         } catch {
             errorMessage = "フォルダを読み込めませんでした"
         }
@@ -974,6 +1015,8 @@ final class LibraryModel: ObservableObject {
             errorMessage = nil
             results[.materials] = try await database.scan(.materials)
             lastTrashBatch = try? await database.lastTrashRestoreBatch()
+        } catch let error as FilenameTagError {
+            errorMessage = error.localizedDescription
         } catch {
             errorMessage = "台帳またはフォルダ設定を読み込めませんでした。保存先を確認してください。"
         }
@@ -1248,6 +1291,7 @@ final class LibraryModel: ObservableObject {
             undoStack.removeAll()
             repeated = TagEdit()
             editMessage = nil
+            editMessageIsFilenameTag = false
             folders = draft
             observe()
             revision += 1
@@ -1257,6 +1301,8 @@ final class LibraryModel: ObservableObject {
             for library in Library.allCases where folders.configured(library) {
                 results[library] = try await catalog.scan(library, analyzeFootage: self.library == .footage)
             }
+        } catch let error as FilenameTagError {
+            setupError = error.localizedDescription
         } catch {
             setupError = "登録または読み込みに失敗しました。保存先とフォルダの状態を確認してください。"
         }
