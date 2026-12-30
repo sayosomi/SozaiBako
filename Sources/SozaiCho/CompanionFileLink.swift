@@ -12,7 +12,7 @@ struct CompanionFileLink: View {
     let colors: Palette
 
     var body: some View {
-        Button { NSWorkspace.shared.activateFileViewerSelecting([file]) } label: {
+        Button { model.revealDetailFile(asset, file: file, kind: .confirmed(role)) } label: {
             Label(file.lastPathComponent, systemImage: "folder")
                 .foregroundStyle(colors.blue).lineLimit(1).truncationMode(.middle)
         }.help(file.path)
@@ -38,8 +38,8 @@ struct CompanionFileLink: View {
                 }
                 return result
             }, failure: { model.dragFailed = true }, click: { _ in
-                NSWorkspace.shared.activateFileViewerSelecting([file])
-            })
+                model.revealDetailFile(asset, file: file, kind: .confirmed(role))
+            }, contextMenu: { model.detailFileMenu(asset, file: file, kind: .confirmed(role)) })
         }
     }
 }

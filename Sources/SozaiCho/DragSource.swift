@@ -17,6 +17,7 @@ struct DragSource: NSViewRepresentable {
     let failure: () -> Void
     var scrub: ((Double?) -> Void)?
     var click: (NSEvent.ModifierFlags) -> Void = { _ in }
+    var contextMenu: (() -> FileMenuPresentation?)? = nil
 
     func makeNSView(context: Context) -> FileDragView { FileDragView() }
 
@@ -30,6 +31,9 @@ struct DragSource: NSViewRepresentable {
 final class FileDragView: NSView, NSDraggingSource {
     private(set) var source: DragSource?
     private var gesture = RowPointerGesture()
+    var presentContextMenu: (NSMenu, NSEvent, NSView) -> Void = { menu, event, view in
+        NSMenu.popUpContextMenu(menu, with: event, for: view)
+    }
 
     func updateSource(_ next: DragSource) {
         // 表示行・版・モードが押下後に変わったら以前の操作を確定しない。
@@ -61,13 +65,23 @@ final class FileDragView: NSView, NSDraggingSource {
 
     override func mouseDown(with event: NSEvent) {
         let primary = event.buttonNumber == 0 && !event.modifierFlags.contains(.control)
+        if event.buttonNumber == 0 && event.modifierFlags.contains(.control) {
+            gesture.cancel()
+            if showContextMenu(event) { return }
+        }
         gesture.press(at: event.locationInWindow, primary: primary)
         if primary { point(event) }
     }
 
     override func rightMouseDown(with event: NSEvent) {
         gesture.cancel()
-        super.rightMouseDown(with: event)
+        if !showContextMenu(event) { super.rightMouseDown(with: event) }
+    }
+
+    private func showContextMenu(_ event: NSEvent) -> Bool {
+        guard let menu = source?.contextMenu?()?.nativeMenu() else { return false }
+        presentContextMenu(menu, event, self)
+        return true
     }
 
     override func mouseUp(with event: NSEvent) {
