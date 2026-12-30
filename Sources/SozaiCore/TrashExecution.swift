@@ -44,7 +44,7 @@ extension Catalog {
         defer { try? db.execute("ROLLBACK") }
         // 台帳・選択範囲・親の実体・候補・すべての原本を再確認してから最初の移動へ。
         var references = Set<TrashOwnershipReference>()
-        let current = try buildTrashPlan(plan.targets, references: &references)
+        let current = try buildTrashPlan(plan.targets, references: &references, materialGroupClaims: plan.materialGroupClaims)
         guard current == plan else {
             return TrashResult(outcome: .blocked, files: results,
                 issues: current.issues + [TrashIssue(nil, "対象または関連が変わりました。再確認してください。")])
@@ -68,7 +68,7 @@ extension Catalog {
                 guard trashLedgerMatches(fd: lease), try trashLedgerDataVersion() == dataVersion,
                       try lastTrashAttempt() == operation,
                       try trashMarkers().filter({ $0.operation == operation }).count == intentCount,
-                      try buildTrashPlan(plan.targets, references: &references, ignoringIntent: operation) == plan
+                      try buildTrashPlan(plan.targets, references: &references, ignoringIntent: operation, materialGroupClaims: plan.materialGroupClaims) == plan
                 else {
                     try? recoverLastTrashFinalization(operation, previousAttempt: previousAttempt, entries: [])
                     return TrashResult(outcome: .blocked, files: results,

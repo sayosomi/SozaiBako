@@ -11,10 +11,12 @@ public struct ScanResult: Sendable {
     public internal(set) var workTransferContext: WorkTransferContext? = nil
     var workExportFiles: [URL] = []
     public internal(set) var trashConflicts: [URL] = []
+    public internal(set) var materialGroups: [MaterialGroupSnapshot] = []
 
     /// 原本の移動を確認した行だけを、再走査失敗時の表示から外す。
     public mutating func removeMovedBodies(_ result: TrashResult, plan: TrashPlan) {
         let moved = result.movedAssetIDs(in: plan)
+        materialGroups = materialGroups.map { $0.removingMoved(moved) }
         items = items.compactMap { asset in
             var item = asset
             if item.library == .works, item.work != nil {

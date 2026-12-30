@@ -70,10 +70,11 @@ extension Catalog {
     }
 
     public func applyInfo(_ changes: [AssetChange], posting: [PostingChange] = [],
-                          publication: PublicationCheck? = nil) throws -> EditReceipt? {
+                          publication: PublicationCheck? = nil, materialGroupClaims: MaterialGroupClaims? = nil) throws -> EditReceipt? {
         guard !changes.isEmpty || posting.contains(where: { !$0.patch.isEmpty }) else { return nil }
         var receipts = [PostingReceipt]()
         try atomicEdit {
+            if let materialGroupClaims { try verifyMaterialGroupClaims(materialGroupClaims) }
             if let publication {
                 let ids = Set(changes.map { $0.asset.id } + posting.map { $0.asset.id })
                 _ = try postingEditAssets(publication, ids: ids)

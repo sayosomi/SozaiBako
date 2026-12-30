@@ -16,7 +16,9 @@ public struct EditReceipt: Sendable {
     let changes: [AssetChange]
     var registration: RegistrationReceipt? = nil
     var posting: [PostingReceipt] = []
-    public var count: Int { registration?.items.count ?? Set(changes.map { $0.asset.id } + posting.map(\.asset)).count }
+    var materialGroups: [MaterialGroupEdit] = []
+    public var changesMaterialGroups: Bool { !materialGroups.isEmpty }
+    public var count: Int { registration?.items.count ?? Set(changes.map { $0.asset.id } + posting.map(\.asset) + materialGroups.flatMap { ($0.before?.members ?? []) + ($0.after?.members ?? []) }).count }
 }
 
 extension Catalog {
@@ -68,6 +70,7 @@ extension Catalog {
             if let registration = receipt.registration { try undoRegistration(registration) }
             try writeChanges(receipt.changes, reversing: true)
             try undoPosting(receipt.posting)
+            try undoMaterialGroups(receipt.materialGroups)
         }
     }
 }

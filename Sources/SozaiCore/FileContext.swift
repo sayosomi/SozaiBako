@@ -9,6 +9,12 @@ public enum FileContextAction: String, CaseIterable, Sendable {
     case editCompanions = "付属ファイルの関連を編集…"
     case copySpeech = "セリフをコピー"
     case trash = "ゴミ箱に入れる…"
+    case createGroup = "素材をグループ化…"
+    case addToGroup = "既存のグループに追加…"
+    case manageGroup = "素材グループを編集…"
+    case removeFromGroup = "選択した素材をグループから外す"
+    case dissolveGroup = "素材グループを解除"
+    case editTags = "タグを編集…"
 
     public static let fileActions: [Self] = [.finder, .openDefault, .openWith]
 }
@@ -24,27 +30,48 @@ public struct BodyFileContext: Equatable, Sendable {
     public let row: Int64?
     public let entries: [Entry]
     public let actions: [FileContextAction]
+    public let rowIDs: [Int64]
+    public let materialGroupClaims: MaterialGroupClaims?
 
     public init?(library: Library, row: Int64? = nil, selection: AssetSelection,
-                 visible: [Asset], activeVersions: [Int64: Int64] = [:]) {
+                 visible: [Asset], activeVersions: [Int64: Int64] = [:], projection: MaterialGroupProjection? = nil) {
         let clicked = row.flatMap { id in visible.first { $0.id == id } }
         guard row == nil || clicked != nil else { return nil }
-        let targets = selection.targets(from: clicked, in: visible)
+        let rows = selection.targets(from: clicked, in: visible)
+        let targets = selection.operationTargets(from: clicked, in: visible, projection: projection)
         guard !targets.isEmpty, targets.allSatisfy({ $0.library == library }) else { return nil }
         self.library = library
         self.row = row
+        rowIDs = rows.map(\.id)
+        materialGroupClaims = projection?.claims(for: rows)
         entries = targets.map { item in
             let version = item.activeVersion(preferred: activeVersions[item.id])
             return Entry(asset: item.id, version: version?.id, file: version?.video ?? item.file)
         }
         var commands = FileContextAction.fileActions + [.details]
-        if targets.count == 1, let item = targets.first {
+        let collapsed = rows.contains { projection?.collapsed[$0.id] != nil }
+        if targets.count == 1, !collapsed, let item = targets.first {
             commands.append(.editInfo)
             if (library != .works && !item.companions.isEmpty)
                 || (library == .works && item.work != nil && entries.first?.version != nil) {
                 commands.append(.editCompanions)
             }
             if library == .materials, item.speech.body?.isEmpty == false { commands.append(.copySpeech) }
+        }
+        if let projection, library == .materials {
+            if !commands.contains(.editInfo) { commands.append(.editInfo) }
+            commands.append(.editTags)
+            if projection.canCreate(rows) { commands.append(.createGroup) }
+            if !projection.addDestinations(rows).isEmpty { commands.append(.addToGroup) }
+            let memberGroups = rows.compactMap { projection.memberships[$0.id] }
+            if memberGroups.count == rows.count, Set(memberGroups.map { $0.record.id }).count == 1,
+               let group = memberGroups.first {
+                commands.append(.manageGroup)
+                if projection.expanded.contains(group.record.id), !collapsed {
+                    commands.append(.removeFromGroup)
+                }
+                commands.append(.dissolveGroup)
+            }
         }
         commands.append(.trash)
         actions = commands
@@ -53,13 +80,15 @@ public struct BodyFileContext: Equatable, Sendable {
     /// 明示した単体の詳細・関連編集だけ通常選択へ切り替える。一括操作やメニュー取消では変更しない。
     /// 行の再生操作は経由せず、確定した対象を選んでからモードを変えるため別の表示行に移らない。
     public func adoptedSelection(for action: FileContextAction, selection: AssetSelection,
-                                 visible: [Asset], activeVersions: [Int64: Int64]) -> AssetSelection? {
+                                 visible: [Asset], activeVersions: [Int64: Int64], projection: MaterialGroupProjection? = nil) -> AssetSelection? {
         guard actions.contains(action),
               let targets = currentTargets(library: library, selection: selection,
-                                           visible: visible, activeVersions: activeVersions) else { return nil }
+                                           visible: visible, activeVersions: activeVersions, projection: projection) else { return nil }
         var next = selection
-        if targets.map(\.id) != selection.items(in: visible).map(\.id) { next.selectGroup(targets) }
-        if targets.count == 1 && (action == .details || action == .editCompanions) {
+        let rows = rowIDs.compactMap { id in visible.first { $0.id == id } }
+        guard rows.count == rowIDs.count else { return nil }
+        if rowIDs != selection.items(in: visible).map(\.id) { next.selectGroup(rows) }
+        if targets.count == 1 && rows.allSatisfy({ projection?.collapsed[$0.id] == nil }) && (action == .details || action == .editCompanions) {
             next.setMultiple(false, in: visible)
         }
         return next
@@ -70,12 +99,12 @@ public struct BodyFileContext: Equatable, Sendable {
 
     /// メニューを開いた時点の一覧・選択・版を再照合。古い行や別の版に切り替わった場合は停止。
     public func currentTargets(library: Library, selection: AssetSelection, visible: [Asset],
-                               activeVersions: [Int64: Int64]) -> [Asset]? {
+                               activeVersions: [Int64: Int64], projection: MaterialGroupProjection? = nil) -> [Asset]? {
         guard self == BodyFileContext(library: library, row: row, selection: selection,
-                                      visible: visible, activeVersions: activeVersions) else { return nil }
-        let byID = Dictionary(uniqueKeysWithValues: visible.map { ($0.id, $0) })
-        let targets = entries.compactMap { byID[$0.asset] }
-        return targets.count == entries.count ? targets : nil
+                                      visible: visible, activeVersions: activeVersions, projection: projection) else { return nil }
+        let clicked = row.flatMap { id in visible.first { $0.id == id } }
+        let targets = selection.operationTargets(from: clicked, in: visible, projection: projection)
+        return targets.map(\.id) == entries.map(\.asset) ? targets : nil
     }
 }
 

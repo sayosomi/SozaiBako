@@ -153,12 +153,16 @@ final class LibraryModel: ObservableObject {
         didSet { updateList() }
     }
     @Published private(set) var visible: [Asset] = []
+    @Published private(set) var materialProjection: MaterialGroupProjection?
+    private var expandedMaterialGroups = Set<UUID>()
+    private var lastMaterialProjection: MaterialGroupProjection?
+    @Published var materialGroupSession: MaterialGroupSession?
     @Published var scrollID: Int64?
     @Published var revealID: Int64?
 
     func move(_ action: KeyAction, columns: Int) {
         guard !visible.isEmpty, let delta = action.delta(columns: columns) else { return }
-        let current = selected?.id
+        let current = selectedRow?.id
         let index = visible.firstIndex(where: { $0.id == current })
         let next: Int
         if library == .footage, let index,
@@ -221,6 +225,10 @@ final class LibraryModel: ObservableObject {
         trail.append(previous)
         historyWork = nil
         await switchTo(area, following: true)
+        if area == .materials, let group = materialProjection?.expansionForIndividual(id) {
+            expandedMaterialGroups.insert(group)
+            updateList()
+        }
         guard visible.contains(where: { $0.id == id }) else {
             await goBack()
             errorMessage = "移動先の原本が見つかりません。登録先と接続を確認してください。"
@@ -343,13 +351,13 @@ final class LibraryModel: ObservableObject {
         guard !busy, !chosen.isEmpty else { return }
         preview.stop()
         if focus == .tags {
-            tags = TagSession(chosen, among: items)
+            tags = TagSession(chosen, among: items, materialGroupClaims: materialProjection?.claims(for: chosenRows))
         } else {
-            info = InfoSession(chosen, focus: focus, focusPosting: focusPosting)
+            info = InfoSession(chosen, focus: focus, focusPosting: focusPosting, materialGroupClaims: materialProjection?.claims(for: chosenRows))
         }
     }
 
-    private func remember(_ receipt: EditReceipt, _ label: String) {
+    func remember(_ receipt: EditReceipt, _ label: String) {
         undoStack.append((receipt, repeated, label))
         if undoStack.count > 30 { undoStack.removeFirst() }
         editMessage = label
@@ -362,7 +370,7 @@ final class LibraryModel: ObservableObject {
         busy = true
         defer { busy = false }
         do {
-            guard let receipt = try await catalog.applyTags(edit, to: assets) else {
+            guard let receipt = try await catalog.applyTags(edit, to: assets, materialGroupClaims: session?.materialGroupClaims ?? materialProjection?.claims(for: chosenRows)) else {
                 editMessage = "すべてのタグが付いています"
                 return
             }
@@ -384,6 +392,9 @@ final class LibraryModel: ObservableObject {
         do {
             try await catalog.undoEdit(last.receipt)
             undoStack.removeLast()
+            if last.receipt.changesMaterialGroups {
+                var next = selection; next.selectGroup([]); selection = next; preview.stop()
+            }
             repeated = last.previous
             editMessage = "取り消しました · " + (last.label.components(separatedBy: " · ").first ?? last.label)
             busy = false
@@ -400,7 +411,7 @@ final class LibraryModel: ObservableObject {
         defer { busy = false; session.saving = false }
         do {
             let changes = session.changes
-            if let receipt = try await catalog.applyInfo(changes, posting: session.postingChanges, publication: session.publication), !session.shoot {
+            if let receipt = try await catalog.applyInfo(changes, posting: session.postingChanges, publication: session.publication, materialGroupClaims: session.materialGroupClaims), !session.shoot {
                 remember(receipt, "\(receipt.count) 件の素材情報を変更")
                 if changes.contains(where: { $0.fields[.tags] != nil }) { repeated = TagEdit() }
             }
@@ -437,7 +448,34 @@ final class LibraryModel: ObservableObject {
 
     var items: [Asset] { results[library]?.items ?? [] }
     private func updateList() {
-        visible = searchProgress == nil ? query.results(in: items, durations: durations, files: searchFiles, activeVersions: activeVersions) : []
+        let previous = materialProjection ?? (library == .materials ? lastMaterialProjection : nil)
+        let priorRows = selection.items(in: visible.isEmpty ? previous?.rows ?? visible : visible)
+        if searchProgress == nil && library == .materials {
+            let projection = MaterialGroupProjection(items: items, groups: results[.materials]?.materialGroups ?? [],
+                query: query, expanded: expandedMaterialGroups, durations: durations, files: searchFiles)
+            materialProjection = projection
+            lastMaterialProjection = projection
+            visible = projection.rows
+            // 同じ折りたたみグループの代表が復元・変更されたときは選択した組を保持する。
+            if let previous {
+                var changed = false
+                let remapped = priorRows.compactMap { old -> Asset? in
+                    let oldGroup = previous.collapsed[old.id] != nil ? previous.memberships[old.id]?.record.id : nil
+                    if let identity = oldGroup {
+                        guard let new = projection.headers.first(where: { $0.value.record.id == identity &&
+                            !projection.expanded.contains(identity) })?.key else { changed = true; return nil }
+                        if new != old.id { changed = true }
+                        return visible.first { $0.id == new }
+                    }
+                    if projection.collapsed[old.id] != nil { changed = true; return nil }
+                    return old
+                }
+                if changed { var next = selection; next.selectGroup(remapped); selection = next }
+            }
+        } else {
+            materialProjection = nil
+            visible = searchProgress == nil ? query.results(in: items, durations: durations, files: searchFiles, activeVersions: activeVersions) : []
+        }
         groups = []
         if library == .footage && query.sort == nil {
             let ids = Set(visible.map(\.id))
@@ -452,9 +490,104 @@ final class LibraryModel: ObservableObject {
         else { updateSelection() }
     }
 
+    var chosenRows: [Asset] { selection.items(in: visible) }
+    var selectedRow: Asset? { selection.primary(in: chosenRows) }
+    var containsCollapsedGroup: Bool { chosenRows.contains { materialProjection?.collapsed[$0.id] != nil } }
+    func operationTargets(_ row: Asset? = nil, dragging: Bool = false) -> [Asset] {
+        selection.operationTargets(from: row, in: visible, projection: materialProjection, dragging: dragging)
+    }
+
+    func openMaterialGroup(_ group: MaterialGroupSnapshot) {
+        guard !busy, library == .materials, materialProjection?.groups.contains(group) == true else { return }
+        preview.stop()
+        materialGroupSession = MaterialGroupSession(edit: group)
+    }
+
+    func beginMaterialGroup(_ action: FileContextAction, request: BodyFileContext) {
+        guard !busy, library == .materials, let projection = materialProjection,
+              request.actions.contains(action), fileContextTargets(request) != nil else { return }
+        let rows = request.rowIDs.compactMap { id in visible.first { $0.id == id } }
+        guard rows.count == request.rowIDs.count else { return }
+        switch action {
+        case .createGroup where projection.canCreate(rows):
+            materialGroupSession = MaterialGroupSession(create: rows)
+        case .addToGroup:
+            let destinations = projection.addDestinations(rows)
+            guard !destinations.isEmpty else { return }
+            materialGroupSession = MaterialGroupSession(add: rows, destinations: destinations)
+        case .manageGroup, .removeFromGroup, .dissolveGroup:
+            guard let group = rows.first.flatMap({ projection.memberships[$0.id] }),
+                  rows.allSatisfy({ projection.memberships[$0.id]?.record.id == group.record.id }) else { return }
+            let removing = action == .removeFromGroup ? Set(rows.map(\.id))
+                         : action == .dissolveGroup ? Set(group.record.members) : []
+            materialGroupSession = MaterialGroupSession(edit: group, removing: removing)
+        default: break
+        }
+        preview.stop()
+    }
+
+    func saveMaterialGroup(_ session: MaterialGroupSession, dissolve: Bool = false) async {
+        guard materialGroupSession === session, !busy, !session.saving, let catalog else { return }
+        busy = true; session.saving = true
+        defer { busy = false; session.saving = false }
+        do {
+            let receipt: EditReceipt?
+            switch session.mode {
+            case .create:
+                guard let representative = session.representative else { throw MaterialGroupError.invalid }
+                receipt = try await catalog.createMaterialGroup(members: session.selected.map(\.id),
+                                                               representative: representative, name: session.name)
+            case .add:
+                guard let group = session.destinations.first(where: { $0.record.id == session.destination }) else { throw MaterialGroupError.invalid }
+                receipt = try await catalog.editMaterialGroup(group.record, adding: session.selected.map(\.id))
+            case .edit:
+                guard let group = session.expected else { throw MaterialGroupError.invalid }
+                let representative = session.representative == group.record.representative || session.representative.map(session.removing.contains) == true
+                    ? nil : session.representative
+                if dissolve {
+                    receipt = try await catalog.editMaterialGroup(group.record, dissolve: true)
+                } else {
+                    receipt = try await catalog.editMaterialGroup(group.record, removing: session.removing,
+                        name: session.name, representative: representative)
+                }
+            }
+            if let receipt {
+                remember(receipt, "素材グループを変更")
+                // 所属変更で選択していた行が組全体へ拡大されないよう、一度明示選択を外す。
+                var next = selection
+                next.selectGroup([])
+                selection = next
+            }
+            materialGroupSession = nil
+            busy = false
+            await reload()
+        } catch MaterialGroupError.alreadyGrouped {
+            session.error = "既存のグループに所属する素材があります。先にその所属を解除してください。"
+        } catch MaterialGroupError.mixedKinds {
+            session.error = "異なる素材種別は同じグループにできません。"
+        } catch {
+            session.error = "素材グループが変わったか、対象を確認できません。キャンセルして選び直してください。"
+        }
+    }
+
+    func toggleMaterialGroup(_ group: MaterialGroupSnapshot) {
+        guard !busy, library == .materials, group.active.count > 1,
+              materialProjection?.groups.contains(group) == true else { return }
+        // 組を開閉しただけで、選択中の個別素材を組全体へ広げない。
+        let ids = Set(group.record.members)
+        if chosenRows.contains(where: { ids.contains($0.id) }) {
+            var next = selection
+            next.removeRows(ids, in: visible)
+            selection = next
+        }
+        if !expandedMaterialGroups.insert(group.record.id).inserted { expandedMaterialGroups.remove(group.record.id) }
+        updateList()
+        preview.stop()
+    }
+
     private func updateSelection() {
-        chosen = selection.items(in: visible)
-        preview.keepOnly(selected.map(original))
+        chosen = operationTargets()
+        preview.keepOnly(selectedRow.map(original))
         dragFailed = false
         dragFailureReason = nil
     }
@@ -462,10 +595,16 @@ final class LibraryModel: ObservableObject {
     func reportFileActionError(_ message: String?) { errorMessage = message }
     func dismissFileOpeningNotice() { fileOpeningNotice = nil }
 
-    func executeFileOpening(_ plan: FileOpeningPlan, mode: FileOpeningMode, validate: () -> Bool) async {
+    func executeFileOpening(_ plan: FileOpeningPlan, mode: FileOpeningMode, materialGroupClaims: MaterialGroupClaims? = nil, validate: () -> Bool) async {
         guard !busy, validate() else {
             reportFileActionError("表示中の原本または関連が変わりました。改めて確認してください。")
             return
+        }
+        if let materialGroupClaims {
+            guard let catalog else { return }
+            do { try await catalog.verifyMaterialGroupClaims(materialGroupClaims) }
+            catch { reportFileActionError("素材グループの所属が変わりました。再読み込みして確認してください。"); return }
+            guard !busy, validate() else { return }
         }
         busy = true
         defer { busy = false }
@@ -482,17 +621,17 @@ final class LibraryModel: ObservableObject {
 
     var canPrepareTrash: Bool {
         !busy && trashSession == nil && restoreTrashSession == nil && catalog != nil &&
-            TrashSelection(library: library, selection: selection, visible: visible, activeVersions: activeVersions) != nil
+            TrashSelection(library: library, selection: selection, visible: visible, activeVersions: activeVersions, projection: materialProjection) != nil
     }
 
     func prepareSelectedTrash() async {
         guard canPrepareTrash, let catalog,
-              let request = TrashSelection(library: library, selection: selection, visible: visible, activeVersions: activeVersions) else { return }
+              let request = TrashSelection(library: library, selection: selection, visible: visible, activeVersions: activeVersions, projection: materialProjection) else { return }
         busy = true
         defer { busy = false }
         do {
-            let plan = try await catalog.prepareTrash(request.targets)
-            guard request == TrashSelection(library: library, selection: selection, visible: visible, activeVersions: activeVersions),
+            let plan = try await catalog.prepareTrash(request.targets, materialGroupClaims: request.materialGroupClaims)
+            guard request == TrashSelection(library: library, selection: selection, visible: visible, activeVersions: activeVersions, projection: materialProjection),
                   request.matchesPlan(plan) else {
                 errorMessage = "選択した原本が変わりました。改めて確認してください。"
                 return
@@ -505,16 +644,16 @@ final class LibraryModel: ObservableObject {
         guard !busy, trashSession === session, !session.executing, session.refresh == nil,
               session.request.canChooseWholeWork, session.request.scope != scope, let catalog,
               session.request == TrashSelection(library: library, selection: selection, visible: visible,
-                                                activeVersions: activeVersions, scope: session.request.scope),
+                                                activeVersions: activeVersions, scope: session.request.scope, projection: materialProjection),
               let request = TrashSelection(library: library, selection: selection, visible: visible,
-                                           activeVersions: activeVersions, scope: scope) else { return }
+                                           activeVersions: activeVersions, scope: scope, projection: materialProjection) else { return }
         busy = true
         session.executing = true
         defer { busy = false; session.executing = false }
         do {
-            let plan = try await catalog.prepareTrash(request.targets)
+            let plan = try await catalog.prepareTrash(request.targets, materialGroupClaims: request.materialGroupClaims)
             guard request == TrashSelection(library: library, selection: selection, visible: visible,
-                                            activeVersions: activeVersions, scope: scope),
+                                            activeVersions: activeVersions, scope: scope, projection: materialProjection),
                   request.matchesPlan(plan) else { throw CatalogError.invalidRow }
             session.request = request
             session.plan = plan
@@ -525,7 +664,7 @@ final class LibraryModel: ObservableObject {
     func confirmTrash(_ session: TrashSession) async {
         guard !busy, trashSession === session, !session.executing, session.refresh == nil,
               session.error == nil, session.plan.canExecute, let catalog else { return }
-        guard session.request == TrashSelection(library: library, selection: selection, visible: visible, activeVersions: activeVersions, scope: session.request.scope) else {
+        guard session.request == TrashSelection(library: library, selection: selection, visible: visible, activeVersions: activeVersions, scope: session.request.scope, projection: materialProjection) else {
             session.error = "表示中の選択が変わりました。キャンセルして改めて確認してください。"
             return
         }
@@ -624,8 +763,13 @@ final class LibraryModel: ObservableObject {
     func activateRow(_ id: Int64, compact: Bool, extend: Bool = false, toggle: Bool = false) {
         guard trashSession == nil, restoreTrashSession == nil, visible.contains(where: { $0.id == id }) else { return }
         var next = selection
-        preview.activateRow(id, in: visible, selection: &next, compact: compact, extend: extend,
-                            toggle: toggle, original: original)
+        if let row = visible.first(where: { $0.id == id }), materialProjection?.isUnavailable(row) == true {
+            next.select(id, in: visible, extend: extend, toggle: toggle || (next.multiple && !extend))
+            preview.stop()
+        } else {
+            preview.activateRow(id, in: visible, selection: &next, compact: compact, extend: extend,
+                                toggle: toggle, original: original)
+        }
         selection = next
     }
 
@@ -641,28 +785,34 @@ final class LibraryModel: ObservableObject {
         } catch { errorMessage = "NG の変更を保存できませんでした" }
     }
 
+    var canToggleFavorite: Bool { !busy && !chosen.isEmpty && (library == .materials || chosen.count == 1) }
+
     func toggleFavorite() async {
-        guard !busy, let catalog, chosen.count == 1, let selected else { return }
+        guard canToggleFavorite, let catalog else { return }
         busy = true
         defer { busy = false }
         do {
-            let value = try await catalog.toggleFavorite(id: selected.id)
-            results[selected.library]?.setFavorite(value, id: selected.id)
+            if library == .materials {
+                let targets = chosen
+                try await catalog.setMaterialFavorites(targets, value: !targets.allSatisfy(\.favorite), materialGroupClaims: materialProjection?.claims(for: chosenRows))
+                results[.materials] = try await catalog.scan(.materials)
+            } else if chosen.count == 1, let selected {
+                let value = try await catalog.toggleFavorite(id: selected.id)
+                results[selected.library]?.setFavorite(value, id: selected.id)
+            }
             errorMessage = nil
-        } catch {
-            errorMessage = "お気に入りの変更を保存できませんでした"
-        }
+        } catch { errorMessage = "お気に入りの変更を保存できませんでした" }
     }
     var selected: Asset? { selection.primary(in: chosen) }
 
     func togglePlayback() {
-        guard trashSession == nil, restoreTrashSession == nil, !selection.multiple, let selected, [.audio, .video].contains(MediaType(selected.file)) else { return }
+        guard trashSession == nil, restoreTrashSession == nil, !selection.multiple, let selected = selectedRow, materialProjection?.isUnavailable(selected) != true, [.audio, .video].contains(MediaType(selected.file)) else { return }
         preview.toggle(original(selected))
     }
 
     func enlargeSelection() {
         // ショートカットの登録時から選択が変わっている場合がある。
-        guard trashSession == nil, restoreTrashSession == nil, !selection.multiple, let selected, MediaType(selected.file) == .image else { return }
+        guard trashSession == nil, restoreTrashSession == nil, !selection.multiple, let selected = selectedRow, materialProjection?.isUnavailable(selected) != true, MediaType(selected.file) == .image else { return }
         enlarged = selected
     }
 
@@ -672,6 +822,8 @@ final class LibraryModel: ObservableObject {
         if library != next {
             preview.stop()
             visible = []
+            materialProjection = nil
+            lastMaterialProjection = nil
             groups = []
         }
         library = next

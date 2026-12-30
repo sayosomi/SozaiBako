@@ -71,6 +71,7 @@ public struct TrashPlan: Equatable, Sendable {
     public let sharing: [TrashSharing]
     let identities: [TrashFileIdentity]
     let neighborhoods: [TrashNeighborhood]
+    let materialGroupClaims: MaterialGroupClaims?
 
     public var canExecute: Bool { !files.isEmpty && files.count == identities.count && issues.isEmpty }
     public var fileCount: Int { files.count }

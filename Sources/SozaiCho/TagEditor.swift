@@ -5,14 +5,16 @@ import SwiftUI
 final class TagSession: ObservableObject, Identifiable {
     let assets: [Asset]
     let choices: TagChoices
+    let materialGroupClaims: MaterialGroupClaims?
     @Published var recent: [String] = []
     @Published var query = "" { didSet { cursor = 0 } }
     @Published var cursor = 0
     @Published var edit = TagEdit()
     @Published var error: String?
 
-    init(_ assets: [Asset], among items: [Asset]) {
+    init(_ assets: [Asset], among items: [Asset], materialGroupClaims: MaterialGroupClaims? = nil) {
         self.assets = assets
+        self.materialGroupClaims = materialGroupClaims
         choices = TagChoices(assets, among: items)
     }
 

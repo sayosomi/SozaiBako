@@ -9,6 +9,7 @@ public enum TrashScope: String, CaseIterable, Equatable, Sendable {
 public struct TrashSelection: Equatable, Sendable {
     public let library: Library
     public let scope: TrashScope
+    public let materialGroupClaims: MaterialGroupClaims?
     private let entries: [Entry]
 
     private struct Body: Equatable, Sendable {
@@ -24,12 +25,15 @@ public struct TrashSelection: Equatable, Sendable {
     }
 
     public init?(library: Library, selection: AssetSelection, visible: [Asset],
-                 activeVersions: [Int64: Int64] = [:], scope: TrashScope = .selectedVersion) {
-        let items = selection.items(in: visible)
+                 activeVersions: [Int64: Int64] = [:], scope: TrashScope = .selectedVersion,
+                 projection: MaterialGroupProjection? = nil) {
+        let rows = selection.items(in: visible)
+        let items = selection.operationTargets(in: visible, projection: projection)
         guard !items.isEmpty, items.allSatisfy({ $0.library == library }) else { return nil }
         guard library == .works || scope == .selectedVersion else { return nil }
         self.library = library
         self.scope = scope
+        materialGroupClaims = projection?.claims(for: rows)
         entries = items.map { item in
             Entry(id: item.id, body: item.file,
                   active: item.activeVersion(preferred: activeVersions[item.id]).map { Body(id: $0.id, file: $0.video) },
@@ -49,7 +53,7 @@ public struct TrashSelection: Equatable, Sendable {
     }
 
     public func matchesPlan(_ plan: TrashPlan) -> Bool {
-        guard plan.targets == targets else { return false }
+        guard plan.targets == targets, plan.materialGroupClaims == materialGroupClaims else { return false }
         // 保留理由の出たグループも表示する。実行可能な場合は本体と版の一覧が完全一致する。
         var expected: [TrashTarget: URL] = [:]
         for entry in entries {

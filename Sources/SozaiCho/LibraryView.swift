@@ -123,6 +123,9 @@ struct LibraryView: View {
         .sheet(item: $model.workSession) { session in
             WorkEditor(model: model, session: session)
         }
+        .sheet(item: $model.materialGroupSession) { session in
+            MaterialGroupEditor(model: model, session: session)
+        }
         .sheet(item: $model.groupSession) { session in
             GroupEditor(session: session, model: model)
         }
@@ -196,7 +199,7 @@ struct LibraryView: View {
 
     private func perform(_ action: KeyAction) {
         guard model.registration == nil, model.appearances == nil, model.historyWork == nil,
-              model.info == nil, model.tags == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, model.applicationOpenSession == nil, model.trashSession == nil, model.restoreTrashSession == nil,
+              model.info == nil, model.tags == nil, model.materialGroupSession == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, model.applicationOpenSession == nil, model.trashSession == nil, model.restoreTrashSession == nil,
               !model.setup, !keys.editing, !sidebarSettings.editing else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
@@ -238,9 +241,9 @@ struct LibraryView: View {
         case .mode: panel.switchMode()
         case .reject: Task { await model.toggleRejected() }
         case .favorite:
-            if model.chosen.count == 1 { Task { await model.toggleFavorite() } }
+            if model.canToggleFavorite { Task { await model.toggleFavorite() } }
         case .preview:
-            if model.selected.map({ MediaType($0.file) }) == .image { model.enlargeSelection() }
+            if model.selectedRow.map({ MediaType($0.file) }) == .image { model.enlargeSelection() }
             else { model.togglePlayback() }
         case .back:
             if input.focused { input.focused = false }
@@ -513,7 +516,7 @@ struct LibraryView: View {
     private func bodyFileMenu(_ row: Int64? = nil) -> FileMenuPresentation? {
         guard !model.busy, model.applicationOpenSession == nil, model.trashSession == nil, model.restoreTrashSession == nil,
               let request = BodyFileContext(library: model.library, row: row, selection: model.selection,
-                                            visible: model.visible, activeVersions: model.activeVersions) else { return nil }
+                                            visible: model.visible, activeVersions: model.activeVersions, projection: model.materialProjection) else { return nil }
         let opening = model.fileOpeningPlan(request.files, library: request.library)
         return FileMenuPresentation(title: request.title, actions: request.actions) { action in
             guard let targets = model.fileContextTargets(request),
@@ -525,7 +528,7 @@ struct LibraryView: View {
             input.transferBreakdown = nil
             switch action {
             case .finder, .openDefault, .openWith:
-                model.runFileAction(action, plan: opening, validate: { model.fileContextTargets(request) != nil })
+                model.runFileAction(action, plan: opening, materialGroupClaims: request.materialGroupClaims, validate: { model.fileContextTargets(request) != nil })
             case .details:
                 showFileDetails(related: false)
             case .editCompanions:
@@ -536,10 +539,17 @@ struct LibraryView: View {
                     model.versionSession = VersionSession(item, version: version, items: model.items)
                 } else { showFileDetails(related: true) }
             case .editInfo:
-                guard targets.count == 1, let item = targets.first else { return }
                 panel.details = false
-                if item.library == .works { model.editWork(item) }
-                else { model.editInfo() }
+                if model.library == .works {
+                    guard targets.count == 1, let item = targets.first else { return }
+                    model.editWork(item)
+                } else { model.editInfo() }
+            case .editTags:
+                panel.details = false
+                model.editInfo(focus: .tags)
+            case .createGroup, .addToGroup, .manageGroup, .removeFromGroup, .dissolveGroup:
+                panel.details = false
+                model.beginMaterialGroup(action, request: request)
             case .copySpeech:
                 guard targets.count == 1, let item = targets.first else { return }
                 Task { await model.copySpeech(item) }
@@ -575,7 +585,7 @@ struct LibraryView: View {
     }
 
     private func transferPlan(_ item: Asset? = nil) -> TransferPlan {
-        TransferPlan(targets: model.selection.targets(from: item, in: model.visible), original: model.original)
+        TransferPlan(targets: model.operationTargets(item, dragging: true), original: model.original)
     }
 
     private func clearDragFailure() {
@@ -584,10 +594,16 @@ struct LibraryView: View {
     }
 
     private func drag(_ item: Asset? = nil) -> DragSource {
-        DragSource(identity: .init(library: model.library, asset: item?.id,
-                                   original: item.map(model.original), compact: panel.compact, multiple: model.selection.multiple), files: {
+        let shown = transferPlan(item)
+        return DragSource(identity: .init(library: model.library, asset: item?.id,
+                                   original: item.map(model.original), compact: panel.compact, multiple: model.selection.multiple, transfer: shown), files: {
             clearDragFailure()
-            return transferPlan(item).bodies
+            let targets = model.operationTargets(item, dragging: true)
+            guard shown == transferPlan(item), !targets.contains(where: { model.materialProjection?.isUnavailable($0) == true }) else {
+                model.dragFailureReason = "代表または選択した原本を確認できません。再読み込みしてください。"
+                return []
+            }
+            return shown.bodies
         }, failure: { model.dragFailed = true }, click: { flags in
             if let item { activate(item, flags: flags) }
         }, contextMenu: item.map { row in { bodyFileMenu(row.id) } })
@@ -611,9 +627,13 @@ struct LibraryView: View {
                 DragSource(identity: .init(library: model.library, asset: nil, original: nil,
                                            compact: panel.compact, multiple: model.selection.multiple, transfer: plan), files: {
                     clearDragFailure()
-                    let targets = model.selection.targets(from: nil, in: model.visible)
+                    let targets = model.operationTargets(dragging: true)
+                    guard !targets.contains(where: { model.materialProjection?.isUnavailable($0) == true }) else {
+                        model.dragFailureReason = "代表または選択した原本が不在です。"; return []
+                    }
                     if !inclusive {
-                        return transferPlan().bodies
+                        guard transferPlan() == plan else { return [] }
+                        return plan.bodies
                     }
                     guard !model.busy else {
                         model.dragFailureReason = "関連を確認中です。完了後にもう一度ドラッグしてください。"
@@ -774,10 +794,76 @@ struct LibraryView: View {
             .contextMenu { bodyMenuRows(item) }
     }
 
+    @ViewBuilder
+    private func materialCell(_ item: Asset, active: Bool, grid: Bool) -> some View {
+        let projection = model.materialProjection
+        let membership = projection?.memberships[item.id]
+        VStack(alignment: .leading, spacing: 5) {
+            if let group = projection?.headers[item.id] {
+                HStack(spacing: 4) {
+                    Button { model.toggleMaterialGroup(group) } label: {
+                        Image(systemName: projection?.expanded.contains(group.record.id) == true ? "chevron.down" : "chevron.right")
+                    }.buttonStyle(.plain).disabled(group.active.count < 2 || model.busy)
+                        .accessibilityLabel(projection?.expanded.contains(group.record.id) == true ? "グループを折りたたむ" : "グループを展開")
+                    Text(group.title).font(.caption.bold()).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button { model.openMaterialGroup(group) } label: { Image(systemName: "ellipsis.circle") }
+                        .buttonStyle(.plain).disabled(model.busy).accessibilityLabel("素材グループを編集")
+                }
+                HStack(spacing: 4) {
+                    Text("\(projection?.matchedMembers(group) ?? 0)/\(group.active.count)件一致")
+                    if group.record.members.count != group.active.count {
+                        Text("復元待ち等 \(group.record.members.count - group.active.count)")
+                    }
+                }.font(.caption2).foregroundStyle(colors.secondary).lineLimit(2)
+                if let representative = group.representative {
+                    Text("代表: " + representative.file.lastPathComponent + (group.unavailable.contains(representative.id) ? " · 原本不在" : ""))
+                        .font(.caption2).lineLimit(1).help(representative.file.path)
+                }
+                if let batch = projection?.collapsed[item.id] {
+                    Text("ドラッグ1件・一括操作 \(batch.count)件").font(.caption2).foregroundStyle(colors.blue)
+                }
+            }
+            if let membership, projection?.collapsed[item.id] == nil {
+                HStack {
+                    Text(membership.title).foregroundStyle(colors.secondary).lineLimit(1)
+                    if membership.representative?.id == item.id { Text("代表").foregroundStyle(colors.blue) }
+                    if projection?.matching.contains(item.id) != true { Text("非一致").foregroundStyle(colors.secondary) }
+                    if membership.unavailable.contains(item.id) { Text("原本不在").foregroundStyle(colors.warning) }
+                }.font(.caption2)
+            }
+            if projection?.isUnavailable(item) == true {
+                Button { select(item) } label: {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Label(item.rowTitle, systemImage: "exclamationmark.triangle").lineLimit(2)
+                        Text("原本不在・未接続").font(.caption).foregroundStyle(colors.warning)
+                        if model.selection.multiple { SelectionCheck(active: active, colors: colors) }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8).background(colors.surface, in: RoundedRectangle(cornerRadius: 8))
+                }.overlay { drag(item) }
+                    .contextMenu { bodyMenuRows(item) }
+            } else if grid { tile(item, active: active) }
+            else if MediaType(item.file) == .audio {
+                SoundRow(item: item, active: active, multiple: model.selection.multiple, colors: colors,
+                         preview: model.preview, revision: model.revision, drag: drag(item),
+                         activate: { activate(item) }, select: { select(item) })
+                    .contextMenu { bodyMenuRows(item) }
+            } else if MediaType(item.file) == .video {
+                VideoRow(item: item, active: active, multiple: model.selection.multiple, colors: colors,
+                         preview: model.preview, revision: model.revision, drag: drag(item),
+                         compact: panel.compact, activate: { activate(item) }, select: { select(item) })
+                    .contextMenu { bodyMenuRows(item) }
+            } else { row(item, active: active) }
+        }
+        .padding(membership == nil ? 0 : 4)
+        .background(membership == nil ? Color.clear : colors.raised.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+        .id(item.id)
+    }
+
     private var collection: some View {
         let items = model.visible
-        let selected = model.selected?.id
-        let chosenIDs = Set(model.chosen.map(\.id))
+        let selected = model.selectedRow?.id
+        let chosenIDs = Set(model.chosenRows.map(\.id))
         return VStack(alignment: .leading, spacing: panel.compact ? 9 : 14) {
             searchBar.padding(.top, 12)
             if panel.compact && model.library == .materials { compactKinds }
@@ -809,7 +895,7 @@ struct LibraryView: View {
                         Text(candidates ? "登録候補" : model.library.title).font(.title2.bold())
                     }
                 }
-                Text("\(items.count) 件").foregroundStyle(colors.secondary)
+                Text(model.materialProjection.map { "\(items.count) 行 · 一致 \($0.matchedCount) 件" } ?? "\(items.count) 件").foregroundStyle(colors.secondary)
                 Spacer(minLength: 0)
                 Button { model.toggleMultipleSelection() } label: {
                     Label("複数選択", systemImage: model.selection.multiple ? "checkmark.square.fill" : "checkmark.square")
@@ -825,7 +911,7 @@ struct LibraryView: View {
                 if model.library == .footage && model.chosen.count > 1 {
                     Text(TakeSummary(model.chosen).label).font(.callout).monospacedDigit().foregroundStyle(colors.blue)
                 }
-                if model.chosen.count == 1, let chosen = model.selected {
+                if !model.chosen.isEmpty, (model.chosen.count == 1 || model.library == .materials), let chosen = model.selected {
                     if let take = chosen.take {
                         Button { Task { await model.toggleRejected() } } label: {
                             Text("NG").fontWeight(.semibold)
@@ -838,21 +924,21 @@ struct LibraryView: View {
                         .help(keys.help(take.rejected ? "NG を外す" : "NG にする", .reject))
                     }
                     Button { Task { await model.toggleFavorite() } } label: {
-                        Image(systemName: chosen.favorite ? "star.fill" : "star")
-                            .foregroundStyle(chosen.favorite ? colors.accent : colors.secondary)
+                        Image(systemName: model.chosen.allSatisfy(\.favorite) ? "star.fill" : "star")
+                            .foregroundStyle(model.chosen.allSatisfy(\.favorite) ? colors.accent : colors.secondary)
                             .frame(width: 24, height: 24).contentShape(Rectangle())
                     }
-                    .disabled(model.busy)
-                    .accessibilityLabel(chosen.favorite ? "お気に入りから外す" : "お気に入りに追加")
-                    .help(chosen.favorite ? "お気に入りから外す" : "お気に入りに追加")
+                    .disabled(!model.canToggleFavorite)
+                    .accessibilityLabel(model.chosen.allSatisfy(\.favorite) ? "お気に入りから外す" : "お気に入りに追加")
+                    .help(model.chosen.allSatisfy(\.favorite) ? "お気に入りから外す" : "お気に入りに追加")
                 }
-                if !model.selection.multiple, let chosen = model.selected, MediaType(chosen.file) == .image {
+                if !model.selection.multiple, let chosen = model.selectedRow, MediaType(chosen.file) == .image {
                     Button { model.enlargeSelection() } label: {
                         Label("拡大", systemImage: "arrow.up.left.and.arrow.down.right")
                     }
                     .help(keys.help("大きく表示", .preview))
                 }
-                if !model.selection.multiple, let chosen = model.selected, [.audio, .video].contains(MediaType(chosen.file)) {
+                if !model.selection.multiple, let chosen = model.selectedRow, [.audio, .video].contains(MediaType(chosen.file)) {
                     PlaybackControls(preview: model.preview, isVideo: MediaType(chosen.file) == .video,
                                      hint: keys.help("再生・一時停止", .preview), toggle: model.togglePlayback)
                 }
@@ -953,7 +1039,7 @@ struct LibraryView: View {
                         } else if model.query.type == .image {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: panel.compact ? 92 : 140), spacing: 12)], spacing: 14) {
                                 ForEach(items) { item in
-                                    tile(item, active: chosenIDs.contains(item.id))
+                                    materialCell(item, active: chosenIDs.contains(item.id), grid: true)
                                 }
                             }
                             .scrollTargetLayout()
@@ -962,19 +1048,7 @@ struct LibraryView: View {
                         } else {
                             LazyVStack(spacing: 7) {
                                 ForEach(items) { item in
-                                    if MediaType(item.file) == .audio {
-                                        SoundRow(item: item, active: chosenIDs.contains(item.id), multiple: model.selection.multiple, colors: colors,
-                                                 preview: model.preview, revision: model.revision, drag: drag(item),
-                                                 activate: { activate(item) }, select: { select(item) })
-                                            .contextMenu { bodyMenuRows(item) }
-                                    } else if MediaType(item.file) == .video {
-                                        VideoRow(item: item, active: chosenIDs.contains(item.id), multiple: model.selection.multiple, colors: colors,
-                                                 preview: model.preview, revision: model.revision, drag: drag(item),
-                                                 compact: panel.compact, activate: { activate(item) }, select: { select(item) })
-                                            .contextMenu { bodyMenuRows(item) }
-                                    } else {
-                                        row(item, active: chosenIDs.contains(item.id))
-                                    }
+                                    materialCell(item, active: chosenIDs.contains(item.id), grid: false)
                                 }
                             }
                             .scrollTargetLayout()
@@ -1216,11 +1290,20 @@ struct LibraryView: View {
                         Label("投稿用情報を編集", systemImage: "checklist").foregroundStyle(colors.accent)
                     }.disabled(model.busy)
                 }
-                if !model.chosen.isEmpty && (model.selection.multiple || model.chosen.count > 1) {
+                if !model.chosen.isEmpty && (model.selection.multiple || model.chosen.count > 1 || model.containsCollapsedGroup) {
                     if model.library == .footage {
                         Text(TakeSummary(model.chosen).label).font(.title3.bold()).monospacedDigit()
                     } else {
                         Text("\(model.chosen.count) 件を選択中").font(.title3.bold())
+                    }
+                    if model.containsCollapsedGroup {
+                        ForEach(model.chosenRows.filter { model.materialProjection?.collapsed[$0.id] != nil }) { row in
+                            HStack {
+                                Text(model.materialProjection?.memberships[row.id]?.title ?? row.rowTitle)
+                                Spacer()
+                                Button("組の選択を外す") { model.removeSelection(row.id) }
+                            }.font(.callout)
+                        }
                     }
                     ForEach(model.chosen) { item in
                         HStack {
@@ -1235,9 +1318,11 @@ struct LibraryView: View {
                                 }
                             }
                             Spacer(minLength: 1)
-                            Button { model.removeSelection(item.id) } label: {
-                                Image(systemName: "minus.circle").foregroundStyle(colors.secondary)
-                            }.accessibilityLabel(item.rowTitle + " を選択から外す")
+                            if model.chosenRows.contains(where: { $0.id == item.id }) && model.materialProjection?.collapsed[item.id] == nil {
+                                Button { model.removeSelection(item.id) } label: {
+                                    Image(systemName: "minus.circle").foregroundStyle(colors.secondary)
+                                }.accessibilityLabel(item.rowTitle + " を選択から外す")
+                            }
                         }
                     }
                 } else if let item = model.selected, model.library == .works {

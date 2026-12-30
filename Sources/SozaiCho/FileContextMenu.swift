@@ -18,13 +18,15 @@ final class ApplicationOpenSession: ObservableObject, Identifiable {
     let plan: FileOpeningPlan
     let applications: [URL]
     let validate: () -> Bool
+    let materialGroupClaims: MaterialGroupClaims?
     @Published var selected: URL?
     @Published var opening = false
 
-    init(plan: FileOpeningPlan, applications: [URL], validate: @escaping () -> Bool) {
+    init(plan: FileOpeningPlan, applications: [URL], materialGroupClaims: MaterialGroupClaims? = nil, validate: @escaping () -> Bool) {
         self.plan = plan
         self.applications = applications
         self.validate = validate
+        self.materialGroupClaims = materialGroupClaims
     }
 }
 
@@ -89,15 +91,15 @@ struct ApplicationOpenPicker: View {
 extension LibraryModel {
     func fileContextTargets(_ request: BodyFileContext) -> [Asset]? {
         guard !busy, trashSession == nil, restoreTrashSession == nil else { return nil }
-        return request.currentTargets(library: library, selection: selection, visible: visible, activeVersions: activeVersions)
+        return request.currentTargets(library: library, selection: selection, visible: visible, activeVersions: activeVersions, projection: materialProjection)
     }
 
     /// 通常の再生を伴う行操作ではなく、メニュー操作の対象だけを選ぶ。
     func adoptFileContextTargets(_ request: BodyFileContext, action: FileContextAction) -> Bool {
         guard library == request.library,
               let next = request.adoptedSelection(for: action, selection: selection,
-                                                  visible: visible, activeVersions: activeVersions) else { return false }
-        if next.multiple != selection.multiple || next.items(in: visible).map(\.id) != chosen.map(\.id) {
+                                                  visible: visible, activeVersions: activeVersions, projection: materialProjection) else { return false }
+        if next.multiple != selection.multiple || next.items(in: visible).map(\.id) != chosenRows.map(\.id) {
             selection = next
         }
         return true
@@ -120,8 +122,12 @@ extension LibraryModel {
 
     func fileOpeningPlan(_ files: [URL], library: Library) -> FileOpeningPlan {
         // 管理先の走査が失敗したときは、古い台帳表示からその管理先のファイルを開かない。
-        let unavailable = results[library]?.state == .ready ? Set<URL>() :
+        var unavailable = results[library]?.state == .ready ? Set<URL>() :
             Set(files.filter { folders.owner(of: $0.path) == library })
+        if library == .materials, let materialProjection {
+            let blocked = Set(materialProjection.groups.flatMap(\.members).filter(materialProjection.isUnavailable).map(\.file))
+            unavailable.formUnion(files.filter { blocked.contains($0) })
+        }
         return FileOpeningPlan(files: files, unavailable: unavailable)
     }
 
@@ -142,7 +148,7 @@ extension LibraryModel {
         menu.perform(.finder)
     }
 
-    func runFileAction(_ action: FileContextAction, plan: FileOpeningPlan, validate: @escaping () -> Bool) {
+    func runFileAction(_ action: FileContextAction, plan: FileOpeningPlan, materialGroupClaims: MaterialGroupClaims? = nil, validate: @escaping () -> Bool) {
         guard !busy, applicationOpenSession == nil, validate() else {
             reportFileActionError("表示中の原本または関連が変わりました。改めて確認してください。")
             return
@@ -150,10 +156,10 @@ extension LibraryModel {
         switch action {
         case .openWith:
             let choices = plan.applications(using: MacFileOpeningWorkspace())
-            applicationOpenSession = ApplicationOpenSession(plan: plan, applications: choices, validate: validate)
+            applicationOpenSession = ApplicationOpenSession(plan: plan, applications: choices, materialGroupClaims: materialGroupClaims, validate: validate)
         case .finder, .openDefault:
             let mode: FileOpeningMode = action == .finder ? .finder : .defaultApplication
-            Task { await executeFileOpening(plan, mode: mode, validate: validate) }
+            Task { await executeFileOpening(plan, mode: mode, materialGroupClaims: materialGroupClaims, validate: validate) }
         default: break
         }
     }
@@ -162,6 +168,6 @@ extension LibraryModel {
         guard applicationOpenSession === session, !session.opening, let app = session.selected else { return }
         session.opening = true
         defer { session.opening = false; applicationOpenSession = nil }
-        await executeFileOpening(session.plan, mode: .application(app), validate: session.validate)
+        await executeFileOpening(session.plan, mode: .application(app), materialGroupClaims: session.materialGroupClaims, validate: session.validate)
     }
 }
