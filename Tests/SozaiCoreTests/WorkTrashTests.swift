@@ -266,7 +266,7 @@ func workTrashMarkerMigrationV6() async throws {
     #expect(try await fromBackup.trashMarkers().count == 2)
     #expect(try await fromBackup.scan(.materials).items.isEmpty)
     let reopened = try Catalog(locations: tmp.locations)
-    #expect(try connection.query("PRAGMA user_version") { sqlite3_column_int($0, 0) } == [10])
+    #expect(try connection.query("PRAGMA user_version") { sqlite3_column_int($0, 0) } == [11])
     #expect(try await reopened.trashMarkers().count == 2)
     #expect(try await reopened.trashMarkers().filter { $0.operation != nil }.count == 1)
     #expect(try await reopened.scan(.materials).items.isEmpty)

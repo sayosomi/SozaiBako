@@ -137,6 +137,53 @@ struct NativeDetailsNavigationCheck {
         await model.goBack()
         precondition(model.library == .materials)
         print("PASS actual LibraryModel shooting photo root settings, filter, static thumbnail and enlarged preview, no video playback/NG, mixed originals, offline opening refusal and same-ID reconnect/history navigation")
+        // 実モデルの設定起動・明示プレビュー適用と撮影側からの共通Undo。
+        await model.switchTo(.footage)
+        model.openFilenameTags()
+        precondition(model.autoTagsOpen && model.preview.file == nil)
+        let session = FilenameTagSession()
+        await session.load(model)
+        precondition(session.saved == .empty && session.drafts.count == 1 && session.selectedID == session.drafts[0].id)
+        let rule = FilenameTagRule(pattern: "^(shot|take)\\.", regex: true, tags: ["BGM","new tag"])
+        session.drafts[0] = FilenameTagSession.Draft(rule)
+        session.selectedID = rule.id
+        session.add()
+        let malformed = session.selectedID!
+        session.drafts[1].rule.regex = true
+        session.drafts[1].rule.pattern = "("
+        session.drafts[1].text = "invalid"
+        session.selectedID = rule.id
+        await session.save(model)
+        precondition(session.error != nil && session.selectedID == malformed && session.invalid[malformed] != nil)
+        precondition(session.saved == .empty && session.drafts[0].rule == rule)
+        session.removeSelected()
+        precondition(session.selectedID == rule.id && session.drafts.count == 1)
+        session.sample = "SHOT.png"
+        await session.validate(session.validationInput,model:model)
+        precondition(session.sampleResult == "一致: BGM \"new tag\"")
+        await session.makePreview(model)
+        precondition(session.plan == nil && session.error != nil)
+        await session.save(model)
+        precondition(session.error == nil && session.saved?.rules == [rule])
+        await session.makePreview(model)
+        let cancelled = session.plan!
+        precondition(cancelled.entries.count == 2 && model.items.allSatisfy { $0.tags.isEmpty })
+        session.cancelPreview()
+        await session.apply(cancelled, model: model)
+        precondition(session.error != nil && model.autoTagsOpen && model.items.allSatisfy { $0.tags.isEmpty })
+        await session.makePreview(model)
+        await session.apply(session.plan!,model: model)
+        precondition(session.error == nil && !model.autoTagsOpen)
+        precondition(model.canUndoEdit && model.items.allSatisfy { $0.tagList == ["BGM","new tag"] })
+        precondition(KeyAction.undoEdit.materialDetail(in:.footage,count:0) == .undoEdit)
+        await model.undoEdit()
+        precondition(!model.canUndoEdit && model.items.allSatisfy { $0.tags.isEmpty })
+        let new = photos.appending(path:"shot.jpg")
+        try FileManager.default.copyItem(at:photoURL,to:new)
+        await model.reload()
+        precondition(model.items.first { $0.file.lastPathComponent == "shot.jpg" }?.tagList == ["BGM","new tag"])
+        print("PASS actual native model settings route, rule sample, explicit photo/video preview/apply, shooting Undo, new-file-only registration")
+
 
     }
 }
