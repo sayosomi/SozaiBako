@@ -62,16 +62,19 @@ type:audio (tag:雨 || tag:風) -tag:=雷 duration:<3s
 | 種類と拡張子 | `type:image`、`type:audio`、`type:video`、`type:timeline`、`type:other`。拡張子は `ext:png` のように完全一致で指定 |
 | 名前や保存先 | `name:雨` は表示名、`file:rain` は実ファイル名、`path:効果音` はファイルを含むパス |
 | 登録情報 | `tag:自然`、`memo:明るい`、`author:作者A`、`source:example.invalid`。メモは撮影グループや作品のメモも含む |
+| セリフ | `speech:こんにちは` は関連した TXT の本文だけを検索。通常の語でも本文の途中や改行後を探せる |
 | 入手日 | `date:2026`、`date:2026-01`、`date:>=2026-01-15`。未記入は除く |
 | 長さ | `duration:<0.5s`、`duration:>=1:30`、`duration:1m..3m`。単位なしは秒 |
 | サイズ・寸法 | `size:>10MB`、`width:>=1920`、`height:1080`。単位は B・KB・MB・GB（1000倍ずつ）、寸法はピクセル |
 | 解像度 | `resolution:1920x1080` は向きも指定。`resolution:4K`、`resolution:FHD`、`resolution:HD` は縦横どちらも対象。`resolution:unknown` は不明 |
 | お気に入り、利用条件 | `is:star`、`is:unchecked`（未確認・再確認） |
 | 使用履歴 | `is:unused`、`is:used`、`is:recent`（過去30日）、`work:夏祭り`（その作品で使用）、`count:>=3`（同じ作品の別の版をまとめて3作品以上） |
-| 有無 | `has:tag`、`has:memo`、`has:source`、`has:author`、`has:date`、`has:work`。未登録を探すには `-has:source` など |
+| 有無 | `has:tag`、`has:memo`、`has:source`、`has:author`、`has:date`、`has:work`。未登録を探すには `-has:source` など。音声の確定した付属は `has:txt`、`has:lab` |
 | 素材の取り込み | `is:pending` は登録待ち、`is:latest` は今回の取り込み |
 | 撮影映像の印 | `is:ng`、`-is:ng`、`is:unmarked`（星もNGもなし） |
 | 作品 | `is:candidate`（未登録の動画）、`is:review`（公開前の要確認）、`is:nohistory`、`is:noproject`。投稿先の要確認は `platform:youtube`、`platform:niconico`、`platform:x` |
+
+素材で `tag:挨拶 speech:朝` はタグが「挨拶」を含み、本文に「朝」がある音声。 `has:txt -has:lab` は TXT があり LAB はない音声。空や読めない TXT も有無では数え、本文には一致しない。本文と有無の条件は引用符・除外・OR、チップや保存した検索にも使える。本文は走査後のメモリを利用し、検索入力のたびに原本を読み直さない。
 
 数値には `<`、`<=`、`>`、`>=` を使える。`..` は下限以上、上限未満。不明な値は数値条件に一致しない。サイズや寸法を使うときは必要に応じてファイルを読み取る。保存した検索の件数にも同じ条件を使う。
 

@@ -28,7 +28,9 @@ public extension LibraryQuery {
         let token = String(input[start...]).lowercased()
         guard !token.isEmpty, !token.contains("\""), prefix.filter({ $0 == "\"" }).count.isMultiple(of: 2) else { return [] }
         guard let colon = token.firstIndex(of: ":") else {
-            return SearchPredicate.fields.filter { $0.hasPrefix(token) }.map {
+            return SearchPredicate.fields.filter {
+                $0.hasPrefix(token) && ($0 != "speech" || library == .materials)
+            }.map {
                 SearchCompletion(label: $0 + ":", expression: prefix + $0 + ":")
             }
         }
@@ -50,7 +52,9 @@ public extension LibraryQuery {
         switch key {
         case "type": options = ["image", "audio", "video", "timeline", "other"]
         case "is": options = SearchState.allCases.filter { $0.available(in: library) }.map(\.rawValue)
-        case "has": options = SearchPredicate.presence
+        case "has": options = SearchPredicate.presence.filter {
+            library == .materials || !SearchPredicate.audioPresence.contains($0)
+        }
         case "platform": options = library == .works ? SearchPredicate.platforms.keys.sorted() : []
         case "duration": options = ["<3s", "<15s", "1m..3m"]
         case "resolution": options = ["4K", "FHD", "HD", "1920x1080", "unknown"]
