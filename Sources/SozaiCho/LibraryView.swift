@@ -547,7 +547,7 @@ struct LibraryView: View {
                         return []
                     }
                     let problems = plan.validationIssues(targets: targets, context: model.results[model.library]?.transferContext,
-                                                       folders: model.folders, original: model.original)
+                                                       folders: model.folders, workContext: model.results[model.library]?.workTransferContext, original: model.original)
                     if !problems.isEmpty {
                         model.dragFailureReason = problems.joined(separator: "／") + " 再読み込みして確認してください。"
                         return []
@@ -1046,29 +1046,11 @@ struct LibraryView: View {
         }
     }
 
-    private func companionFileButton(_ file: URL, asset: Asset? = nil, role: CompanionRole? = nil) -> some View {
-        Button {
-            NSWorkspace.shared.activateFileViewerSelecting([file])
-        } label: {
+    private func companionFileButton(_ file: URL) -> some View {
+        Button { NSWorkspace.shared.activateFileViewerSelecting([file]) } label: {
             Label(file.lastPathComponent, systemImage: "folder")
                 .lineLimit(1).truncationMode(.middle)
         }.help(file.lastPathComponent)
-        .overlay {
-            if let asset, let role {
-                DragSource(identity: .init(library: model.library, asset: asset.id, original: file,
-                                           compact: panel.compact, multiple: model.selection.multiple), files: {
-                    clearDragFailure()
-                    guard !model.busy, model.chosen.count == 1, let current = model.selected, current.id == asset.id,
-                          current.file == asset.file else { return [] }
-                    let urls = TransferPlan.verifiedCompanion(asset: current, role: role, file: file,
-                        context: model.results[model.library]?.transferContext, folders: model.folders)
-                    if urls.isEmpty { model.dragFailureReason = file.lastPathComponent + "：付属の対応が変わったか、読み取れません。再読み込みして確認してください。" }
-                    return urls
-                }, failure: { model.dragFailed = true }, click: { _ in
-                    NSWorkspace.shared.activateFileViewerSelecting([file])
-                })
-            }
-        }
     }
 
     private func companionDetails(_ item: Asset) -> some View {
@@ -1087,7 +1069,10 @@ struct LibraryView: View {
                             Text("なし").font(.caption).foregroundStyle(colors.secondary)
                         }
                     }
-                    if let file = relation.file, !relation.needsReview { companionFileButton(file, asset: item, role: relation.role) }
+                    if let file = relation.file, !relation.needsReview {
+                        CompanionFileLink(model: model, asset: item, bodyFile: item.file, role: relation.role,
+                                          file: file, compact: panel.compact, colors: colors)
+                    }
                     if relation.needsReview {
                         ForEach(relation.candidates, id: \.self) { file in
                             companionFileButton(file).font(.caption)
@@ -1155,6 +1140,8 @@ struct LibraryView: View {
                                 if let version = model.version(for: item) {
                                     Text(version.name + " · " + version.video.lastPathComponent)
                                         .font(.caption).lineLimit(1).truncationMode(.middle)
+                                    Text(item.workFileGroup(for: version.video)?.label ?? "動画のみ")
+                                        .font(.caption).lineLimit(1).truncationMode(.middle)
                                 }
                             }
                             Spacer(minLength: 1)
@@ -1171,7 +1158,7 @@ struct LibraryView: View {
                         panel.details = false
                         model.preview.stop()
                         model.versionSession = VersionSession(item, version: version, items: model.items)
-                    }, item: item, colors: colors) {
+                    }, item: item, colors: colors, compact: panel.compact) {
                         panel.details = false
                         model.editWork(item)
                     }

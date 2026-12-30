@@ -86,6 +86,7 @@ struct VersionControls: View {
     @ObservedObject var model: LibraryModel
     let item: Asset
     let colors: Palette
+    let compact: Bool
     let edit: (WorkVersion?) -> Void
     @StateObject private var properties = VideoProperties()
 
@@ -111,9 +112,18 @@ struct VersionControls: View {
                 }
                 Text(properties.text).font(.caption.monospacedDigit())
                     .task(id: current.video) { await properties.load(current.video) }.id(model.revision)
+                Text("この版のファイル").font(.caption.bold()).foregroundStyle(colors.secondary)
                 reveal(current.video)
-                if let drt = current.drt { reveal(drt) }
-                else { Text("完成版 DRT なし").font(.caption).foregroundStyle(colors.secondary) }
+                if let group = item.workFileGroup(for: current.video) {
+                    if group.relation.needsReview {
+                        Text("DRT 要確認").font(.caption.bold()).foregroundStyle(colors.warning)
+                        if let drt = group.recordedDRT { reveal(drt) }
+                        ForEach(group.relation.candidates.filter { $0 != group.recordedDRT }, id: \.self) { reveal($0) }
+                    } else if let drt = group.relation.file {
+                        CompanionFileLink(model: model, asset: item, bodyFile: current.video, role: .drt,
+                                          file: drt, compact: compact, colors: colors)
+                    } else { Text("完成版 DRT なし").font(.caption).foregroundStyle(colors.secondary) }
+                } else { Text("DRT 要確認").font(.caption).foregroundStyle(colors.warning) }
                 Button("この版を編集") { edit(current) }.foregroundStyle(colors.accent)
             }
         }

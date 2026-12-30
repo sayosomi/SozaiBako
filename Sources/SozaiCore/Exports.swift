@@ -35,8 +35,32 @@ struct ExportPair: Codable, Equatable, Sendable {
     let timeline: ExportStamp
     var manual: Bool?
 
+    static func decode(_ record: String?) throws -> Self? {
+        guard let record, !record.isEmpty else { return nil }
+        return try JSONDecoder().decode(Self.self, from: Data(record.utf8))
+    }
+
     func unchanged() -> Bool {
         (try? ExportStamp(video.url)) == video && (try? ExportStamp(timeline.url)) == timeline
+    }
+}
+
+/// 同じ階層、同じ拡張子以外の名前を、検出と受け渡しで共通にする。
+struct ExportCandidates {
+    let videos: [URL]
+    let timelines: [URL]
+
+    static func grouped(_ files: [URL]) -> [String: Self] {
+        Dictionary(grouping: files, by: key).mapValues { group in
+            Self(videos: group.filter { MediaType($0) == .video }.sorted { $0.path < $1.path },
+                 timelines: group.filter { MediaType($0) == .timeline }.sorted { $0.path < $1.path })
+        }
+    }
+
+    static func key(_ file: URL) -> String { file.deletingPathExtension().path }
+
+    func unique(_ video: URL, _ drt: URL) -> Bool {
+        videos.map(\.path) == [video.path] && timelines.map(\.path) == [drt.path]
     }
 }
 
@@ -58,8 +82,8 @@ extension Catalog {
         for version in versions where videos.contains(where: { $0.path == version.video.path }) {
             guard let drt = version.drt, timelines.contains(where: { $0.path == drt.path }),
                   let value = try exportRecord(version.id), !value.isEmpty else { continue }
-            let pair = try JSONDecoder().decode(ExportPair.self, from: Data(value.utf8))
-            if pair.manual == true && pair.unchanged() { return true }
+            let pair = try ExportPair.decode(value)
+            if pair?.manual == true && pair?.unchanged() == true { return true }
         }
         return false
     }
@@ -81,7 +105,7 @@ extension Catalog {
         if current.drt == nil { return value == "" ? .skip : .process }
         guard current.drt?.path == file.path else { return .conflict }
         guard let value, !value.isEmpty else { return .process }
-        let old = try JSONDecoder().decode(ExportPair.self, from: Data(value.utf8))
+        guard let old = try ExportPair.decode(value) else { return .process }
         if pair.video == old.video && pair.timeline == old.timeline { return .skip }
         // 一方だけの再出力では、以前のタイムラインと新しい動画を組み合わせない。
         return old.timeline != pair.timeline && old.video != pair.video ? .process : .conflict
@@ -97,12 +121,12 @@ extension Catalog {
         let inventory = Inventory.read(.works, folders: scope, timelines: true)
         guard inventory.state == .ready else { return result }
         let versions = try rawVersions()
-        let groups = Dictionary(grouping: inventory.files, by: { $0.deletingPathExtension().path })
+        let groups = ExportCandidates.grouped(inventory.files)
         var pending = [ExportPair]()
         for group in groups.values {
             try Task.checkCancellation()
-            let videos = group.filter { MediaType($0) == .video }
-            let timelines = group.filter { MediaType($0) == .timeline }
+            let videos = group.videos
+            let timelines = group.timelines
             guard let video = videos.first, let drt = timelines.first else { continue }
             guard videos.count == 1, timelines.count == 1 else {
                 if try !explicitlyChosen(videos, timelines: timelines, versions: versions) {
@@ -135,7 +159,7 @@ extension Catalog {
                 continue
             }
             try Task.checkCancellation()
-            guard scope == (try folders()), pair.unchanged(), uniquePair(video, drt: drt) else {
+            guard scope == (try folders()), pair.unchanged(), uniquePair(video, drt: drt, folders: scope) else {
                 result.retry = true
                 continue
             }
@@ -152,18 +176,10 @@ extension Catalog {
         return result
     }
 
-    private func uniquePair(_ video: URL, drt: URL) -> Bool {
-        let directory = video.deletingLastPathComponent()
-        guard let names = try? FileManager.default.contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey], options: .skipsHiddenFiles
-        ) else { return false }
-        let matches = names.filter {
-            guard $0.deletingPathExtension().path == video.deletingPathExtension().path,
-                  [.video, .timeline].contains(MediaType($0)),
-                  let values = try? $0.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return false }
-            return values.isRegularFile == true && values.isSymbolicLink != true
-        }
-        return Set(matches.map(\.path)) == [video.path, drt.path]
+    private func uniquePair(_ video: URL, drt: URL, folders: LibraryFolders) -> Bool {
+        let inventory = Inventory.readSiblings(of: video, in: .works, folders: folders, timelines: true)
+        guard inventory.state == .ready else { return false }
+        return ExportCandidates.grouped(inventory.files)[ExportCandidates.key(video)]?.unique(video, drt) == true
     }
 
     private func link(_ pair: ExportPair, version: WorkVersion?) throws -> Int64 {
