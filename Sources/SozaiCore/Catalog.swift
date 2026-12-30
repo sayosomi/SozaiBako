@@ -29,6 +29,8 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public let author: String
     public let acquired: String
     public internal(set) var companions: [CompanionRelation] = []
+    public internal(set) var speech: SpeechContent = .notLinked
+    var speechBodyStamp: ExportStamp? = nil
     public internal(set) var arrival: Arrival? = nil
     public internal(set) var take: TakeInfo? = nil
     public internal(set) var work: WorkInfo? = nil
@@ -316,7 +318,7 @@ extension Catalog {
         let root = library == .materials ? scope.paths[.materials] : nil
         func cached(_ state: FolderState) throws -> ScanResult {
             let known = try assets(in: library).filter { scope.owner(of: $0.file.path) == library }
-            return ScanResult(state: state, items: known)
+            return ScanResult(state: state, items: try library == .materials ? addingSpeech(known, state: state) : known)
         }
         guard inventory.state == .ready else {
             if companionEdit != nil { throw CompanionError.unavailable }
@@ -349,7 +351,7 @@ extension Catalog {
             throw error
         }
         let items = try assets(in: library).filter { current.contains($0.id) }
-        return ScanResult(state: .ready, items: items)
+        return ScanResult(state: .ready, items: try library == .materials ? addingSpeech(items, state: .ready) : items)
     }
 }
 

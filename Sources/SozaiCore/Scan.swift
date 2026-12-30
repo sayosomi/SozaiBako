@@ -64,7 +64,43 @@ struct Inventory {
 
     static func read(_ library: Library, folders: LibraryFolders, timelines: Bool = false) -> Self {
         guard let root = folders.paths[library] else { return Self(state: .unconfigured, files: []) }
-        let directory = URL(fileURLWithPath: root, isDirectory: true)
+        return readDirectory(URL(fileURLWithPath: root, isDirectory: true), library: library,
+                             folders: folders, timelines: timelines, shallow: false)
+    }
+
+    /// 付属の照合に必要なのは同じ階層だけ。通常走査と同じ対象外条件で、祖先も確認する。
+    static func readSiblings(of body: URL, folders: LibraryFolders) -> Self {
+        let library = Library.materials
+        guard let root = folders.paths[library] else { return Self(state: .unconfigured, files: []) }
+        let directory = body.deletingLastPathComponent()
+        guard folders.owner(of: directory.path) == library else {
+            return Self(state: .unreadable, files: [])
+        }
+        var ancestor = directory
+        do {
+            while true {
+                let values = try ancestor.resourceValues(forKeys: [
+                    .isDirectoryKey, .isSymbolicLinkKey, .canonicalPathKey, .isHiddenKey, .isPackageKey
+                ])
+                guard values.isDirectory == true, values.isSymbolicLink != true,
+                      (values.canonicalPath ?? ancestor.standardizedFileURL.path) == ancestor.path
+                else { return Self(state: .unreadable, files: []) }
+                if ancestor.path == root { break }
+                guard values.isHidden != true, !ancestor.lastPathComponent.hasPrefix("."),
+                      values.isPackage != true, folders.owner(of: ancestor.path) == library
+                else { return Self(state: .unreadable, files: []) }
+                let parent = ancestor.deletingLastPathComponent()
+                guard parent.path != ancestor.path else { return Self(state: .unreadable, files: []) }
+                ancestor = parent
+            }
+        } catch CocoaError.fileReadNoSuchFile {
+            return Self(state: .unavailable, files: [])
+        } catch { return Self(state: .unreadable, files: []) }
+        return readDirectory(directory, library: library, folders: folders, timelines: false, shallow: true)
+    }
+
+    private static func readDirectory(_ directory: URL, library: Library, folders: LibraryFolders,
+                                      timelines: Bool, shallow: Bool) -> Self {
         do {
             guard try directory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
             else { return Self(state: .unreadable, files: []) }
@@ -75,10 +111,12 @@ struct Inventory {
         }
 
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey]
+        var options: FileManager.DirectoryEnumerationOptions = [.skipsHiddenFiles, .skipsPackageDescendants]
+        if shallow { options.insert(.skipsSubdirectoryDescendants) }
         var failed = false
         guard let walker = FileManager.default.enumerator(
             at: directory, includingPropertiesForKeys: Array(keys),
-            options: [.skipsHiddenFiles, .skipsPackageDescendants],
+            options: options,
             errorHandler: { _, _ in failed = true; return false }
         ) else { return Self(state: .unreadable, files: []) }
 
@@ -89,7 +127,7 @@ struct Inventory {
                 let values = try file.resourceValues(forKeys: keys)
                 if values.isSymbolicLink == true { continue }
                 if values.isDirectory == true {
-                    if folders.owner(of: file.path) != library { walker.skipDescendants() }
+                    if !shallow, folders.owner(of: file.path) != library { walker.skipDescendants() }
                     continue
                 }
                 guard values.isRegularFile == true else { continue }

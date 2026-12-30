@@ -486,6 +486,28 @@ final class LibraryModel: ObservableObject {
         await reload()
     }
 
+    func copySpeech(_ item: Asset) async {
+        guard !busy, let catalog, library == .materials, chosen.count == 1,
+              selected?.id == item.id, selected?.speech == item.speech else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let verified = try await catalog.verifiedSpeech(from: item)
+            // 選択変更後に以前の本文をコピーしない。
+            guard chosen.count == 1, selected?.id == item.id, selected?.speech == item.speech else { return }
+            guard let verified else {
+                revision += 1
+                results[.materials] = try await catalog.scan(.materials)
+                errorMessage = "セリフが変更されたか読み取れません。最新の本文を確認してください。"
+                return
+            }
+            if verified.copy(to: .general) { errorMessage = nil }
+            else { errorMessage = "セリフをコピーできませんでした。" }
+        } catch {
+            errorMessage = "セリフを取得できませんでした。"
+        }
+    }
+
     func changeCompanion(for item: Asset, role: CompanionRole, choice: CompanionChoice) async {
         guard let catalog, !busy, library == .materials, selected?.id == item.id else { return }
         busy = true

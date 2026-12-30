@@ -49,6 +49,12 @@ struct SoundRow: View {
                     HStack {
                         if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
                         Text(item.rowTitle).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                        ForEach(item.companions.filter { $0.file != nil }, id: \.role) { part in
+                            Text(part.role.label).font(.caption2.bold())
+                                .padding(.horizontal, 4).padding(.vertical, 2)
+                                .background(colors.base, in: RoundedRectangle(cornerRadius: 3))
+                                .foregroundStyle(colors.secondary)
+                        }
                         Spacer(minLength: 4)
                         if let wave = state.wave {
                             let time = MediaTime.label(wave.duration)
@@ -56,6 +62,10 @@ struct SoundRow: View {
                             Text(active ? current + " / " + time : time)
                                 .font(.caption).monospacedDigit().foregroundStyle(colors.secondary).fixedSize()
                         }
+                    }
+                    if let excerpt = item.speech.excerpt {
+                        Text(excerpt).font(.caption).foregroundStyle(colors.text)
+                            .lineLimit(1).truncationMode(.tail)
                     }
                     if preview.failed == item.file {
                         Text("再生できません").foregroundStyle(colors.warning)

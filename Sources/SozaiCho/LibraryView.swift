@@ -938,6 +938,26 @@ struct LibraryView: View {
         .help(keys.help(title, action)).disabled(model.busy)
     }
 
+    @ViewBuilder
+    private func speechDetails(_ item: Asset) -> some View {
+        if item.speech != .notLinked {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("セリフ").font(.caption.bold()).foregroundStyle(colors.secondary)
+                if let body = item.speech.body {
+                    Text(body).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let message = item.speech.message {
+                    Text(message).font(.caption).foregroundStyle(colors.secondary)
+                }
+                Button {
+                    Task { await model.copySpeech(item) }
+                } label: {
+                    Label("セリフをコピー", systemImage: "doc.on.doc")
+                }.disabled(item.speech.body == nil || model.busy)
+            }
+        }
+    }
+
     private func companionDetails(_ item: Asset) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("付属ファイル").font(.caption.bold()).foregroundStyle(colors.secondary)
@@ -1061,7 +1081,10 @@ struct LibraryView: View {
                         .help(item.file.deletingLastPathComponent().path)
                     rule
                     if model.library == .materials {
-                        if !item.companions.isEmpty { companionDetails(item) }
+                        if !item.companions.isEmpty {
+                            speechDetails(item)
+                            companionDetails(item)
+                        }
                         materialField(.materialSource, "配布元 URL", "link", item.source)
                         materialField(.materialTags, "タグ", "tag", item.tags)
                         materialField(.materialNote, "メモ", "note.text", item.note)
