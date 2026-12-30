@@ -82,10 +82,6 @@ struct InfoEditor: View {
                 InfoFields(values: bulk ? $session.blanks : $session.draft.fields, recent: session.recent,
                            assets: session.assets, filling: bulk, focused: $focused)
             }
-            if !session.shoot {
-                Text("配布元には公開ページを使い、認証情報や期限付きリンクは含めないでください。利用条件の確認状態は変わりません。")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
             if let error = session.error { Text(error).foregroundStyle(.red) }
             HStack {
                 if bulk { Text("\(session.changes.count) 件を変更").foregroundStyle(.secondary) }
