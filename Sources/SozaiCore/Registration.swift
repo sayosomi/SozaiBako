@@ -67,14 +67,15 @@ public struct Registration: Sendable {
         let source = try AssetField.source.normalized(fields[.source] ?? "")
         let author = try AssetField.author.normalized(fields[.author] ?? "")
         let memo = try AssetField.note.normalized(fields[.note] ?? "")
-        _ = try AssetField.acquired.normalized(fields[.acquired] ?? "")
+        let date = try AssetField.acquired.normalized(fields[.acquired] ?? "")
+        let input: [AssetField: String] = [.source: source, .author: author, .note: memo, .acquired: date]
         if grouped && sameURL && source.isEmpty { throw InfoError.source }
         let hasTerms = grouped && !(terms + (sameURL ? "" : termsURL)).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         guard !items.isEmpty, !source.isEmpty || !author.isEmpty || !tags.isEmpty || !memo.isEmpty || hasTerms || !posting.isEmpty ||
             items.allSatisfy({ !$0.tags.isEmpty || !$0.source.isEmpty || !$0.author.isEmpty || !$0.note.isEmpty })
         else { throw RegistrationError.empty }
         return items.compactMap { item in
-            var values = InfoAssist.changes([item], fields: fields, filling: true).first?.fields ?? [:]
+            var values = InfoAssist.changes([item], fields: input, filling: true).first?.fields ?? [:]
             let old = item.tagList
             let additions = tags.filter { name in
                 !old.contains { $0.compare(name, options: [.caseInsensitive, .widthInsensitive]) == .orderedSame }

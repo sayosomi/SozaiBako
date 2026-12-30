@@ -215,3 +215,18 @@ func repeatedBatchInput() async throws {
     let undone = try await db.scan(.materials).items.filter(InboxFilter.latest.matches)
     #expect(undone.allSatisfy { $0.tags.isEmpty && $0.acquired.isEmpty && $0.posting.ids.isEmpty })
 }
+
+@Test("個別に付けたタグと空白の補完欄だけなら、新着通知を消さず履歴も作らない")
+func emptyBatchFields() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, items) = try await latestBatch(tmp, count: 1)
+    try await db.edit([items[0].id], changes: [.tags: "雨"])
+    let before = try await db.scan(.materials).items.filter(InboxFilter.latest.matches)
+    #expect(before.first?.arrival?.notify == true)
+    var form = Registration()
+    form.add("雨")
+    form.fields = [.acquired: "　", .source: " ", .author: "　", .note: " "]
+    await #expect(throws: RegistrationError.unchanged) { _ = try await db.registerBatch(form, items: before) }
+    #expect(try await db.scan(.materials).items.filter(InboxFilter.latest.matches) == before)
+}
