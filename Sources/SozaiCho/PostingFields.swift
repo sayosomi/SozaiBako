@@ -42,7 +42,7 @@ struct PostingFields: View {
                         patch = next.patch
                     }
                 }
-                if draft.requiredChoice == nil { Text("混在（未変更）").font(.caption).foregroundStyle(.secondary) }
+                if draft.requiredChoice == nil { Text(draft.requirementMixed ? "混在（未変更）" : "未登録（未変更）").font(.caption).foregroundStyle(.secondary) }
             }
             if draft.showWording {
                 HStack {

@@ -232,7 +232,30 @@ struct NativeContextMenuCheck {
         registration.newTag = #""未完"#
         precondition(registration.formForSave == nil)
         print("PASS registration uses the same parser for explicit Add/Return and pending input on Save, exact candidate preserved")
-
-
+        let urlText = "https://example.invalid/detail"
+        try await db.edit([tagTarget.id], changes:[.source:urlText,.tags:"two words, 春",.note:"line 1\nline 2"])
+        let detailAssets = try await db.assets(in:.materials)
+        let detailAsset = detailAssets.first { $0.id == tagTarget.id }!
+        let details = RegisteredMaterialDetails(detailAsset)
+        let sourceValue = details.fields.first { $0.label == "配布元 URL" }!.values[0]
+        let tagValue = details.fields.first { $0.label == "タグ" }!.values[0]
+        var opened: [URL] = [], searched: [String] = [], copied: [String] = []
+        let viewFields = RegisteredDetailFields(snapshot:details,colors:Palette(scheme:.light),search: { value in
+            searched.append(details.query(for:value)!.expression)
+        },open: { value in opened.append(value.url!) },copy: { value in copied.append(value.text) })
+        // 既定ブラウザへ送る関数の代わりに記録のみ。実ネットワークや一般クリップボードは使わない。
+        viewFields.activate(sourceValue)
+        viewFields.searchValue(sourceValue)
+        viewFields.activate(tagValue)
+        viewFields.copyValue(tagValue)
+        precondition(opened.map(\.absoluteString) == [urlText])
+        precondition(searched == [sourceValue.search!,tagValue.search!] && copied == ["two words"])
+        for expression in searched {
+            var query = LibraryQuery(); query.expression = expression
+            precondition(query.problem == nil && query.results(in:detailAssets).map(\.id) == [tagTarget.id])
+        }
+        let rendered = ImageRenderer(content:viewFields.frame(width:246))
+        precondition(rendered.cgImage != nil)
+        print("PASS production registered detail view separates URL open, exact search and copy; full fields render offscreen")
     }
 }
