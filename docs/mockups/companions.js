@@ -3,6 +3,9 @@
 // この見本では実ファイルや台帳に触れず、ページ内のサンプルだけを変更する。
 const $ = (selector) => document.querySelector(selector);
 const icons = {
+  more: "M5 12h.1m6.9 0h.1m6.9 0h.1",
+  pen: "M4 16 16 4l4 4L8 20l-5 1zM13 7l4 4",
+  open: "M13 4h7v7M20 4 10 14m0-9H4v15h15v-6",
   box: "M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v4",
   stack: "M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
   camera: "M3 5h12v14H3zM15 10l6-4v12l-6-4",
@@ -94,7 +97,12 @@ const live = (item) => item.versions.filter((v) => !v.removed);
 const linked = (v) => v.parts.filter((p) => p.linked).map((p) => p.file);
 const has = (v, type) => linked(v).some((name) => ext(name) === type);
 const textOf = (item) => has(current(item), "TXT") ? item.speech : "";
-const titleOf = (item) => item.title || current(item).file;
+const titleOf = (item) => item.displayName || item.title || current(item).file;
+function escapeText(value) {
+  const span = document.createElement("span");
+  span.textContent = value;
+  return span.innerHTML;
+}
 const withParts = (v) => [v.file, ...linked(v)];
 const badge = (type, label = type) => `<span class="badge ${type}">${label}</span>`;
 const badges = (v) => v.review ? badge("warning", "要確認") :
@@ -106,6 +114,7 @@ function notice(message) {
   timer = setTimeout(() => $("#toast").hidden = true, 2900);
 }
 function changeTab() {
+  hideMenu();
   tab = Object.hasOwn(types, location.hash.slice(1)) ? location.hash.slice(1) : "audio";
   document.querySelectorAll("nav a").forEach((a) => a.setAttribute("aria-current", a.hash === "#" + tab ? "page" : "false"));
   filter = "all";
@@ -123,7 +132,7 @@ function matches(item) {
   const v = current(item);
   const normalize = (s) => s.normalize("NFKC").toLowerCase();
   const speech = normalize(textOf(item));
-  const fields = normalize([titleOf(item), ...withParts(v), speech].join(" "));
+  const fields = normalize([titleOf(item), item.memo, ...withParts(v), speech].join(" "));
   return normalize(input.value).trim().split(/\s+/).every((part) => {
     const word = part.replace(/^-/, "");
     let found = fields.includes(word);
@@ -168,9 +177,10 @@ function render() {
   renderDetail();
 }
 function playButton(n) {
-  return `<button class="player" data-act="play" data-n="${n}" title="再生位置の見本（無音）" aria-label="再生位置の見本（無音）">${icon("play")}</button>`;
+  return `<button class="player" data-act="play" data-n="${n}" title="再生・一時停止" aria-label="再生・一時停止">${icon("play")}</button>`;
 }
 function renderList() {
+  stopPreview();
   const list = $("#list");
   list.className = tab;
   list.innerHTML = visible.map((item, n) => {
@@ -179,7 +189,7 @@ function renderList() {
     const favorite = `<button class="favorite" data-act="star" data-n="${n}" aria-pressed="${!!item.star}" aria-label="お気に入り">${icon("star")}</button>`;
     const tick = multi ? `<span class="tick">${selectedMark ? icon("ok") : ""}</span>` : "";
     const select = `data-act="select" data-n="${n}" aria-pressed="${selectedMark}"`;
-    const title = titleOf(item);
+    const title = escapeText(titleOf(item));
     if (tab === "audio") return `<article class="row ${selectedMark ? "chosen" : ""}">
       ${playButton(n)}
       <button ${select} class="pick">
@@ -197,10 +207,7 @@ function renderList() {
         <span class="fileline">${badges(v)}${tab === "works" ? v.name + (live(item).length > 1 ? " ・ " + live(item).length + " 版" : "") : "4K ・ 30 fps"}</span>
       </button>${favorite}</article>`;
   }).join("") || `<div class="empty">${icon("search")}該当する項目がありません<button data-act="clear">絞り込みを解除</button></div>`;
-  $("#selection").innerHTML = `<span>${selected.length} 件を選択中</span>
-    <span class="hint">⌘ クリックで複数選択</span>
-    ${undo ? '<button data-act="restore">移動を戻す</button>' : ""}
-    <button data-act="detail" ${!selected.length ? "disabled" : ""}>詳細を開く${icon("next")}</button>`;
+  renderHandles();
 }
 
 function fileRow(file, index, role) {
@@ -233,13 +240,14 @@ function renderDetail() {
     `<div class="segments">${live(item).map((ver, n) =>
       `<button data-act="version" data-n="${n}" aria-pressed="${v === ver}">${ver.name}</button>`).join("")}</div>` : "";
   const description = tab === "audio" ? `<div class="sound"><span>${icon("audio")}</span>
-    <div><b>${v.file}</b><small>WAV　・　48 kHz　・　${v.duration}</small></div></div>` :
+    <div><b>${escapeText(titleOf(item))}</b><small>WAV　・　48 kHz　・　${v.duration}</small></div></div>` :
     `<div class="picture">${art(v.frame, 1, "detail")}<time>${v.duration}</time></div>
-     <h2>${titleOf(item)}</h2>${versions}`;
+     <h2>${escapeText(titleOf(item))}</h2>${versions}`;
   const quote = textOf(item) ? `<div class="quote">
     <h3>セリフ<button data-act="copy">${icon("copy")}セリフをコピー</button></h3>
     <p>${textOf(item)}</p></div>` : "";
-  $("#detail").innerHTML = header + description + quote +
+  $("#detail").innerHTML = header + description +
+    (item.memo ? `<p class="memo">${escapeText(item.memo)}</p>` : "") + quote +
     `<div class="sectionTitle"><h3>${tab === "works" ? "この版のファイル" : "本体と付属ファイル"}<small>${names.length}</small></h3>
       ${v.parts.length ? '<button data-act="edit">関連を編集</button>' : ""}</div>
       ${v.review ? `<button class="warning review" data-act="edit">${icon("warn")}組み合わせを要確認${icon("next")}</button>` : ""}
@@ -260,12 +268,12 @@ function select(n, event) {
   } else {
     selected = [target];
     anchor = target;
-    if (event.type === "click" && getComputedStyle($("#inspector")).display === "none") app.classList.add("show-detail");
   }
   renderList();
   renderDetail();
 }
 function show(title, body, confirm, action, danger = false) {
+  stopPreview();
   modal.innerHTML = `<div class="modalHead"><h2 id="modalTitle">${title}</h2>
     <button data-act="cancel" aria-label="閉じる">${icon("close")}</button></div>
     <div class="content">${body}</div>
@@ -319,7 +327,7 @@ function groups(whole, include) {
     return rows;
   });
 }
-function plan(trash) {
+function plan(trash, includeParts = false) {
   const scope = trash && tab === "works" ?
     `<div class="segments"><button data-act="scope" aria-pressed="true">選択中の版</button>
       <button data-act="scope" aria-pressed="false">作品全体</button></div>` : "";
@@ -352,7 +360,10 @@ function plan(trash) {
     buttons.forEach((el) => el.setAttribute("aria-pressed", String(el === b)));
     update();
   });
-  if (!trash) $("#include").onchange = update;
+  if (!trash) {
+    $("#include").checked = includeParts;
+    $("#include").onchange = update;
+  }
   update();
 }
 function move(whole) {
@@ -381,33 +392,21 @@ function restore() {
   notice("直前に移動したファイルを戻しました");
 }
 function help() {
-  show("操作見本の試し方", `<h3>素材</h3>
+  show("操作見本の試し方", `<h3>一覧で再生・ドラッグ</h3>
+    <p>コンパクト表示ではクリックで再生、もう一度で一時停止。行や画像をそのままドラッグすると本体のみ、下の「付属込み」からは組ごと渡せます。表示された枠にドロップして試してください。</p>
+    <h3>右クリックと「…」</h3>
+    <p>詳細・編集、Finder で表示、別のアプリで開く、ゴミ箱への移動を選べます。詳細では個々の付属ファイルも右クリックできます。</p>
+    <h3>素材</h3>
     <p>「灯台」や <code>has:txt -has:lab</code> で検索。詳細から本文をコピーできます。「取り込み」で架空の音声を追加できます。</p>
     <h3>撮影映像</h3><p>A003 を選び、対応する XML を「関連を編集」で決めます。</p>
     <h3>作品</h3><p>「灯台のある島へ」の本編とショート版を切り替え、完成動画と DRT の組を比べてください。</p>
     <h3>受け渡しとゴミ箱</h3><p>「ドラッグの内容を確認」で付属の有無を切り替えます。ゴミ箱では付属もまとめて移動します。</p>
-    <small>再生は無音で、ファイル操作は見本内のみです。「セリフをコピー」は実際にクリップボードに書き込みます。リセットまたは再読み込みで見本に戻ります。</small>
+    <small>音声は端末内の日本語音声で読み上げます。非対応時は再生位置のみ。動画は絵を動かした見本です。ファイル操作は見本内のみです。「セリフをコピー」は実際にクリップボードに書き込みます。リセットまたは再読み込みで見本に戻ります。</small>
     ${undo ? '<p><button data-act="restore">直前の移動を戻す</button></p>' : ""}`);
 }
 
-function play(button, n) {
-  const row = button.closest(".row");
-  const wasPlaying = row.classList.contains("playing");
-  document.querySelectorAll(".playing").forEach((el) => {
-    el.classList.remove("playing");
-    el.querySelector(".player").innerHTML = icon("play");
-  });
-  if (wasPlaying) return;
-  row.style.setProperty("--length", Number(current(visible[n]).duration.split(":")[1]) + "s");
-  row.classList.add("playing");
-  button.innerHTML = icon("pause");
-  row.onanimationend = () => {
-    row.classList.remove("playing");
-    button.innerHTML = icon("play");
-  };
-  notice("再生位置の見本です（無音）");
-}
 const actions = {
+  ...fileActions,
   theme() {
     const root = document.documentElement;
     root.dataset.theme = root.dataset.theme === "main" ? "dawn" : "main";
@@ -415,13 +414,20 @@ const actions = {
   },
   compact() { app.classList.toggle("compact"); closeDetail(); render(); },
   reset() { data = samples(); undo = null; changeTab(); notice("見本を初期状態に戻しました"); },
-  restore, help, play, edit,
+  restore, help, edit,
   multi() { multi = !multi; if (!multi) selected = selected.slice(0, 1); render(); },
-  select(b, n, e) { select(n, e); },
+  select(b, n, e) {
+    if (app.clientWidth <= 720 && !multi && !e.shiftKey && !e.metaKey && !e.ctrlKey) preview(n);
+    else select(n, e);
+  },
   remove(b, n) { selected = selected.filter((i) => i !== visible[n]); render(); },
   star(b, n) { visible[n].star = !visible[n].star; render(); },
   version(b, n) { selected[0].active = live(selected[0])[n]; render(); },
-  detail() { app.classList.add("show-detail"); renderDetail(); },
+  detail() {
+    app.classList.add("show-detail");
+    renderDetail();
+    $("#inspector").focus({ preventScroll: true });
+  },
   back: closeDetail,
   filter() { show("絞り込み", '<div id="choices">' + $("#filters").innerHTML + "</div>"); },
   filterBy(b) { filter = b.dataset.key; modal.close(); render(); $("#list").scrollTop = 0; },
@@ -465,7 +471,7 @@ const actions = {
     changeTab();
     notice("音声 1 件を取り込みました");
   },
-  transfer() { plan(false); },
+  transfer(b) { plan(false, b.dataset.drag === "all"); },
   one(b, n) {
     show("単体でドラッグ", fileRow(withParts(current(selected[0]))[n]) +
       "<p>この 1 ファイルだけを渡します。実ファイルには影響しません。</p>", "渡してみる", "send");
@@ -476,12 +482,13 @@ const actions = {
 };
 document.addEventListener("click", (event) => {
   const b = event.target.closest("[data-act]");
+  hideMenu();
   if (b) actions[b.dataset.act]?.(b, Number(b.dataset.n), event);
 });
 input.oninput = () => { render(); $("#list").scrollTop = 0; };
 window.addEventListener("hashchange", changeTab);
 window.addEventListener("keydown", (event) => {
-  if (modal.open || event.isComposing) return;
+  if (modal.open || event.isComposing || handleActionKey(event)) return;
   if (event.key === "Escape") closeDetail();
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
     event.preventDefault();
@@ -499,4 +506,5 @@ window.addEventListener("keydown", (event) => {
     }
   }
 });
+initializeActions();
 changeTab();

@@ -34,11 +34,13 @@
 | [#102](https://github.com/sayosomi/SozaiBako/issues/102) | セリフ全文と TXT・LAB の有無で検索できる | #101 |
 | [#103](https://github.com/sayosomi/SozaiBako/issues/103) | 撮影した MP4 と同名または M01 付きの XML を 1 テイクとして扱える | #100 |
 | [#104](https://github.com/sayosomi/SozaiBako/issues/104) | WAV の取り込みで付属も一緒にコピーできる | #100 |
+| [#115](https://github.com/sayosomi/SozaiBako/issues/115) | コンパクト表示で一覧から離れずにクリックで再生できる | [操作見本 #113](https://github.com/sayosomi/SozaiBako/issues/113) |
 | [#105](https://github.com/sayosomi/SozaiBako/issues/105) | 本体だけ、付属込み、付属単体を選んでドラッグできる | #100・#103 |
 | [#111](https://github.com/sayosomi/SozaiBako/issues/111) | 選択中の版の完成動画と DRT を一組で確認して渡せる | #105 |
 | [#106](https://github.com/sayosomi/SozaiBako/issues/106) | 全画面で使うゴミ箱への移動処理と、失敗時の挙動を検証できる | #100・#103 |
 | [#107](https://github.com/sayosomi/SozaiBako/issues/107) | 素材と撮影映像を付属ごとゴミ箱に入れ、元に戻して履歴を確認できる | #106 |
 | [#108](https://github.com/sayosomi/SozaiBako/issues/108) | 作品でも版・作品全体・未登録の動画を選んでゴミ箱に入れられる | #106・#107・#111 |
+| [#114](https://github.com/sayosomi/SozaiBako/issues/114) | 右クリックから Finder で表示、アプリで開く、詳細・編集、ゴミ箱への移動を選べる | #107・#108 |
 
 ## 先に確かめること
 
