@@ -4,7 +4,7 @@ import Testing
 
 func makeMovie(_ file: URL, vertical: Bool, frames: Int = 1) async throws {
     let width = 320, height = 160
-    let writer = try AVAssetWriter(url: file, fileType: .mov)
+    let writer = try AVAssetWriter(url: file, fileType: file.pathExtension.lowercased() == "mp4" ? .mp4 : .mov)
     let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
         AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height
     ])

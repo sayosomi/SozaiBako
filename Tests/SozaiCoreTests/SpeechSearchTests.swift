@@ -223,7 +223,7 @@ func ambiguousSpeechSearch() async throws {
         // 非区別ボリュームでも曖昧な候補だけを持つ検索行の判定を検証する。
         try #require(ProcessInfo.processInfo.environment["SOZAI_CASE_SENSITIVE_TEST_ROOT"] == nil)
         var item = shown
-        item.companions = AudioCompanions.resolve(
+        item.companions = CompanionPolicy.audio.resolve(
             bodies: [shown.id: body], files: [first, second], choices: [:])[shown.id] ?? []
         item.speech = .notLinked
         #expect(item.companions.first { $0.role == .txt }?.needsReview == true)

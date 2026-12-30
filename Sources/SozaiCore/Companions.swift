@@ -2,7 +2,7 @@ import Foundation
 import SQLite3
 
 public enum CompanionRole: String, Codable, CaseIterable, Sendable {
-    case txt, lab
+    case txt, lab, xml
 
     public var label: String { rawValue.uppercased() }
 }
@@ -33,18 +33,60 @@ private struct CompanionKey: Hashable {
         folder = file.deletingLastPathComponent().path
         stem = file.deletingPathExtension().lastPathComponent
     }
+
+    init(folder: String, stem: String) {
+        self.folder = folder
+        self.stem = stem
+    }
 }
 
-/// Resolve roles independently after the complete inventory is known.
-enum AudioCompanions {
-    static func resolve<ID: Hashable>(bodies: [ID: URL], files: [URL],
+/// 本体と付属の種類、および同じ階層の候補名だけを管理区分ごとに変える。
+enum CompanionPolicy: Equatable {
+    case audio, footage
+
+    init?(library: Library) {
+        switch library {
+        case .materials: self = .audio
+        case .footage: self = .footage
+        case .works: return nil
+        }
+    }
+
+    var roles: [CompanionRole] { self == .audio ? [.txt, .lab] : [.xml] }
+    func acceptsBody(_ file: URL) -> Bool {
+        file.pathExtension.lowercased() == (self == .audio ? "wav" : "mp4")
+    }
+
+    func acceptsCompanion(_ file: URL) -> Bool {
+        roles.contains { $0.rawValue == file.pathExtension.lowercased() }
+    }
+
+    private func keys(for body: URL) -> [CompanionKey] {
+        let exact = CompanionKey(body)
+        if self == .footage {
+            return [exact, CompanionKey(folder: exact.folder, stem: exact.stem + "M01")]
+        }
+        return [exact]
+    }
+
+    func matches(_ body: URL, file: URL, role: CompanionRole) -> Bool {
+        acceptsBody(body) && roles.contains(role) && file.pathExtension.lowercased() == role.rawValue
+            && keys(for: body).contains(CompanionKey(file))
+    }
+
+    func canShareCandidates(_ a: URL, _ b: URL) -> Bool {
+        acceptsBody(a) && acceptsBody(b) && !Set(keys(for: a)).isDisjoint(with: keys(for: b))
+    }
+
+    /// 役割ごとに、全候補が揃ってから自動判定と明示指定を解決する。
+    func resolve<ID: Hashable>(bodies: [ID: URL], files: [URL],
                         choices: [ID: [CompanionRole: CompanionChoice]]) -> [ID: [CompanionRelation]] {
         let grouped = Dictionary(grouping: files, by: CompanionKey.init)
         var result: [ID: [CompanionRelation]] = [:]
-        for role in CompanionRole.allCases {
-            let candidates = bodies.mapValues { body in
-                (grouped[CompanionKey(body)] ?? []).filter {
-                    $0.pathExtension.lowercased() == role.rawValue
+        for role in roles {
+            let candidates = bodies.filter { acceptsBody($0.value) }.mapValues { body in
+                keys(for: body).flatMap { grouped[$0] ?? [] }.filter {
+                    matches(body, file: $0, role: role)
                 }.sorted { $0.path < $1.path }
             }
             var claims: [URL: Set<ID>] = [:]
@@ -92,7 +134,7 @@ struct CompanionEdit {
 
 extension Catalog {
     private func companionRecords() throws -> [Int64: [CompanionRelation]] {
-        let rows = try db.query("SELECT asset, relations FROM audio_companions") { row in
+        let rows = try db.query("SELECT asset, relations FROM companions") { row in
             guard let bytes = sqlite3_column_text(row, 1) else { throw CatalogError.invalidRow }
             let relations = try JSONDecoder().decode([CompanionRelation].self, from: Data(String(cString: bytes).utf8))
             return (sqlite3_column_int64(row, 0), relations)
@@ -100,24 +142,25 @@ extension Catalog {
         return Dictionary(uniqueKeysWithValues: rows)
     }
 
-    func withCompanions(_ items: [Asset]) throws -> [Asset] {
+    func withCompanions(_ items: [Asset], policy: CompanionPolicy) throws -> [Asset] {
         let records = try companionRecords()
         return items.map { asset in
             var item = asset
-            item.companions = records[item.id] ?? []
+            if policy.acceptsBody(item.file) {
+                item.companions = (records[item.id] ?? []).filter { policy.roles.contains($0.role) }
+            }
             return item
         }
     }
 
-    // Called only within the successful material inventory transaction.
-    func updateCompanions(bodies: [Int64: URL], files: [URL], edit: CompanionEdit?) throws {
+    // 正常な素材・撮影映像の走査と同一トランザクションで更新する。
+    func updateCompanions(policy: CompanionPolicy, bodies: [Int64: URL], files: [URL], edit: CompanionEdit?) throws {
         let records = try companionRecords()
         var choices = records.mapValues { Dictionary(uniqueKeysWithValues: $0.map { ($0.role, $0.choice) }) }
         if let edit {
-            guard bodies[edit.id] != nil else { throw CompanionError.invalidSelection }
+            guard bodies[edit.id] != nil, policy.roles.contains(edit.role) else { throw CompanionError.invalidSelection }
             if case .selected(let selected) = edit.choice {
-                guard let body = bodies[edit.id], CompanionKey(body) == CompanionKey(selected),
-                      selected.pathExtension.lowercased() == edit.role.rawValue,
+                guard let body = bodies[edit.id], policy.matches(body, file: selected, role: edit.role),
                       files.contains(selected) else { throw CompanionError.invalidSelection }
                 guard !bodies.keys.contains(where: {
                     $0 != edit.id && choices[$0]?[edit.role] == .selected(selected)
@@ -125,33 +168,33 @@ extension Catalog {
             }
             choices[edit.id, default: [:]][edit.role] = edit.choice
         }
-        let updated = AudioCompanions.resolve(bodies: bodies, files: files, choices: choices)
+        let updated = policy.resolve(bodies: bodies, files: files, choices: choices)
         for (id, relations) in updated where records[id] != relations {
             let json = String(decoding: try JSONEncoder().encode(relations), as: UTF8.self)
             _ = try db.query("""
-                INSERT INTO audio_companions(asset,relations) VALUES(?,?)
+                INSERT INTO companions(asset,relations) VALUES(?,?)
                 ON CONFLICT(asset) DO UPDATE SET relations=excluded.relations
                 """, [String(id), json]) { _ in () }
         }
     }
 
     /// コピーの直前に現在の同名候補を、通常走査と同じ判定と保存済みの判断で照合する。
-    /// 未登録の WAV も候補を共有し得るので含める。台帳は変更しない。
+    /// 未登録の本体も候補を共有し得るので含める。台帳は変更しない。
     func currentCompanion(for shown: Asset, role: CompanionRole) throws -> URL? {
-        guard shown.library == .materials, shown.file.pathExtension.lowercased() == "wav" else { return nil }
+        guard let policy = CompanionPolicy(library: shown.library),
+              policy.acceptsBody(shown.file), policy.roles.contains(role) else { return nil }
         let scope = try folders()
-        let inventory = Inventory.readSiblings(of: shown.file, folders: scope)
+        let inventory = Inventory.readSiblings(of: shown.file, in: shown.library, folders: scope)
         guard inventory.state == .ready else { return nil }
-        let key = CompanionKey(shown.file)
         let bodies = Dictionary(uniqueKeysWithValues: inventory.files.filter {
-            $0.pathExtension.lowercased() == "wav" && CompanionKey($0) == key
+            policy.canShareCandidates(shown.file, $0)
         }.map { ($0.path, $0) })
         guard bodies[shown.file.path] != nil else { return nil }
         var choices: [String: [CompanionRole: CompanionChoice]] = [:]
         for file in bodies.values {
             let result = try db.query("""
-                SELECT assets.id, assets.area, audio_companions.relations
-                FROM assets LEFT JOIN audio_companions ON audio_companions.asset=assets.id
+                SELECT assets.id, assets.area, companions.relations
+                FROM assets LEFT JOIN companions ON companions.asset=assets.id
                 WHERE assets.path=?
                 """, [file.path]) { row -> (Int64, String, [CompanionRelation]) in
                 guard let area = sqlite3_column_text(row, 1) else { throw CatalogError.invalidRow }
@@ -161,18 +204,23 @@ extension Catalog {
                 return (sqlite3_column_int64(row, 0), String(cString: area), records)
             }.first
             if file.path == shown.file.path {
-                guard let result, result.0 == shown.id, result.1 == Library.materials.rawValue else { return nil }
+                guard let result, result.0 == shown.id, result.1 == shown.library.rawValue else { return nil }
             }
             if let result {
                 choices[file.path] = Dictionary(uniqueKeysWithValues: result.2.map { ($0.role, $0.choice) })
             }
         }
-        let matches = AudioCompanions.resolve(bodies: bodies, files: inventory.companionFiles, choices: choices)
+        let matches = policy.resolve(bodies: bodies, files: inventory.companionFiles, choices: choices)
         return matches[shown.file.path]?.first { $0.role == role }?.file
     }
 
     /// Re-read the same inventory before accepting a choice, never edit the originals.
-    public func setCompanion(id: Int64, role: CompanionRole, choice: CompanionChoice) throws -> ScanResult {
-        try addingAppearances(inventory(.materials, companionEdit: CompanionEdit(id: id, role: role, choice: choice)))
+    public func setCompanion(id: Int64, in library: Library = .materials,
+                             role: CompanionRole, choice: CompanionChoice) async throws -> ScanResult {
+        guard CompanionPolicy(library: library)?.roles.contains(role) == true else {
+            throw CompanionError.invalidSelection
+        }
+        let snapshot = try inventory(library, companionEdit: CompanionEdit(id: id, role: role, choice: choice))
+        return try addingAppearances(library == .footage ? try await prepareTakes(snapshot) : snapshot)
     }
 }

@@ -54,20 +54,20 @@ func companionAmbiguity() throws {
     let x = url("voice.txt"), y = url("voice.TXT"), lab = url("voice.lab"), stray = url("VOICE.lab")
     let bodies: [Int64: URL] = [1: a, 2: b]
     let files = [x, y, lab, stray]
-    let result = AudioCompanions.resolve(bodies: bodies, files: files, choices: [:])
-    #expect(result == AudioCompanions.resolve(bodies: bodies, files: files.reversed(), choices: [:]))
+    let result = CompanionPolicy.audio.resolve(bodies: bodies, files: files, choices: [:])
+    #expect(result == CompanionPolicy.audio.resolve(bodies: bodies, files: files.reversed(), choices: [:]))
     for list in result.values {
         #expect(list.allSatisfy { $0.needsReview && $0.file == nil })
         #expect(list.first { $0.role == .txt }?.candidates.count == 2)
     }
-    let picked = AudioCompanions.resolve(bodies: bodies, files: files, choices: [
+    let picked = CompanionPolicy.audio.resolve(bodies: bodies, files: files, choices: [
         1: [.txt: .selected(x), .lab: .excluded],
         2: [.txt: .selected(y)]
     ])
     #expect(picked[1]?.first { $0.role == .txt }?.file == x)
     #expect(picked[2]?.first { $0.role == .txt }?.file == y)
     #expect(picked[2]?.first { $0.role == .lab }?.file == lab)
-    let collision = AudioCompanions.resolve(bodies: bodies, files: files, choices: [
+    let collision = CompanionPolicy.audio.resolve(bodies: bodies, files: files, choices: [
         1: [.txt: .selected(x)], 2: [.txt: .selected(x)]
     ])
     #expect(collision.values.allSatisfy { $0.first { $0.role == .txt }?.file == nil })
@@ -177,7 +177,7 @@ func companionBackup() async throws {
     }
     do {
         let database = try Database(file: a.locations.support.appending(path: "Library.sqlite"))
-        try database.execute("DROP TABLE audio_companions; PRAGMA user_version=3;")
+        try database.execute("DROP TABLE companions; PRAGMA user_version=3;")
     }
     let new = try Catalog(locations: a.locations)
     let scanned = try #require(try await new.scan(.materials).items.first)
@@ -216,7 +216,7 @@ func formerCompanionBackup() async throws {
     // Produce the previous SQLite schema and its corresponding backup manifest.
     do {
         let old = try Database(file: backup.appending(path: "Library.sqlite"))
-        try old.execute("DROP TABLE audio_companions; PRAGMA user_version=3;")
+        try old.execute("DROP TABLE companions; PRAGMA user_version=3;")
     }
     struct Manifest: Codable {
         let format: Int

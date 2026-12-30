@@ -69,8 +69,7 @@ struct Inventory {
     }
 
     /// 付属の照合に必要なのは同じ階層だけ。通常走査と同じ対象外条件で、祖先も確認する。
-    static func readSiblings(of body: URL, folders: LibraryFolders) -> Self {
-        let library = Library.materials
+    static func readSiblings(of body: URL, in library: Library, folders: LibraryFolders) -> Self {
         guard let root = folders.paths[library] else { return Self(state: .unconfigured, files: []) }
         let directory = body.deletingLastPathComponent()
         guard folders.owner(of: directory.path) == library else {
@@ -102,7 +101,8 @@ struct Inventory {
     private static func readDirectory(_ directory: URL, library: Library, folders: LibraryFolders,
                                       timelines: Bool, shallow: Bool) -> Self {
         do {
-            guard try directory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+            let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard values.isDirectory == true, values.isSymbolicLink != true
             else { return Self(state: .unreadable, files: []) }
         } catch CocoaError.fileReadNoSuchFile {
             return Self(state: .unavailable, files: [])
@@ -132,7 +132,7 @@ struct Inventory {
                 }
                 guard values.isRegularFile == true else { continue }
                 guard folders.owner(of: file.path) == library else { continue }
-                if library == .materials, CompanionRole(rawValue: file.pathExtension.lowercased()) != nil {
+                if CompanionPolicy(library: library)?.acceptsCompanion(file) == true {
                     companions.append(file)
                 }
                 let type = MediaType(file)
