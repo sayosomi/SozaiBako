@@ -31,7 +31,7 @@ struct TagPicker: View {
             Text(title).font(.callout.bold()).foregroundStyle(colors.blue)
             LazyVGrid(columns: grid) {
                 ForEach(tags, id: \.self) { tag in
-                    let selected = session.edit.adding.contains(tag)
+                    let selected = session.edit.isAdding(tag)
                     Button { session.choose(tag) } label: {
                         HStack(spacing: 5) {
                             Image(systemName: selected ? "checkmark" : "plus").font(.caption)
@@ -99,7 +99,7 @@ struct TagEditor: View {
         if !tags.isEmpty {
             Text(common ? (n == 1 ? "現在のタグ" : "全件に付いているタグ") : "一部に付いているタグ").bold()
             ForEach(tags, id: \.self) { tag in
-                let adding = session.edit.adding.contains(tag)
+                let adding = session.edit.isAdding(tag)
                 let removing = session.edit.removing.contains(tag)
                 HStack {
                     Text(tag).strikethrough(removing)

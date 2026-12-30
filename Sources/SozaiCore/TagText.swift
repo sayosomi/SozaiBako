@@ -15,13 +15,22 @@ public enum TagText {
         return tags.filter { !$0.isEmpty && seen.insert($0).inserted }.joined(separator: ", ")
     }
 
+    /// 新しい入力・追加の同一性はタグの完全一致検索と同じ。旧台帳の表記は別々のまま読む。
+    public static func equivalent(_ lhs: String, _ rhs: String) -> Bool {
+        lhs.compare(rhs, options: [.caseInsensitive, .widthInsensitive]) == .orderedSame
+    }
+
+    public static func contains(_ values: [String], equivalentTo value: String) -> Bool {
+        values.contains { equivalent($0, value) }
+    }
+
     /// 引用符内の空白はタグの一部。旧台帳で区切りになる文字は引用しても入力不可。
     /// 書きかけの引用符を含む入力は確定せず、修正できるようにする。
     public static func input(_ text: String) -> [String]? {
         var tokens = [String](), token = "", quoted = false, escaped = false, closed = false
         func finish() {
             let value = token.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !value.isEmpty && !tokens.contains(value) { tokens.append(value) }
+            if !value.isEmpty && !contains(tokens, equivalentTo: value) { tokens.append(value) }
             token = ""; closed = false
         }
         for char in text {

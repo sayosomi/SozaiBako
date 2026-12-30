@@ -230,3 +230,27 @@ func emptyBatchFields() async throws {
     await #expect(throws: RegistrationError.unchanged) { _ = try await db.registerBatch(form, items: before) }
     #expect(try await db.scan(.materials).items.filter(InboxFilter.latest.matches) == before)
 }
+
+@Test("登録の同値タグは新規1件のみ、旧表記と履歴を残してUndo")
+func registrationEquivalentTags() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, initial) = try await latestBatch(tmp, count: 2)
+    try await db.edit([initial[0].id], changes:[.tags:"BGM, bgm, ＢＧＭ, two words"])
+    let ids = Set(initial.map(\.id))
+    let old = try await db.scan(.materials).items.filter { ids.contains($0.id) }
+    var registration = Registration()
+    registration.add("BGM bgm ＢＧＭ")
+    registration.add("NEW new ＮＥＷ")
+    #expect(registration.tags == ["BGM","NEW"])
+    // 境界でも下書きの直接代入から同値タグが増えない。
+    registration.tags += ["ｂｇｍ","new"]
+    let receipt = try await db.registerBatch(registration, items:old)
+    let saved = try await db.scan(.materials).items.filter { ids.contains($0.id) }
+    #expect(saved[0].tagList == ["BGM","bgm","ＢＧＭ","two words","NEW"])
+    #expect(saved[1].tagList == ["BGM","NEW"])
+    #expect(try await db.recentTags(for:saved).filter { TagText.equivalent($0,"NEW") } == ["NEW"])
+    try await db.undoEdit(receipt)
+    let restored = try await db.scan(.materials).items.filter { ids.contains($0.id) }
+    #expect(restored.map { $0.tags } == old.map { $0.tags })
+}

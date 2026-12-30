@@ -213,7 +213,7 @@ struct NativeContextMenuCheck {
         }
         enterTags(#"BGM 静か　春 "two words" 春"#)
         precondition(tagSession.query.isEmpty && tagSession.edit.adding == ["BGM","静か","春","two words"])
-        enterTags("春 BGM")
+        enterTags("春 BGM bgm ＢＧＭ")
         precondition(tagSession.edit.adding == ["BGM","静か","春","two words"])
         enterTags(#""未完"#)
         precondition(tagSession.query == #""未完"# && tagSession.edit.adding.count == 4)
@@ -222,6 +222,9 @@ struct NativeContextMenuCheck {
         registration.newTag = #"BGM 静か　春 "two words" 春"#
         registration.addInput()
         precondition(registration.form.tags == ["BGM","静か","春","two words"] && registration.newTag.isEmpty)
+        registration.newTag = "bgm ＢＧＭ"
+        registration.addInput()
+        precondition(registration.form.tags == ["BGM","静か","春","two words"])
         registration.choose("old multiword")
         precondition(registration.form.tags.last == "old multiword")
         registration.newTag = "追加　タグ"

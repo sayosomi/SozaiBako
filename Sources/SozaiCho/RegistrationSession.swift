@@ -33,8 +33,12 @@ final class RegistrationSession: ObservableObject, Identifiable {
         else if let tokens = TagText.input(newTag), tokens.count == 1 {
             more = partial.filter { $0.localizedCaseInsensitiveContains(tokens[0]) }
         } else { more = [] }
-        var seen = Set(form.tags)
-        return Array((more + options.recent + options.more).filter { seen.insert($0).inserted }.prefix(6))
+        var seen = form.tags
+        return Array((more + options.recent + options.more).filter {
+            guard !TagText.contains(seen, equivalentTo: $0) else { return false }
+            seen.append($0)
+            return true
+        }.prefix(6))
     }
 
     func addInput() {
