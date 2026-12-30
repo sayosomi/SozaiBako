@@ -185,7 +185,7 @@ function renderList() {
       <button ${select} class="pick">
         <span class="fileline">${tick}<b>${title}</b>${badges(v)}</span>
         ${textOf(item) ? `<span class="excerpt">${textOf(item).split("\n")[0]}</span>` : ""}
-        <span class="track">${wave(n + 10, false)}<time>${v.duration}</time></span>
+        <span class="track">${wave(v.frame + 9, false)}<time>${v.duration}</time></span>
       </button>${favorite}</article>`;
     return `<article class="tile ${selectedMark ? "chosen" : ""}">
       <button ${select} class="pick">
