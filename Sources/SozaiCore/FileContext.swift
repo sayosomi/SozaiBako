@@ -50,6 +50,21 @@ public struct BodyFileContext: Equatable, Sendable {
         actions = commands
     }
 
+    /// 明示した単体の詳細・関連編集だけ通常選択へ切り替える。一括操作やメニュー取消では変更しない。
+    /// 行の再生操作は経由せず、確定した対象を選んでからモードを変えるため別の表示行に移らない。
+    public func adoptedSelection(for action: FileContextAction, selection: AssetSelection,
+                                 visible: [Asset], activeVersions: [Int64: Int64]) -> AssetSelection? {
+        guard actions.contains(action),
+              let targets = currentTargets(library: library, selection: selection,
+                                           visible: visible, activeVersions: activeVersions) else { return nil }
+        var next = selection
+        if targets.map(\.id) != selection.items(in: visible).map(\.id) { next.selectGroup(targets) }
+        if targets.count == 1 && (action == .details || action == .editCompanions) {
+            next.setMultiple(false, in: visible)
+        }
+        return next
+    }
+
     public var files: [URL] { entries.map(\.file) }
     public var title: String { entries.count == 1 ? entries[0].file.lastPathComponent : "\(entries.count) 件の本体" }
 

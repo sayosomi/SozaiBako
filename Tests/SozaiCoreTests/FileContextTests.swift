@@ -53,6 +53,27 @@ func bodyContextVisibleSelection() async throws {
     let audio = try #require(BodyFileContext(library: .materials, selection: selection, visible: visible))
     #expect(audio.files == [voice.file])
     #expect(audio.actions == FileContextAction.fileActions + [.details,.editInfo,.editCompanions,.copySpeech,.trash])
+    // 同じ1件でも複数モードの要約では関連編集欄が出ない。明示した単体の詳細だけ通常モードへ。
+    for action in [FileContextAction.details, .editCompanions] {
+        let individual = try #require(audio.adoptedSelection(for: action, selection: selection,
+                                                          visible: visible, activeVersions: [:]))
+        #expect(!individual.multiple && individual.items(in: visible) == [voice])
+    }
+    let openingSelection = try #require(audio.adoptedSelection(for: .openDefault, selection: selection,
+                                                               visible: visible, activeVersions: [:]))
+    #expect(openingSelection.multiple)
+    var outsideSelection = selection
+    outsideSelection.selectGroup([a,b])
+    let outsideVoice = try #require(BodyFileContext(library: .materials, row: voice.id,
+                                                   selection: outsideSelection, visible: visible))
+    let related = try #require(outsideVoice.adoptedSelection(for: .editCompanions, selection: outsideSelection,
+                                                             visible: visible, activeVersions: [:]))
+    #expect(!related.multiple && related.items(in: visible) == [voice])
+    #expect(outsideSelection.multiple && outsideSelection.items(in: visible) == [a,b])
+    let group = try #require(BodyFileContext(library: .materials, selection: outsideSelection, visible: visible))
+    let groupDetails = try #require(group.adoptedSelection(for: .details, selection: outsideSelection,
+                                                            visible: visible, activeVersions: [:]))
+    #expect(groupDetails.multiple && groupDetails.items(in: visible) == [a,b])
     selection.remove(voice.id, in: visible)
     #expect(BodyFileContext(library: .materials, selection: selection, visible: visible) == nil)
     let audioFromEmpty = try #require(BodyFileContext(library: .materials, row: voice.id, selection: selection, visible: visible))
@@ -96,6 +117,12 @@ func contextFootageAndWorkVersions() async throws {
     let currentTake = try #require(try await db.setCompanion(id: take.id, in: .footage, role: .xml, choice: .selected(candidate)).items.first)
     #expect(!detail.matches(item: currentTake, activeVersion: nil))
     #expect(DetailFileContext(item: currentTake, activeVersion: nil, file: candidate, kind: .confirmed(.xml)) != nil)
+    var footageMultiple = AssetSelection()
+    footageMultiple.setMultiple(true, in: [currentTake])
+    let footageMenu = try #require(BodyFileContext(library: .footage, selection: footageMultiple, visible: [currentTake]))
+    let footageEdit = try #require(footageMenu.adoptedSelection(for: .editCompanions, selection: footageMultiple,
+                                                               visible: [currentTake], activeVersions: [:]))
+    #expect(!footageEdit.multiple && footageEdit.items(in: [currentTake]) == [currentTake])
     var info = WorkInfo(video: first); info.cover = cover
     let workID = try await db.saveWork(video: first, info: info)
     let versionID = try await db.saveVersion(work: workID, video: short, name: "短尺", drt: drt)
@@ -109,6 +136,18 @@ func contextFootageAndWorkVersions() async throws {
     #expect(request.actions.contains(.editCompanions) && request.actions.contains(.editInfo))
     #expect(!request.actions.contains(.copySpeech))
     #expect(request.currentTargets(library: .works, selection: selection, visible: [work], activeVersions: [workID:workID]) == nil)
+    var multipleWork = selection
+    multipleWork.setMultiple(true, in: [work])
+    let multiRequest = try #require(BodyFileContext(library: .works, selection: multipleWork,
+                                                  visible: [work], activeVersions: active))
+    let individualWork = try #require(multiRequest.adoptedSelection(for: .editCompanions, selection: multipleWork,
+                                                                     visible: [work], activeVersions: active))
+    #expect(!individualWork.multiple && individualWork.items(in: [work]) == [work])
+    let after = try #require(BodyFileContext(library: .works, selection: individualWork,
+                                            visible: [work], activeVersions: active))
+    #expect(after.entries == multiRequest.entries && after.entries.first?.version == versionID)
+    #expect(multiRequest.adoptedSelection(for: .editCompanions, selection: multipleWork,
+                                         visible: [work], activeVersions: [workID:workID]) == nil)
     let confirmedDRT = try #require(version.drt)
     let attachment = try #require(DetailFileContext(item: work, activeVersion: versionID, file: confirmedDRT, kind: .confirmed(.drt)))
     #expect(attachment.actions == FileContextAction.fileActions && attachment.file == confirmedDRT)

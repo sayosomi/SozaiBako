@@ -521,13 +521,13 @@ struct LibraryView: View {
                                             visible: model.visible, activeVersions: model.activeVersions) else { return nil }
         let opening = model.fileOpeningPlan(request.files, library: request.library)
         return FileMenuPresentation(title: request.title, actions: request.actions) { action in
-            guard let targets = model.fileContextTargets(request) else {
+            guard let targets = model.fileContextTargets(request),
+                  model.adoptFileContextTargets(request, action: action) else {
                 model.reportFileActionError("表示中の原本または選択中の版が変わりました。改めて確認してください。")
                 return
             }
             input.focused = false
             input.transferBreakdown = nil
-            model.adoptFileContextTargets(targets)
             switch action {
             case .finder, .openDefault, .openWith:
                 model.runFileAction(action, plan: opening, validate: { model.fileContextTargets(request) != nil })

@@ -93,11 +93,14 @@ extension LibraryModel {
     }
 
     /// 通常の再生を伴う行操作ではなく、メニュー操作の対象だけを選ぶ。
-    func adoptFileContextTargets(_ targets: [Asset]) {
-        guard targets.map(\.id) != chosen.map(\.id) else { return }
-        var next = selection
-        next.selectGroup(targets)
-        selection = next
+    func adoptFileContextTargets(_ request: BodyFileContext, action: FileContextAction) -> Bool {
+        guard library == request.library,
+              let next = request.adoptedSelection(for: action, selection: selection,
+                                                  visible: visible, activeVersions: activeVersions) else { return false }
+        if next.multiple != selection.multiple || next.items(in: visible).map(\.id) != chosen.map(\.id) {
+            selection = next
+        }
+        return true
     }
 
     func validatedDetailFile(_ request: DetailFileContext) -> Bool {
