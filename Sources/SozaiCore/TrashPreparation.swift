@@ -33,7 +33,7 @@ private func claimedFiles(_ relation: CompanionRelation) -> [URL] {
     switch relation.choice {
     case .excluded: []
     case .selected(let file): [file]
-    case .automatic: relation.file.map { [$0] } ?? (relation.needsReview ? relation.candidates : [])
+    case .automatic: relation.file.map { [$0] } ?? (relation.needsReview ? relation.candidates + (relation.awaitingRestore.map { [$0] } ?? []) : [])
     }
 }
 
@@ -61,6 +61,7 @@ extension Catalog {
         let versions = try versionsWithUsage()
         let byVersion = Dictionary(uniqueKeysWithValues: versions.map { ($0.id, $0) })
         let registered = try works()
+        let waitingTrash = Dictionary(grouping: try trashMarkers(), by: \.asset)
         let workContext = try workTransferContext(versions: versions, folders: scope)
         var seen = Set<TrashTarget>()
         let targets = requests.filter { seen.insert($0).inserted }
@@ -74,6 +75,11 @@ extension Catalog {
             let inventory = Inventory.readSiblings(of: asset.file, in: asset.library, folders: scope)
             if inventory.state != .ready || !inventory.files.contains(asset.file) {
                 issues.append(TrashIssue(asset.file, "本体の保管先または原本を確認できません。"))
+            }
+            if let pending = waitingTrash[asset.id], !pending.isEmpty {
+                for mark in pending {
+                    issues.append(TrashIssue(mark.file, "ゴミ箱に移した元の原本が復元済みか確認できません。再読み込みしてください。"))
+                }
             }
             let relations = asset.companions
             if let policy = CompanionPolicy(library: asset.library), policy.acceptsBody(asset.file) {

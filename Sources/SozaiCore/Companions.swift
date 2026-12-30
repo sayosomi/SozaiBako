@@ -27,6 +27,18 @@ public struct CompanionRelation: Codable, Equatable, Sendable {
     public let candidates: [URL]
     public let file: URL?
     public let needsReview: Bool
+    /// ゴミ箱移動を確認した付属がまだ元の場所に戻っていない。
+    public let awaitingRestore: URL?
+
+    init(role: CompanionRole, choice: CompanionChoice, candidates: [URL], file: URL?,
+         needsReview: Bool, awaitingRestore: URL? = nil) {
+        self.role = role
+        self.choice = choice
+        self.candidates = candidates
+        self.file = file
+        self.needsReview = needsReview
+        self.awaitingRestore = awaitingRestore
+    }
 }
 
 public enum CompanionError: Error {
@@ -185,7 +197,8 @@ extension Catalog {
     }
 
     // 正常な素材・撮影映像の走査と同一トランザクションで更新する。
-    func updateCompanions(policy: CompanionPolicy, bodies: [Int64: URL], files: [URL], edit: CompanionEdit?) throws {
+    func updateCompanions(policy: CompanionPolicy, bodies: [Int64: URL], files: [URL], edit: CompanionEdit?,
+                          waiting: [Int64: [CompanionRole: URL]] = [:]) throws {
         let records = try companionRecords()
         var choices = records.mapValues { Dictionary(uniqueKeysWithValues: $0.map { ($0.role, $0.choice) }) }
         if let edit {
@@ -199,8 +212,19 @@ extension Catalog {
             }
             choices[edit.id, default: [:]][edit.role] = edit.choice
         }
-        let updated = policy.resolve(bodies: bodies, files: files, choices: choices)
-        for (id, relations) in updated where records[id] != relations {
+        // 復元待ちの役割を別候補へ自動で結び替えない。明示的な関連編集は通常どおり。
+        var resolvingChoices = choices
+        for (id, roles) in waiting {
+            for role in roles.keys { resolvingChoices[id, default: [:]][role] = .excluded }
+        }
+        let updated = policy.resolve(bodies: bodies, files: files, choices: resolvingChoices)
+        for (id, resolved) in updated {
+            let relations = resolved.map { relation in
+                guard let expected = waiting[id]?[relation.role] else { return relation }
+                return CompanionRelation(role: relation.role, choice: choices[id]?[relation.role] ?? .automatic,
+                    candidates: relation.candidates, file: nil, needsReview: true, awaitingRestore: expected)
+            }
+            guard records[id] != relations else { continue }
             let json = String(decoding: try JSONEncoder().encode(relations), as: UTF8.self)
             _ = try db.query("""
                 INSERT INTO companions(asset,relations) VALUES(?,?)

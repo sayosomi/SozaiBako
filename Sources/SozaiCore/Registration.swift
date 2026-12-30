@@ -11,6 +11,12 @@ public struct RegistrationSelection: Sendable {
         selected = Set(ids)
     }
 
+    public func keeping(_ assets: [Asset]) -> Self {
+        var result = Self(assets)
+        result.selected = selected.intersection(result.ids)
+        return result
+    }
+
     public mutating func toggle(_ index: Int, range: Bool = false) {
         guard ids.indices.contains(index) else { return }
         if range, let anchor {

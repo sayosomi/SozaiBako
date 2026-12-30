@@ -98,6 +98,7 @@ public struct TrashResult: Equatable, Sendable {
     public let outcome: Outcome
     public let files: [TrashFileResult]
     public let issues: [TrashIssue]
+    public internal(set) var recordingFailed = false
 
     public var moved: [TrashReceipt] {
         files.compactMap { if case .moved(let receipt) = $0.status { receipt } else { nil } }

@@ -140,7 +140,7 @@ public actor Catalog {
                 ALTER TABLE assets ADD COLUMN acquired TEXT NOT NULL DEFAULT '';
                 PRAGMA user_version = 3;
                 """)
-        case 3, 4, 5: break
+        case 3, 4, 5, 6: break
         default: throw CatalogError.unsupportedVersion
         }
         if version == 4 {
@@ -198,7 +198,12 @@ public actor Catalog {
             CREATE TABLE IF NOT EXISTS companions (
                 asset INTEGER PRIMARY KEY REFERENCES assets(id), relations TEXT NOT NULL
             );
-            PRAGMA user_version = 5;
+            CREATE TABLE IF NOT EXISTS trash_markers (
+                asset INTEGER NOT NULL REFERENCES assets(id), role TEXT NOT NULL,
+                path TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(asset,role)
+            );
+            CREATE INDEX IF NOT EXISTS trash_markers_path ON trash_markers(path);
+            PRAGMA user_version = 6;
             INSERT OR IGNORE INTO versions(id,work) SELECT id,id FROM works;
             COMMIT;
             """)
@@ -234,6 +239,7 @@ public actor Catalog {
         let values = try normalized.resourceValues(forKeys: [.canonicalPathKey, .isRegularFileKey])
         guard values.isRegularFile == true else { throw CatalogError.invalidFile }
         let path = values.canonicalPath ?? normalized.path
+        guard try trashIdentityAllows(URL(fileURLWithPath: path)) else { throw CatalogError.invalidFile }
         let ids = try db.query("""
             INSERT INTO assets(area, path) VALUES(?, ?)
             ON CONFLICT(path) DO UPDATE SET area=CASE
@@ -327,7 +333,8 @@ extension Catalog {
         let root = library == .materials ? scope.paths[.materials] : nil
         let policy = CompanionPolicy(library: library)
         func cached(_ state: FolderState) throws -> ScanResult {
-            let known = try assets(in: library).filter { scope.owner(of: $0.file.path) == library }
+            let moved = Set(try trashMarkers().filter { $0.role == .body }.map(\.asset))
+            let known = try assets(in: library).filter { scope.owner(of: $0.file.path) == library && !moved.contains($0.id) }
             return ScanResult(state: state, items: try library == .materials ? addingSpeech(known, state: state) : known)
         }
         guard inventory.state == .ready else {
@@ -338,18 +345,24 @@ extension Catalog {
         let completed = library == .materials ? Set(try rawVersions().compactMap { $0.drt?.path }) : []
         var current = Set<Int64>()
         var bodies: [Int64: URL] = [:]
+        var conflicts: [URL] = []
+        var availableWorkFiles: [URL] = []
         try db.execute("BEGIN IMMEDIATE")
         do {
-            for file in inventory.files where !completed.contains(file.path) && (library != .works || MediaType(file) == .video) {
+            let filtered = try reconcileTrash(inventory, edit: companionEdit)
+            conflicts = filtered.conflicts
+            availableWorkFiles = library == .works ? filtered.files : []
+            for file in filtered.files where !completed.contains(file.path) && (library != .works || MediaType(file) == .video) {
                 try Task.checkCancellation()
                 let id = try register(file, in: library)
                 current.insert(id)
                 if policy?.acceptsBody(file) == true { bodies[id] = file }
             }
             if let policy {
-                try updateCompanions(policy: policy, bodies: bodies, files: inventory.companionFiles, edit: companionEdit)
+                try updateCompanions(policy: policy, bodies: bodies, files: filtered.companions, edit: companionEdit, waiting: filtered.waiting)
             }
             if let root { try trackIntake(root: root, ids: current) }
+            try finishTrashReconciliation(filtered.restored)
             try Task.checkCancellation()
             try db.execute("COMMIT")
         } catch {
@@ -368,7 +381,7 @@ extension Catalog {
         }
         return ScanResult(state: .ready, items: try library == .materials ? addingSpeech(items, state: .ready) : items,
                           transferContext: policy == nil ? nil : CompanionTransferContext(folders: scope, known: known),
-                          workExportFiles: library == .works ? inventory.files : [])
+                          workExportFiles: availableWorkFiles, trashConflicts: conflicts)
     }
 }
 

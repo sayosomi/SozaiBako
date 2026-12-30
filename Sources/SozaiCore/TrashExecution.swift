@@ -31,7 +31,7 @@ extension Catalog {
             return TrashResult(outcome: .blocked, files: results,
                 issues: plan.issues.isEmpty ? [TrashIssue(nil, "確認済みの移動対象がありません。")] : plan.issues)
         }
-        // 台帳の確認中・移動中は他の接続からも関連を変更させない。台帳への書き込みは行わない。
+        // 台帳の確認中・移動中は他の接続からも関連を変更させない。移動を確認した原本の印だけ保存する。
         try db.execute("BEGIN IMMEDIATE")
         defer { try? db.execute("ROLLBACK") }
         // 台帳・選択範囲・親の実体・候補・すべての原本を再確認してから最初の移動へ。
@@ -46,6 +46,7 @@ extension Catalog {
             reference.target.map { !selected.contains($0) } ?? true
         }.sorted { $0.file.path < $1.file.path }
         var failures: [TrashIssue] = []
+        var recordingFailed = false
         var movedPaths = Set<String>()
         for index in plan.identities.indices {
             guard (try? folders()) == plan.folders else {
@@ -87,19 +88,22 @@ extension Catalog {
                let moved = try? TrashFileIdentity.read(destination),
                source.sameOriginal(as: moved),
                (try? TrashFileIdentity.read(source.file)).map({ source.sameOriginal(as: $0) }) != true {
-                results[index] = TrashFileResult(file: source.file, status: .moved(TrashReceipt(original: source, destination: moved)))
+                let receipt = TrashReceipt(original: source, destination: moved)
+                results[index] = TrashFileResult(file: source.file, status: .moved(receipt))
                 movedPaths.insert(source.file.path)
+                do { try recordTrash(receipt, groups: plan.groups) }
+                catch {
+                    recordingFailed = true
+                    failures.append(TrashIssue(source.file, "移動済みですが、台帳に移動の記録を保存できませんでした。"))
+                }
                 // OS が返した別の通常ファイルの実体が一致していれば、元の原本は移動済み。
                 // 元の場所が別ファイル等で占有されても、この受領証を失わず、残りは止める。
-                if !TrashFileIdentity.missing(source.file) || !source.parentsMatch() {
+                let changedSource = !TrashFileIdentity.missing(source.file) || !source.parentsMatch()
+                if changedSource {
                     failures.append(TrashIssue(source.file, "原本は移動済みですが、元の場所が変わりました。"))
-                    if let error = outcome.error { failures.append(TrashIssue(source.file, error)) }
-                    break
                 }
-                if let error = outcome.error {
-                    failures.append(TrashIssue(source.file, error))
-                    break
-                }
+                if let error = outcome.error { failures.append(TrashIssue(source.file, error)) }
+                if changedSource || outcome.error != nil || recordingFailed { break }
             } else {
                 let problem = outcome.error ?? "ゴミ箱への実際の移動先または原本の同一性を確認できません。"
                 results[index] = TrashFileResult(file: source.file,
@@ -108,6 +112,15 @@ extension Catalog {
                 break
             }
         }
-        return TrashResult(outcome: failures.isEmpty ? .completed : .failed, files: results, issues: failures)
+        // ファイル操作済みの受領証は台帳保存が失敗しても結果から失わない。
+        if !movedPaths.isEmpty {
+            do { try db.execute("COMMIT") }
+            catch {
+                recordingFailed = true
+                failures.append(TrashIssue(nil, "移動の記録を台帳に確定できませんでした。"))
+            }
+        }
+        return TrashResult(outcome: failures.isEmpty ? .completed : .failed, files: results, issues: failures,
+                           recordingFailed: recordingFailed)
     }
 }

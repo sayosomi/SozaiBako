@@ -177,6 +177,8 @@ final class LibraryModel: ObservableObject {
     @Published var dragFailed = false
     @Published var dragFailureReason: String?
     @Published var enlarged: Asset?
+    @Published var trashSession: TrashSession?
+    private(set) var lastTrashReceipts: [TrashReceipt] = []
     @Published private(set) var repeated = TagEdit()
     @Published private(set) var undoStack: [(receipt: EditReceipt, previous: TagEdit, label: String)] = []
     @Published var editMessage: String?
@@ -449,6 +451,76 @@ final class LibraryModel: ObservableObject {
         dragFailureReason = nil
     }
 
+    var canPrepareTrash: Bool {
+        !busy && trashSession == nil && catalog != nil &&
+            MaterialTrashSelection(library: library, selection: selection, visible: visible) != nil
+    }
+
+    func prepareSelectedTrash() async {
+        guard canPrepareTrash, let catalog,
+              let request = MaterialTrashSelection(library: library, selection: selection, visible: visible) else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let plan = try await catalog.prepareTrash(request.targets)
+            guard request == MaterialTrashSelection(library: library, selection: selection, visible: visible),
+                  request.matchesPlan(plan) else {
+                errorMessage = "選択した原本が変わりました。改めて確認してください。"
+                return
+            }
+            trashSession = TrashSession(request: request, plan: plan)
+        } catch { errorMessage = "ゴミ箱への移動対象を確認できませんでした。" }
+    }
+
+    func confirmTrash(_ session: TrashSession) async {
+        guard !busy, trashSession === session, !session.executing, session.refresh == nil,
+              session.error == nil, session.plan.canExecute, let catalog else { return }
+        guard session.request == MaterialTrashSelection(library: library, selection: selection, visible: visible) else {
+            session.error = "表示中の選択が変わりました。キャンセルして改めて確認してください。"
+            return
+        }
+        // 確定した時点で再生・画像プレビューを外してから、共通処理を呼ぶ。
+        preview.stop()
+        enlarged = nil
+        busy = true
+        session.executing = true
+        defer { busy = false; session.executing = false }
+        do {
+            let refresh = try await catalog.executeTrashAndScan(session.plan, in: session.request.library, confirmed: true)
+            let moved = refresh.result.movedAssetIDs(in: session.plan)
+            if !refresh.result.moved.isEmpty { lastTrashReceipts = refresh.result.moved }
+            revision += 1
+            if let scan = refresh.scan {
+                results[session.request.library] = scan
+            } else if var snapshot = results[session.request.library] {
+                snapshot.removeMovedBodies(refresh.result, plan: session.plan)
+                results[session.request.library] = snapshot
+            }
+            if session.request.library == .materials, !moved.isEmpty { removeMovedFromDraft(moved) }
+            session.refresh = refresh
+            errorMessage = refresh.refreshError
+        } catch { session.error = "ゴミ箱への移動処理を開始できませんでした。接続と台帳を確認してください。" }
+    }
+
+    private func removeMovedFromDraft(_ moved: Set<Int64>) {
+        guard let paused else { return }
+        let remaining = paused.assets.filter { !moved.contains($0.id) }
+        guard !remaining.isEmpty else { self.paused = nil; return }
+        self.paused = refreshedDraft(paused, items: remaining)
+    }
+
+    private func refreshedDraft(_ previous: RegistrationSession, items: [Asset]) -> RegistrationSession {
+        let draft = RegistrationSession(items, among: results[.materials]?.items ?? [], root: folders.paths[.materials])
+        draft.form = previous.form
+        draft.selection = previous.selection.keeping(draft.assets)
+        draft.newTag = previous.newTag
+        draft.cursor = min(previous.cursor, max(0, draft.assets.count - 1))
+        draft.editing = previous.editing
+        draft.recent = previous.recent
+        draft.recentTags = previous.recentTags
+        return draft
+    }
+
     func toggleMultipleSelection() {
         var next = selection
         next.setMultiple(!next.multiple, in: visible)
@@ -461,7 +533,7 @@ final class LibraryModel: ObservableObject {
     }
 
     func activateRow(_ id: Int64, compact: Bool, extend: Bool = false, toggle: Bool = false) {
-        guard visible.contains(where: { $0.id == id }) else { return }
+        guard trashSession == nil, visible.contains(where: { $0.id == id }) else { return }
         var next = selection
         preview.activateRow(id, in: visible, selection: &next, compact: compact, extend: extend,
                             toggle: toggle, original: original)
@@ -495,13 +567,13 @@ final class LibraryModel: ObservableObject {
     var selected: Asset? { selection.primary(in: chosen) }
 
     func togglePlayback() {
-        guard !selection.multiple, let selected, [.audio, .video].contains(MediaType(selected.file)) else { return }
+        guard trashSession == nil, !selection.multiple, let selected, [.audio, .video].contains(MediaType(selected.file)) else { return }
         preview.toggle(original(selected))
     }
 
     func enlargeSelection() {
         // ショートカットの登録時から選択が変わっている場合がある。
-        guard !selection.multiple, let selected, MediaType(selected.file) == .image else { return }
+        guard trashSession == nil, !selection.multiple, let selected, MediaType(selected.file) == .image else { return }
         enlarged = selected
     }
 
@@ -772,14 +844,9 @@ final class LibraryModel: ObservableObject {
         preview.stop()
         if resume, let paused {
             let current = Dictionary(uniqueKeysWithValues: pending.map { ($0.id, $0) })
-            let refreshed = paused.assets.map { current[$0.id] ?? $0 }
-            let draft = RegistrationSession(refreshed, among: items, root: folders.paths[.materials])
-            draft.form = paused.form
-            draft.selection = paused.selection
-            draft.newTag = paused.newTag
-            draft.cursor = paused.cursor
-            draft.editing = paused.editing
-            registration = draft
+            let refreshed = paused.assets.compactMap { current[$0.id] }
+            guard !refreshed.isEmpty else { self.paused = nil; return }
+            registration = refreshedDraft(paused, items: refreshed)
             self.paused = nil
         } else if !batchItems.isEmpty {
             registration = RegistrationSession(batchItems, among: items, root: folders.paths[.materials])

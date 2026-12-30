@@ -112,6 +112,9 @@ struct LibraryView: View {
                 LicenseEditor(catalog: catalog, target: target) { Task { await model.reload() } }
             }
         }
+        .sheet(item: $model.trashSession) { session in
+            TrashConfirmation(model: model, session: session)
+        }
         .sheet(item: $model.versionSession) { session in
             VersionEditor(model: model, session: session)
         }
@@ -191,7 +194,7 @@ struct LibraryView: View {
 
     private func perform(_ action: KeyAction) {
         guard model.registration == nil, model.appearances == nil, model.licenseTarget == nil, model.historyWork == nil,
-              model.info == nil, model.tags == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil,
+              model.info == nil, model.tags == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, model.trashSession == nil,
               !model.setup, !keys.editing, !sidebarSettings.editing else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
@@ -829,6 +832,12 @@ struct LibraryView: View {
                 Text("自動検出を開始できません。手動で再読み込みしてください。")
                     .font(.callout).foregroundStyle(colors.warning)
             }
+            if let conflicts = model.results[model.library]?.trashConflicts, !conflicts.isEmpty {
+                Label("ゴミ箱へ移した原本の場所に別のファイルがあります。元の原本を確認してください：" +
+                      conflicts.map(\.lastPathComponent).joined(separator: "、"), systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(colors.warning).fixedSize(horizontal: false, vertical: true)
+                    .help(conflicts.map(\.path).joined(separator: "\n"))
+            }
             if let warning {
                 Label(warning, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(colors.warning).font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -1081,7 +1090,9 @@ struct LibraryView: View {
                         ForEach(relation.candidates, id: \.self) { file in
                             companionFileButton(file).font(.caption)
                         }
-                        if case .selected(let file) = relation.choice, !relation.candidates.contains(file) {
+                        if let file = relation.awaitingRestore {
+                            Text("ゴミ箱からの復元待ち： " + file.lastPathComponent).font(.caption)
+                        } else if case .selected(let file) = relation.choice, !relation.candidates.contains(file) {
                             Text("指定したファイルなし： " + file.lastPathComponent).font(.caption)
                         }
                     }
@@ -1257,6 +1268,21 @@ struct LibraryView: View {
                 let plan = transferPlan()
                 transferHandle(false, plan: plan)
                 transferHandle(true, plan: plan)
+                if model.library != .works {
+                    Menu {
+                        Button("ゴミ箱に入れる…", role: .destructive) {
+                            input.focused = false
+                            panel.details = false
+                            input.transferBreakdown = nil
+                            Task { await model.prepareSelectedTrash() }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").frame(width: 25, height: 28)
+                    }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .accessibilityLabel("選択中の原本の操作").help("ゴミ箱に入れる…")
+                    .disabled(!model.canPrepareTrash)
+                }
             }
             Spacer()
             if !panel.compact {
