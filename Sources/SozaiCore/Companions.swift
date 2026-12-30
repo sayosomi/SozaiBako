@@ -254,9 +254,11 @@ extension Catalog {
         guard let policy = CompanionPolicy(library: shown.library),
               policy.acceptsBody(shown.file), policy.roles.contains(role) else { return nil }
         let scope = try folders()
-        return try policy.currentRelations(for: shown, folders: scope) { file in
+        guard try trashIdentityAllows(shown.file), let file = try policy.currentRelations(for: shown, folders: scope, record: { file in
             try companionRecord(at: file)
-        }?.first { $0.role == role }?.file
+        })?.first(where: { $0.role == role })?.file,
+              try trashIdentityAllows(file) else { return nil }
+        return file
     }
 
     /// Re-read the same inventory before accepting a choice, never edit the originals.

@@ -203,6 +203,11 @@ public actor Catalog {
                 path TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(asset,role)
             );
             CREATE INDEX IF NOT EXISTS trash_markers_path ON trash_markers(path);
+            CREATE TABLE IF NOT EXISTS trash_intents (
+                asset INTEGER NOT NULL REFERENCES assets(id), role TEXT NOT NULL,
+                path TEXT NOT NULL, original TEXT NOT NULL, operation TEXT NOT NULL, PRIMARY KEY(asset,role)
+            );
+            CREATE INDEX IF NOT EXISTS trash_intents_path ON trash_intents(path);
             PRAGMA user_version = 6;
             INSERT OR IGNORE INTO versions(id,work) SELECT id,id FROM works;
             COMMIT;
@@ -333,8 +338,17 @@ extension Catalog {
         let root = library == .materials ? scope.paths[.materials] : nil
         let policy = CompanionPolicy(library: library)
         func cached(_ state: FolderState) throws -> ScanResult {
-            let moved = Set(try trashMarkers().filter { $0.role == .body }.map(\.asset))
-            let known = try assets(in: library).filter { scope.owner(of: $0.file.path) == library && !moved.contains($0.id) }
+            let marks = try trashMarkers()
+            let moved = Set(marks.filter { $0.role == .body }.map(\.asset))
+            let known = try assets(in: library).filter { scope.owner(of: $0.file.path) == library && !moved.contains($0.id) }.map { asset in
+                var item = asset
+                item.companions = asset.companions.map { relation in
+                    guard let marker = marks.first(where: { $0.asset == asset.id && $0.companion == relation.role }) else { return relation }
+                    return CompanionRelation(role: relation.role, choice: relation.choice, candidates: relation.candidates,
+                                             file: nil, needsReview: true, awaitingRestore: marker.file)
+                }
+                return item
+            }
             return ScanResult(state: state, items: try library == .materials ? addingSpeech(known, state: state) : known)
         }
         guard inventory.state == .ready else {

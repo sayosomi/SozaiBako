@@ -21,6 +21,7 @@ struct TrashObjectIdentity: Codable, Equatable, Hashable, Sendable {
 public struct TrashFileIdentity: Codable, Equatable, Sendable {
     public let file: URL
     let object: TrashObjectIdentity
+    let volumeUUID: String?
     private let bytes: Int64
     private let modifiedSeconds: Int64
     private let modifiedNanos: Int64
@@ -35,7 +36,7 @@ public struct TrashFileIdentity: Codable, Equatable, Sendable {
         let attributes = try metadata(path)
         guard attributes.st_mode & S_IFMT == S_IFREG else { throw TrashIdentityError.notRegular }
         guard attributes.st_nlink == 1 else { throw TrashIdentityError.sharedLink }
-        let values = try URL(fileURLWithPath: path, isDirectory: false).resourceValues(forKeys: [.canonicalPathKey])
+        let values = try URL(fileURLWithPath: path, isDirectory: false).resourceValues(forKeys: [.canonicalPathKey, .volumeUUIDStringKey])
         guard (values.canonicalPath ?? file.resolvingSymlinksInPath().standardizedFileURL.path) == path
         else { throw TrashIdentityError.changedPath }
         guard access(path, R_OK) == 0 else { throw TrashIdentityError.inaccessible }
@@ -45,15 +46,17 @@ public struct TrashFileIdentity: Codable, Equatable, Sendable {
             }
         }
         // 読み取り中の祖先や原本の置き換えも判定不能として扱う。
-        let result = Self(file: URL(fileURLWithPath: path), attributes: attributes, parents: parents)
-        let rechecked = Self(file: result.file, attributes: try metadata(path), parents: try parentIdentities(file))
+        let result = Self(file: URL(fileURLWithPath: path), attributes: attributes, parents: parents, volumeUUID: values.volumeUUIDString)
+        let rechecked = Self(file: result.file, attributes: try metadata(path), parents: try parentIdentities(file),
+                             volumeUUID: try URL(fileURLWithPath: path).resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString)
         guard result == rechecked else { throw TrashIdentityError.changedPath }
         return result
     }
 
-    private init(file: URL, attributes value: stat, parents: [TrashObjectIdentity]) {
+    private init(file: URL, attributes value: stat, parents: [TrashObjectIdentity], volumeUUID: String?) {
         self.file = file
         object = TrashObjectIdentity(value)
+        self.volumeUUID = volumeUUID
         bytes = value.st_size
         modifiedSeconds = Int64(value.st_mtimespec.tv_sec)
         modifiedNanos = Int64(value.st_mtimespec.tv_nsec)
@@ -97,6 +100,16 @@ public struct TrashFileIdentity: Codable, Equatable, Sendable {
     /// ゴミ箱へ移動したときに ctime と親は変わり得る。実体・内容の印を照合する。
     public func sameOriginal(as other: Self) -> Bool {
         object == other.object && bytes == other.bytes && modifiedSeconds == other.modifiedSeconds
+            && modifiedNanos == other.modifiedNanos && links == other.links
+    }
+
+    /// 再起動・再接続では st_dev は変わる。永続記録ではボリュームの UUID を必須とする。
+    /// 現在の操作の照合 (sameOriginal/matchesCurrent) は従来どおり厳密な実体・親の確認。
+    func samePersistedOriginal(as other: Self) -> Bool {
+        guard let volumeUUID, !volumeUUID.isEmpty, volumeUUID == other.volumeUUID else { return false }
+        return object.inode == other.object.inode && object.generation == other.object.generation
+            && object.birthSeconds == other.object.birthSeconds && object.birthNanos == other.object.birthNanos
+            && bytes == other.bytes && modifiedSeconds == other.modifiedSeconds
             && modifiedNanos == other.modifiedNanos && links == other.links
     }
 

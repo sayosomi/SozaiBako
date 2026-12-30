@@ -58,12 +58,11 @@ extension Catalog {
         }
         let result = try executeTrash(plan, confirmed: confirmed, move: move)
         guard confirmed, result.outcome != .cancelled else { return TrashRefresh(result: result, scan: nil, refreshError: nil) }
-        // 保存失敗の直後は、同名の別原本を古い ID に結び付けるおそれがあるため自動再走査しない。
-        guard !result.recordingFailed else {
-            return TrashRefresh(result: result, scan: nil,
-                refreshError: "移動の記録を保存できず再読み込みを保留しました。移動済みの原本を Finder で確認してください。")
-        }
-        do { return TrashRefresh(result: result, scan: try await scan(library), refreshError: nil) }
+        // 移動前に確定した同一性の記録が残るため、受領証の保存失敗後も安全に再走査できる。
+        let warning = result.recordingFailed
+            ? "移動先の記録を保存できませんでした。元の原本の同一性を確認できるまで復元待ちとして保持します。"
+            : nil
+        do { return TrashRefresh(result: result, scan: try await scan(library), refreshError: warning) }
         catch {
             return TrashRefresh(result: result, scan: nil, refreshError: "再読み込みに失敗しました。接続を確認して再読み込みしてください。")
         }

@@ -258,7 +258,7 @@ func trashMarkerMigration() async throws {
     let ledger = tmp.locations.support.appending(path: "Library.sqlite")
     do {
         let database = try Database(file: ledger)
-        try database.execute("DROP TABLE trash_markers; PRAGMA user_version=5;")
+        try database.execute("DROP TABLE trash_markers; DROP TABLE trash_intents; PRAGMA user_version=5;")
     }
     let reopened = try Catalog(locations: tmp.locations)
     let item = try #require(try await reopened.scan(.materials).items.first)
@@ -267,7 +267,7 @@ func trashMarkerMigration() async throws {
     #expect(try Database(file: ledger, readOnly: true).query("PRAGMA user_version") { sqlite3_column_int($0, 0) } == [6])
 }
 
-@Test("移動記録の保存に失敗しても受領証を失わず、別原本を誤って登録する自動再走査を保留")
+@Test("移動先の記録保存失敗後も確定済みの移動前記録で再走査・再起動から別原本を保護")
 func trashMarkerWriteFailure() async throws {
     let tmp = TestStorage()
     defer { try? tmp.remove() }
@@ -289,6 +289,11 @@ func trashMarkerWriteFailure() async throws {
             Issue.record("remaining file must not move after marker failure")
             return TrashMoveOutcome(destination: nil, error: "unexpected")
         }
+        do {
+            let independent = try Database(file: ledger, readOnly: true)
+            let intents = try independent.query("SELECT COUNT(*) FROM trash_intents") { sqlite3_column_int($0, 0) }
+            #expect(intents == [2], "全ファイルの移動前記録が他の接続からも読める")
+        } catch { Issue.record("移動前記録を確認できない") }
         let moved = substitute(file, to: destination)
         do { try Data("new occupant".utf8).write(to: file) }
         catch { Issue.record("fixture replacement failed") }
@@ -296,13 +301,32 @@ func trashMarkerWriteFailure() async throws {
     }
     #expect(refresh.result.outcome == .failed && refresh.result.recordingFailed)
     #expect(refresh.result.moved.count == 1 && refresh.result.moved[0].destination.matchesCurrent())
-    #expect(refresh.scan == nil && refresh.refreshError != nil)
+    #expect(refresh.scan?.items.allSatisfy { $0.id != voice.id } == true && refresh.refreshError != nil)
     #expect(try Data(contentsOf: voice.file) == Data("new occupant".utf8))
     var fallback = before
     fallback.removeMovedBodies(refresh.result, plan: plan)
     #expect(fallback.items.allSatisfy { $0.id != voice.id })
     #expect(FileManager.default.fileExists(atPath: voice.file.deletingPathExtension().appendingPathExtension("txt").path))
     #expect(try await db.assets(in: .materials).contains { $0.id == voice.id })
+    let next = try await db.scan(.materials)
+    #expect(next.items.allSatisfy { $0.id != voice.id })
+    #expect(next.trashConflicts == [voice.file])
+    let reopened = try Catalog(locations: tmp.locations)
+    let restart = try await reopened.scan(.materials)
+    #expect(restart.items.allSatisfy { $0.id != voice.id })
+    #expect(restart.trashConflicts == [voice.file])
+    await #expect(throws: CatalogError.invalidFile) { try await reopened.register(voice.file, in: .materials) }
+    #expect(try await reopened.trashMarkers().count == 1)
+    let receipt = try #require(refresh.result.moved.first)
+    try FileManager.default.moveItem(at: voice.file, to: destination.appending(path: "replacement.wav"))
+    try FileManager.default.moveItem(at: receipt.destination.file, to: receipt.original.file)
+    let restored = try await reopened.scan(.materials)
+    #expect(restored.items.contains { $0.id == voice.id })
+    #expect(try await reopened.trashMarkers().isEmpty)
+    try connection.execute("DROP TRIGGER reject_marker")
+    let retry = try await reopened.prepareTrash([.asset(.materials, voice.id)])
+    #expect(retry.canExecute)
+    #expect(try await reopened.executeTrash(retry, confirmed: true) { substitute($0, to: destination) }.outcome == .completed)
 }
 
 @Test("大小文字区別の実ボリュームでは別の名前の原本を移動済みと混同しない")
@@ -337,4 +361,136 @@ func caseSensitiveTrashMarker() async throws {
     try FileManager.default.moveItem(at: receipt.destination.file, to: receipt.original.file)
     #expect(Set(try await db.scan(.materials).items.map(\.id)) == [selected.id, separate.id])
     #expect(try await db.trashMarkers().isEmpty)
+}
+
+@Test("移動前の記録保存に失敗した場合は一切のファイル操作を行わない")
+func trashIntentWriteFailure() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, _, destination) = try await fixture(tmp)
+    _ = try tmp.file("materials/second.png")
+    let images = try await db.scan(.materials).items
+    let image = try #require(images.first)
+    let plan = try await db.prepareTrash(images.map { .asset(.materials, $0.id) })
+    let connection = try Database(file: tmp.locations.support.appending(path: "Library.sqlite"))
+    try connection.execute("CREATE TRIGGER reject_intent BEFORE INSERT ON trash_intents WHEN (SELECT COUNT(*) FROM trash_intents) > 0 BEGIN SELECT RAISE(ABORT, 'synthetic intent failure'); END")
+    let result = try await db.executeTrash(plan, confirmed: true) { _ in
+        Issue.record("move before durable intent")
+        return TrashMoveOutcome(destination: nil, error: "unexpected")
+    }
+    #expect(result.outcome == .blocked && result.moved.isEmpty)
+    #expect(try await db.trashMarkers().isEmpty)
+    #expect(try await db.scan(.materials).items == images)
+    try connection.execute("DROP TRIGGER reject_intent")
+    let retry = try await db.prepareTrash([.asset(.materials, image.id)])
+    #expect(retry.canExecute)
+    #expect(try await db.executeTrash(retry, confirmed: true) { substitute($0, to: destination) }.outcome == .completed)
+}
+
+@Test("OS の移動結果が不明でも元の実体が確認できるまで別原本を結び付けない")
+func trashUncertainMove() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, scope, destination) = try await fixture(tmp)
+    let image = try #require(try await db.scan(.materials).items.first)
+    let held = destination.appending(path: "unknown.png")
+    let plan = try await db.prepareTrash([.asset(.materials, image.id)])
+    let result = try await db.executeTrash(plan, confirmed: true) { file in
+        do {
+            try FileManager.default.moveItem(at: file, to: held)
+            try Data("replacement".utf8).write(to: file)
+        } catch { Issue.record("fixture error") }
+        return TrashMoveOutcome(destination: nil, error: "synthetic no receipt")
+    }
+    #expect(result.outcome == .failed && result.moved.isEmpty)
+    let reopened = try Catalog(locations: tmp.locations)
+    #expect(try await reopened.scan(.materials).trashConflicts == [image.file])
+    #expect(try await reopened.scan(.materials).items.isEmpty)
+    #expect(try await reopened.trashMarkers().count == 1)
+    let root = URL(fileURLWithPath: try #require(scope.paths[.materials]), isDirectory: true)
+    let away = destination.appending(path: "offline", directoryHint: .isDirectory)
+    try FileManager.default.moveItem(at: root, to: away)
+    let offline = try await reopened.scan(.materials)
+    #expect(offline.state == .unavailable && offline.items.isEmpty)
+    try FileManager.default.moveItem(at: away, to: root)
+    try FileManager.default.moveItem(at: image.file, to: destination.appending(path: "new.png"))
+    try FileManager.default.moveItem(at: held, to: image.file)
+    #expect(try await reopened.scan(.materials).items.first?.id == image.id)
+    #expect(try await reopened.trashMarkers().isEmpty)
+}
+
+/// 明示的に有効化した場合だけ、自作の小さい APFS イメージでデバイス番号の変更を検証する。
+@Test("同じ APFS ボリュームの再接続で元の ID を復元し、別ボリュームは拒否")
+func trashRemountedVolumeIdentity() async throws {
+    guard ProcessInfo.processInfo.environment["SOZAI_TEST_TRASH_REMOUNT"] == "1" else { return }
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let folder = try actual(tmp.file("images/seed").deletingLastPathComponent())
+    let a = folder.appending(path: "A.sparseimage"), b = folder.appending(path: "B.sparseimage")
+    let mount = folder.appending(path: "mount", directoryHint: .isDirectory)
+    let filler = folder.appending(path: "filler", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: false)
+    try FileManager.default.createDirectory(at: filler, withIntermediateDirectories: false)
+    func command(_ args: [String]) throws {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        proc.arguments = args
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        try proc.run()
+        proc.waitUntilExit()
+        try #require(proc.terminationStatus == 0)
+    }
+    for image in [a,b] {
+        try command(["create", "-size", "64m", "-fs", "APFS", "-type", "SPARSE", "-volname", UUID().uuidString, image.path])
+    }
+    func attach(_ image: URL, at path: URL) throws {
+        try command(["attach", "-nobrowse", "-mountpoint", path.path, image.path])
+    }
+    func detach(_ path: URL) throws { try command(["detach", path.path]) }
+    var mountAttached = false, fillerAttached = false
+    defer {
+        if mountAttached { try? detach(mount) }
+        if fillerAttached { try? detach(filler) }
+    }
+    try attach(a, at: mount); mountAttached = true
+    let library = mount.appending(path: "library", directoryHint: .isDirectory)
+    let destination = mount.appending(path: "substitute", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: library, withIntermediateDirectories: false)
+    try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+    let body = library.appending(path: "a.png")
+    try Data("original".utf8).write(to: body)
+    var scope = LibraryFolders()
+    try scope.choose(library, for: .materials)
+    let db = try Catalog(locations: tmp.locations)
+    try await db.save(scope)
+    let item = try #require(try await db.scan(.materials).items.first)
+    let plan = try await db.prepareTrash([.asset(.materials, item.id)])
+    let result = try await db.executeTrash(plan, confirmed: true) { substitute($0, to: destination) }
+    let receipt = try #require(result.moved.first)
+    try detach(mount); mountAttached = false
+    // 同じマウントパスで別ボリュームを接続しても、元 ID を再利用させない。
+    try attach(b, at: mount); mountAttached = true
+    try FileManager.default.createDirectory(at: library, withIntermediateDirectories: false)
+    try Data("original".utf8).write(to: body)
+    let wrong = try TrashFileIdentity.read(body)
+    #expect(wrong.volumeUUID != receipt.original.volumeUUID)
+    #expect(!receipt.original.samePersistedOriginal(as: wrong))
+    let reopened = try Catalog(locations: tmp.locations)
+    #expect(try await reopened.scan(.materials).trashConflicts == [body])
+    #expect(try await reopened.scan(.materials).items.isEmpty)
+    try detach(mount); mountAttached = false
+    try attach(b, at: filler); fillerAttached = true
+    try attach(a, at: mount); mountAttached = true
+    try FileManager.default.moveItem(at: receipt.destination.file, to: body)
+    let restored = try TrashFileIdentity.read(body)
+    try #require(receipt.original.object.device != restored.object.device, "実際のデバイス番号変更が必要")
+    #expect(!receipt.original.sameOriginal(as: restored))
+    #expect(receipt.original.samePersistedOriginal(as: restored))
+    var oldRecord = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(receipt.original)) as? [String: Any])
+    oldRecord.removeValue(forKey: "volumeUUID")
+    let withoutUUID = try JSONDecoder().decode(TrashFileIdentity.self, from: JSONSerialization.data(withJSONObject: oldRecord))
+    #expect(!withoutUUID.samePersistedOriginal(as: restored))
+    #expect(try await reopened.scan(.materials).items.first?.id == item.id)
+    #expect(try await reopened.trashMarkers().isEmpty)
 }

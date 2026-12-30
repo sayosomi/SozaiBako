@@ -53,7 +53,7 @@ extension Catalog {
         return try buildTrashPlan(requests, references: &references)
     }
 
-    func buildTrashPlan(_ requests: [TrashTarget], references: inout Set<TrashOwnershipReference>) throws -> TrashPlan {
+    func buildTrashPlan(_ requests: [TrashTarget], references: inout Set<TrashOwnershipReference>, ignoringIntent: String? = nil) throws -> TrashPlan {
         let scope = try folders()
         let assets = try Library.allCases.flatMap { try self.assets(in: $0) }
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.id, $0) })
@@ -61,7 +61,7 @@ extension Catalog {
         let versions = try versionsWithUsage()
         let byVersion = Dictionary(uniqueKeysWithValues: versions.map { ($0.id, $0) })
         let registered = try works()
-        let waitingTrash = Dictionary(grouping: try trashMarkers(), by: \.asset)
+        let waitingTrash = Dictionary(grouping: try trashMarkers().filter { ignoringIntent == nil || $0.operation != ignoringIntent }, by: \.asset)
         let workContext = try workTransferContext(versions: versions, folders: scope)
         var seen = Set<TrashTarget>()
         let targets = requests.filter { seen.insert($0).inserted }
