@@ -26,6 +26,7 @@ extension MediaType {
 private final class SearchInput: ObservableObject {
     @Published var focused = false
     @Published var cursor = 0
+    @Published var transferBreakdown: Bool? = nil
 }
 
 struct LibraryView: View {
@@ -500,14 +501,81 @@ struct LibraryView: View {
                           toggle: modifiers.contains(.command))
     }
 
+    private func transferPlan(_ item: Asset? = nil) -> TransferPlan {
+        TransferPlan(targets: model.selection.targets(from: item, in: model.visible), original: model.original)
+    }
+
+    private func clearDragFailure() {
+        model.dragFailed = false
+        model.dragFailureReason = nil
+    }
+
     private func drag(_ item: Asset? = nil) -> DragSource {
         DragSource(identity: .init(library: model.library, asset: item?.id,
                                    original: item.map(model.original), compact: panel.compact, multiple: model.selection.multiple), files: {
-            model.dragFailed = false
-            return model.selection.targets(from: item, in: model.visible).map(model.original)
+            clearDragFailure()
+            return transferPlan(item).bodies
         }, failure: { model.dragFailed = true }, click: { flags in
             if let item { activate(item, flags: flags) }
         })
+    }
+
+    private func transferHandle(_ inclusive: Bool, plan: TransferPlan) -> some View {
+        let enabled = inclusive ? plan.canInclude && !model.busy : !plan.bodies.isEmpty
+        let title = inclusive ? (plan.issues.isEmpty ? "付属込み \(plan.files.count)" : "要確認") : "本体 \(plan.bodies.count)"
+        let showing = Binding(get: { input.transferBreakdown == inclusive }, set: { if !$0 { input.transferBreakdown = nil } })
+        return Button {
+            input.transferBreakdown = inclusive
+        } label: {
+            Label(title, systemImage: inclusive ? "doc.on.doc" : "square.and.arrow.up")
+                .fontWeight(.semibold).foregroundStyle(enabled ? colors.base : colors.secondary)
+                .padding(.horizontal, 8).frame(height: 28)
+                .background(enabled ? colors.purple : colors.raised, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .disabled(!enabled && (!inclusive || plan.issues.isEmpty))
+        .overlay {
+            if enabled {
+                DragSource(identity: .init(library: model.library, asset: nil, original: nil,
+                                           compact: panel.compact, multiple: model.selection.multiple, transfer: plan), files: {
+                    clearDragFailure()
+                    let targets = model.selection.targets(from: nil, in: model.visible)
+                    if !inclusive {
+                        return transferPlan().bodies
+                    }
+                    guard !model.busy else {
+                        model.dragFailureReason = "関連を確認中です。完了後にもう一度ドラッグしてください。"
+                        return []
+                    }
+                    let problems = plan.validationIssues(targets: targets, context: model.results[model.library]?.transferContext,
+                                                       folders: model.folders, original: model.original)
+                    if !problems.isEmpty {
+                        model.dragFailureReason = problems.joined(separator: "／") + " 再読み込みして確認してください。"
+                        return []
+                    }
+                    return plan.files
+                }, failure: { model.dragFailed = true }, click: { _ in input.transferBreakdown = inclusive })
+            }
+        }
+        .help(inclusive && !plan.issues.isEmpty ? plan.issues.joined(separator: "\n") : title + "：ドラッグで渡す／クリックで内訳")
+        .popover(isPresented: showing) {
+            let current = transferPlan()
+            VStack(alignment: .leading, spacing: 6) {
+                Text(inclusive ? "付属込みの内訳" : "本体の内訳").font(.headline)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(inclusive ? current.files : current.bodies, id: \.path) { file in
+                            Label(file.lastPathComponent, systemImage: "doc").textSelection(.enabled)
+                        }
+                        if inclusive {
+                            ForEach(current.issues, id: \.self) { issue in
+                                Label(issue, systemImage: "exclamationmark.triangle")
+                            }
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxHeight: 220)
+                if inclusive && !current.issues.isEmpty { Text("関連を確認するまで一式は渡せません。").font(.caption) }
+            }.padding(12).frame(width: 280)
+        }
     }
 
     private var searchBar: some View {
@@ -864,7 +932,7 @@ struct LibraryView: View {
     }
 
     private var warning: String? {
-        if model.dragFailed { return "渡せない原本があります。接続と保存場所を確認してください。" }
+        if model.dragFailed { return model.dragFailureReason ?? "渡せない原本があります。接続と保存場所を確認してください。" }
         if let message = model.errorMessage { return message }
         switch model.results[model.library]?.state {
         case .unavailable: return "未接続または場所が不明です。台帳の記録を表示しています。"
@@ -978,13 +1046,29 @@ struct LibraryView: View {
         }
     }
 
-    private func companionFileButton(_ file: URL) -> some View {
+    private func companionFileButton(_ file: URL, asset: Asset? = nil, role: CompanionRole? = nil) -> some View {
         Button {
             NSWorkspace.shared.activateFileViewerSelecting([file])
         } label: {
             Label(file.lastPathComponent, systemImage: "folder")
                 .lineLimit(1).truncationMode(.middle)
         }.help(file.lastPathComponent)
+        .overlay {
+            if let asset, let role {
+                DragSource(identity: .init(library: model.library, asset: asset.id, original: file,
+                                           compact: panel.compact, multiple: model.selection.multiple), files: {
+                    clearDragFailure()
+                    guard !model.busy, model.chosen.count == 1, let current = model.selected, current.id == asset.id,
+                          current.file == asset.file else { return [] }
+                    let urls = TransferPlan.verifiedCompanion(asset: current, role: role, file: file,
+                        context: model.results[model.library]?.transferContext, folders: model.folders)
+                    if urls.isEmpty { model.dragFailureReason = file.lastPathComponent + "：付属の対応が変わったか、読み取れません。再読み込みして確認してください。" }
+                    return urls
+                }, failure: { model.dragFailed = true }, click: { _ in
+                    NSWorkspace.shared.activateFileViewerSelecting([file])
+                })
+            }
+        }
     }
 
     private func companionDetails(_ item: Asset) -> some View {
@@ -1003,7 +1087,7 @@ struct LibraryView: View {
                             Text("なし").font(.caption).foregroundStyle(colors.secondary)
                         }
                     }
-                    if let file = relation.file { companionFileButton(file) }
+                    if let file = relation.file, !relation.needsReview { companionFileButton(file, asset: item, role: relation.role) }
                     if relation.needsReview {
                         ForEach(relation.candidates, id: \.self) { file in
                             companionFileButton(file).font(.caption)
@@ -1178,17 +1262,10 @@ struct LibraryView: View {
             Spacer()
             if panel.compact && sidebarSettings.searching {
                 Text(keys.help("検索条件", .conditions))
-            } else if let progress = model.searchProgress {
-                Text(progress)
-            } else if model.chosen.isEmpty {
-                Text("選択なし")
             } else {
-                Label("\(model.chosen.count) 件をドラッグ", systemImage: "square.and.arrow.up")
-                    .fontWeight(.semibold).foregroundStyle(colors.base)
-                    .padding(.horizontal, 14).frame(height: 28)
-                    .background(colors.purple, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay { drag() }
-                    .help("選んだ原本をまとめて渡す")
+                let plan = transferPlan()
+                transferHandle(false, plan: plan)
+                transferHandle(true, plan: plan)
             }
             Spacer()
             if !panel.compact {

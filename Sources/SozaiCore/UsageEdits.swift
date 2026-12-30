@@ -119,6 +119,6 @@ extension Catalog {
             result.reviewState = book.effective(.asset(item.id))?.state ?? .unknown
             result.appearances = (index[item.id] ?? []).sorted { $0.date > $1.date }
             return result
-        })
+        }, transferContext: scan.transferContext)
     }
 }

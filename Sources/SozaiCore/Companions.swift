@@ -126,6 +126,29 @@ enum CompanionPolicy: Equatable {
     }
 }
 
+extension CompanionPolicy {
+    func currentRelations(for shown: Asset, folders: LibraryFolders,
+                          record: (URL) throws -> (Int64, String, [CompanionRelation])?) rethrows -> [CompanionRelation]? {
+        let inventory = Inventory.readSiblings(of: shown.file, in: shown.library, folders: folders)
+        guard inventory.state == .ready else { return nil }
+        let bodies = Dictionary(uniqueKeysWithValues: inventory.files.filter {
+            canShareCandidates(shown.file, $0)
+        }.map { ($0.path, $0) })
+        guard bodies[shown.file.path] != nil else { return nil }
+        var choices: [String: [CompanionRole: CompanionChoice]] = [:]
+        for file in bodies.values {
+            let result = try record(file)
+            if file.path == shown.file.path {
+                guard let result, result.0 == shown.id, result.1 == shown.library.rawValue else { return nil }
+            }
+            if let result {
+                choices[file.path] = Dictionary(uniqueKeysWithValues: result.2.map { ($0.role, $0.choice) })
+            }
+        }
+        return resolve(bodies: bodies, files: inventory.companionFiles, choices: choices)[shown.file.path]
+    }
+}
+
 struct CompanionEdit {
     let id: Int64
     let role: CompanionRole
@@ -199,24 +222,9 @@ extension Catalog {
         guard let policy = CompanionPolicy(library: shown.library),
               policy.acceptsBody(shown.file), policy.roles.contains(role) else { return nil }
         let scope = try folders()
-        let inventory = Inventory.readSiblings(of: shown.file, in: shown.library, folders: scope)
-        guard inventory.state == .ready else { return nil }
-        let bodies = Dictionary(uniqueKeysWithValues: inventory.files.filter {
-            policy.canShareCandidates(shown.file, $0)
-        }.map { ($0.path, $0) })
-        guard bodies[shown.file.path] != nil else { return nil }
-        var choices: [String: [CompanionRole: CompanionChoice]] = [:]
-        for file in bodies.values {
-            let result = try companionRecord(at: file)
-            if file.path == shown.file.path {
-                guard let result, result.0 == shown.id, result.1 == shown.library.rawValue else { return nil }
-            }
-            if let result {
-                choices[file.path] = Dictionary(uniqueKeysWithValues: result.2.map { ($0.role, $0.choice) })
-            }
-        }
-        let matches = policy.resolve(bodies: bodies, files: inventory.companionFiles, choices: choices)
-        return matches[shown.file.path]?.first { $0.role == role }?.file
+        return try policy.currentRelations(for: shown, folders: scope) { file in
+            try companionRecord(at: file)
+        }?.first { $0.role == role }?.file
     }
 
     /// Re-read the same inventory before accepting a choice, never edit the originals.

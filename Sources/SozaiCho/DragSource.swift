@@ -9,6 +9,7 @@ struct DragSource: NSViewRepresentable {
         let original: URL?
         let compact: Bool
         let multiple: Bool
+        var transfer: TransferPlan? = nil
     }
 
     let identity: Identity

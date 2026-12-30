@@ -7,6 +7,7 @@ public enum FolderState: Equatable, Sendable {
 public struct ScanResult: Sendable {
     public let state: FolderState
     public private(set) var items: [Asset]
+    public internal(set) var transferContext: CompanionTransferContext? = nil
 
     public mutating func setRejected(_ value: Bool, id: Int64) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
