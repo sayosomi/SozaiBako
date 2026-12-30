@@ -48,10 +48,10 @@ func materialTrashVisibleSelection() async throws {
     selection.setMultiple(true, in: scan.items)
     selection.selectGroup([voice, picture, hidden])
     let visible = [voice, picture]
-    let request = try #require(MaterialTrashSelection(library: .materials, selection: selection, visible: visible))
+    let request = try #require(TrashSelection(library: .materials, selection: selection, visible: visible))
     #expect(request.targets == [.asset(.materials, voice.id), .asset(.materials, picture.id)])
-    #expect(MaterialTrashSelection(library: .materials, selection: selection, visible: [hidden]) != request)
-    #expect(MaterialTrashSelection(library: .works, selection: selection, visible: visible) == nil)
+    #expect(TrashSelection(library: .materials, selection: selection, visible: [hidden]) != request)
+    #expect(TrashSelection(library: .works, selection: selection, visible: visible) == nil)
     let plan = try await db.prepareTrash(request.targets)
     #expect(request.matchesPlan(plan))
     #expect(plan.canExecute && plan.fileCount == 4 && plan.targets.count == 2)
@@ -222,7 +222,7 @@ func footageTrashRescan() async throws {
     try await db.editUsage(work, action: .use(first.id))
     var selected = AssetSelection()
     selected.select(first.id, in: before.items)
-    let request = try #require(MaterialTrashSelection(library: .footage, selection: selected, visible: before.items))
+    let request = try #require(TrashSelection(library: .footage, selection: selected, visible: before.items))
     let plan = try await db.prepareTrash(request.targets)
     #expect(plan.canExecute && plan.fileCount == 2 && plan.usage.first?.work == work)
     let refresh = try await db.executeTrashAndScan(plan, in: .footage, confirmed: true) { substitute($0, to: destination) }
@@ -264,7 +264,7 @@ func trashMarkerMigration() async throws {
     let item = try #require(try await reopened.scan(.materials).items.first)
     #expect(item.id == id && item.note == "old metadata")
     #expect(try await reopened.trashMarkers().isEmpty)
-    #expect(try Database(file: ledger, readOnly: true).query("PRAGMA user_version") { sqlite3_column_int($0, 0) } == [6])
+    #expect(try Database(file: ledger, readOnly: true).query("PRAGMA user_version") { sqlite3_column_int($0, 0) } == [7])
 }
 
 @Test("移動先の記録保存失敗後も確定済みの移動前記録で再走査・再起動から別原本を保護")
@@ -420,8 +420,8 @@ func trashUncertainMove() async throws {
 }
 
 /// 明示的に有効化した場合だけ、自作の小さい APFS イメージでデバイス番号の変更を検証する。
-@Test("同じ APFS ボリュームの再接続で元の ID を復元し、別ボリュームは拒否")
-func trashRemountedVolumeIdentity() async throws {
+@Test("同じ APFS ボリュームの再接続で元の ID を復元し、別ボリュームは拒否", .serialized, arguments: [Library.materials, .works])
+func trashRemountedVolumeIdentity(_ area: Library) async throws {
     guard ProcessInfo.processInfo.environment["SOZAI_TEST_TRASH_REMOUNT"] == "1" else { return }
     let tmp = TestStorage()
     defer { try? tmp.remove() }
@@ -436,10 +436,12 @@ func trashRemountedVolumeIdentity() async throws {
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
         proc.arguments = args
         proc.standardOutput = FileHandle.nullDevice
-        proc.standardError = FileHandle.nullDevice
+        let errors = Pipe()
+        proc.standardError = errors
         try proc.run()
         proc.waitUntilExit()
-        try #require(proc.terminationStatus == 0)
+        let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        try #require(proc.terminationStatus == 0, "\(args.first ?? ""): \(message)")
     }
     for image in [a,b] {
         try command(["create", "-size", "64m", "-fs", "APFS", "-type", "SPARSE", "-volname", UUID().uuidString, image.path])
@@ -458,14 +460,22 @@ func trashRemountedVolumeIdentity() async throws {
     let destination = mount.appending(path: "substitute", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: library, withIntermediateDirectories: false)
     try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
-    let body = library.appending(path: "a.png")
-    try Data("original".utf8).write(to: body)
+    let body = library.appending(path: area == .works ? "a.mov" : "a.png")
+    if area == .works {
+        // AVFoundation の書き込みハンドルがマウント解除を妨げないよう、試験動画は別領域で生成してからコピー。
+        let video = folder.appending(path: "template.mov")
+        try await makeMovie(video, vertical: false)
+        try FileManager.default.copyItem(at: video, to: body)
+    }
+    else { try Data("original".utf8).write(to: body) }
     var scope = LibraryFolders()
-    try scope.choose(library, for: .materials)
+    try scope.choose(library, for: area)
     let db = try Catalog(locations: tmp.locations)
     try await db.save(scope)
-    let item = try #require(try await db.scan(.materials).items.first)
-    let plan = try await db.prepareTrash([.asset(.materials, item.id)])
+    if area == .works { _ = try await db.saveWork(video: body, info: WorkInfo(video: body)) }
+    let item = try #require(try await db.scan(area).items.first)
+    let target: TrashTarget = area == .works ? .version(work: item.id, version: item.id) : .asset(area, item.id)
+    let plan = try await db.prepareTrash([target])
     let result = try await db.executeTrash(plan, confirmed: true) { substitute($0, to: destination) }
     let receipt = try #require(result.moved.first)
     try detach(mount); mountAttached = false
@@ -477,8 +487,8 @@ func trashRemountedVolumeIdentity() async throws {
     #expect(wrong.volumeUUID != receipt.original.volumeUUID)
     #expect(!receipt.original.samePersistedOriginal(as: wrong))
     let reopened = try Catalog(locations: tmp.locations)
-    #expect(try await reopened.scan(.materials).trashConflicts == [body])
-    #expect(try await reopened.scan(.materials).items.isEmpty)
+    #expect(try await reopened.scan(area).trashConflicts == [body])
+    #expect(try await reopened.scan(area).items.isEmpty)
     try detach(mount); mountAttached = false
     try attach(b, at: filler); fillerAttached = true
     try attach(a, at: mount); mountAttached = true
@@ -491,6 +501,6 @@ func trashRemountedVolumeIdentity() async throws {
     oldRecord.removeValue(forKey: "volumeUUID")
     let withoutUUID = try JSONDecoder().decode(TrashFileIdentity.self, from: JSONSerialization.data(withJSONObject: oldRecord))
     #expect(!withoutUUID.samePersistedOriginal(as: restored))
-    #expect(try await reopened.scan(.materials).items.first?.id == item.id)
+    #expect(try await reopened.scan(area).items.first?.id == item.id)
     #expect(try await reopened.trashMarkers().isEmpty)
 }

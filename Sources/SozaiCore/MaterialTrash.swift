@@ -1,33 +1,81 @@
 import Foundation
 
-/// 一覧の表示中の選択だけを保存する。確認が表示されるまで・確定前に選択が変わったら使い直す。
-public struct MaterialTrashSelection: Equatable, Sendable {
+public enum TrashScope: String, CaseIterable, Equatable, Sendable {
+    case selectedVersion = "選択中の版"
+    case wholeWork = "作品全体"
+}
+
+/// 表示中の選択と版を固定する。作品全体への拡張は利用者の明示操作で新しく確認する。
+public struct TrashSelection: Equatable, Sendable {
     public let library: Library
+    public let scope: TrashScope
     private let entries: [Entry]
 
-    private struct Entry: Equatable, Sendable {
+    private struct Body: Equatable, Sendable {
         let id: Int64
         let file: URL
     }
-
-    public init?(library: Library, selection: AssetSelection, visible: [Asset]) {
-        guard library == .materials || library == .footage else { return nil }
-        let items = selection.items(in: visible)
-        guard !items.isEmpty, items.allSatisfy({ $0.library == library }) else { return nil }
-        self.library = library
-        entries = items.map { Entry(id: $0.id, file: $0.file) }
+    private struct Entry: Equatable, Sendable {
+        let id: Int64
+        let body: URL
+        let active: Body?
+        let versions: [Body]
+        let registered: Bool
     }
 
-    public var targets: [TrashTarget] { entries.map { .asset(library, $0.id) } }
+    public init?(library: Library, selection: AssetSelection, visible: [Asset],
+                 activeVersions: [Int64: Int64] = [:], scope: TrashScope = .selectedVersion) {
+        let items = selection.items(in: visible)
+        guard !items.isEmpty, items.allSatisfy({ $0.library == library }) else { return nil }
+        guard library == .works || scope == .selectedVersion else { return nil }
+        self.library = library
+        self.scope = scope
+        entries = items.map { item in
+            Entry(id: item.id, body: item.file,
+                  active: item.activeVersion(preferred: activeVersions[item.id]).map { Body(id: $0.id, file: $0.video) },
+                  versions: item.versions.map { Body(id: $0.id, file: $0.video) }, registered: item.work != nil)
+        }
+        guard library != .works || entries.allSatisfy({ !$0.registered || $0.active != nil }) else { return nil }
+    }
+
+    public var canChooseWholeWork: Bool { library == .works && entries.contains { $0.registered } }
+
+    public var targets: [TrashTarget] {
+        entries.map { entry in
+            if library != .works { return .asset(library, entry.id) }
+            guard let active = entry.active else { return .candidate(entry.id) }
+            return scope == .wholeWork ? .work(entry.id) : .version(work: entry.id, version: active.id)
+        }
+    }
 
     public func matchesPlan(_ plan: TrashPlan) -> Bool {
         guard plan.targets == targets else { return false }
-        // 保留理由の出たグループも表示するが、別の本体を確認画面に混ぜない。
-        return plan.groups.allSatisfy { group in
-            guard case .asset(let area, let id) = group.target, library == area,
-                  let entry = entries.first(where: { $0.id == id }) else { return false }
-            return group.entries.first(where: { $0.role == .body })?.file == entry.file
-        } && (!plan.canExecute || plan.groups.count == entries.count)
+        // 保留理由の出たグループも表示する。実行可能な場合は本体と版の一覧が完全一致する。
+        var expected: [TrashTarget: URL] = [:]
+        for entry in entries {
+            if library != .works { expected[.asset(library, entry.id)] = entry.body }
+            else if let active = entry.active {
+                for version in scope == .wholeWork ? entry.versions : [active] {
+                    expected[.version(work: entry.id, version: version.id)] = version.file
+                }
+            } else { expected[.candidate(entry.id)] = entry.body }
+        }
+        var seen = Set<TrashTarget>()
+        for group in plan.groups {
+            if case .work(let id) = group.target {
+                guard scope == .wholeWork && entries.contains(where: { $0.id == id && $0.registered }) else { return false }
+                continue
+            }
+            if let body = expected[group.target] {
+                guard group.entries.first(where: { $0.role == .body })?.file == body else { return false }
+                seen.insert(group.target)
+            } else {
+                // 未復元の非表示版も、作品全体の保留理由としてのみ確認画面に出す。
+                guard !plan.canExecute, scope == .wholeWork, case .version(let work, _) = group.target,
+                      entries.contains(where: { $0.id == work && $0.registered }) else { return false }
+            }
+        }
+        return !plan.canExecute || seen == Set(expected.keys)
     }
 }
 
@@ -74,10 +122,9 @@ public extension TrashResult {
     func movedAssetIDs(in plan: TrashPlan) -> Set<Int64> {
         let movedPaths = Set(moved.map { $0.original.file.path })
         return Set(plan.groups.compactMap { group in
-            guard case .asset(_, let id) = group.target,
-                  let body = group.entries.first(where: { $0.role == .body }),
+            guard let body = group.entries.first(where: { $0.role == .body }),
                   movedPaths.contains(body.file.path) else { return nil }
-            return id
+            return group.target.markerAsset
         })
     }
 }

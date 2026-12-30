@@ -1268,21 +1268,19 @@ struct LibraryView: View {
                 let plan = transferPlan()
                 transferHandle(false, plan: plan)
                 transferHandle(true, plan: plan)
-                if model.library != .works {
-                    Menu {
-                        Button("ゴミ箱に入れる…", role: .destructive) {
-                            input.focused = false
-                            panel.details = false
-                            input.transferBreakdown = nil
-                            Task { await model.prepareSelectedTrash() }
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle").frame(width: 25, height: 28)
+                Menu {
+                    Button("ゴミ箱に入れる…", role: .destructive) {
+                        input.focused = false
+                        panel.details = false
+                        input.transferBreakdown = nil
+                        Task { await model.prepareSelectedTrash() }
                     }
-                    .menuStyle(.borderlessButton).fixedSize()
-                    .accessibilityLabel("選択中の原本の操作").help("ゴミ箱に入れる…")
-                    .disabled(!model.canPrepareTrash)
+                } label: {
+                    Image(systemName: "ellipsis.circle").frame(width: 25, height: 28)
                 }
+                .menuStyle(.borderlessButton).fixedSize()
+                .accessibilityLabel("選択中の原本の操作").help("ゴミ箱に入れる…")
+                .disabled(!model.canPrepareTrash)
             }
             Spacer()
             if !panel.compact {

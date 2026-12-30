@@ -8,7 +8,7 @@ public enum TrashTarget: Hashable, Sendable {
     case candidate(Int64)
 }
 
-public enum TrashRole: String, Codable, Equatable, Sendable {
+public enum TrashRole: String, Codable, Hashable, Sendable {
     case body = "本体", txt = "TXT", lab = "LAB", xml = "XML", drt = "DRT"
     case cover = "サムネイル", subtitle = "字幕", related = "関連ファイル"
 
@@ -74,6 +74,7 @@ public struct TrashPlan: Equatable, Sendable {
 
     public var canExecute: Bool { !files.isEmpty && files.count == identities.count && issues.isEmpty }
     public var fileCount: Int { files.count }
+    public func isOutsideManagedFolders(_ file: URL) -> Bool { folders.owner(of: file.path) == nil }
 }
 
 /// 実際に移動された通常ファイルに限る。後続の復元処理は両方の同一性を照合できる。

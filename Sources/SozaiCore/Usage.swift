@@ -53,6 +53,14 @@ extension Catalog {
             try Task.checkCancellation()
             let previous = old[version.id] ?? UsageHistory()
             var history = previous
+            if try pairAwaitingTrashRestore(version) {
+                // 書き出し監視は移動前の確定済み記録を優先する。元の履歴は書き換えない。
+                if history.recorded != nil || !history.automatic.isEmpty {
+                    history.warning = "原本が復元待ちです。前の履歴を表示しています。"
+                    if previous != history { try storeHistory(history, for: version.id) }
+                }
+                continue
+            }
             guard let drt = version.drt else {
                 history.warning = history.pair == nil ? nil : "DRT の関連を解除済みです。前の履歴を表示しています。"
                 if previous != history { try storeHistory(history, for: version.id) }
@@ -76,7 +84,7 @@ extension Catalog {
                 reading = try TimelineReader.read(drt, scope: .outputFrames(info.frames))
             } catch {
                 try Task.checkCancellation()
-                guard try exportRecord(version.id) == record else { continue }
+                guard try exportRecord(version.id) == record, try !pairAwaitingTrashRestore(version) else { continue }
                 history.warning = "動画または DRT を読み取れません。前の履歴は保持されます。"
                 if previous != history { try storeHistory(history, for: version.id) }
                 continue
@@ -85,6 +93,10 @@ extension Catalog {
             guard try exportRecord(version.id) == record, try folders() == scope, pair.unchanged() else { continue }
             try db.execute("BEGIN IMMEDIATE")
             do {
+                guard try !pairAwaitingTrashRestore(version) else {
+                    try db.execute("ROLLBACK")
+                    continue
+                }
                 let retained = sameFiles ? history.automatic.filter { $0.asset != nil } : []
                 let matched = try match(reading, scope: scope, retaining: retained)
                 history.warning = nil

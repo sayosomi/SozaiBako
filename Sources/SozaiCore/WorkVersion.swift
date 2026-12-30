@@ -78,6 +78,7 @@ extension Catalog {
         guard values.isRegularFile == true, values.isSymbolicLink != true else { throw VersionError.invalidTimeline }
         let path = values.canonicalPath ?? file.standardizedFileURL.path
         let result = URL(fileURLWithPath: path, isDirectory: false)
+        guard try trashIdentityAllows(result) else { throw VersionError.invalidTimeline }
         if let area = try folders().owner(of: path), area != .works { throw VersionError.invalidTimeline }
         if let area = try recordedArea(result), area != .works { throw VersionError.invalidTimeline }
         return result

@@ -72,6 +72,7 @@ extension Catalog {
     }
 
     func confirmExport(video: URL, drt: URL?, version: Int64) throws {
+        guard try trashIdentityAllows(video), try drt.map(trashIdentityAllows) ?? true else { throw CatalogError.invalidFile }
         let choice = drt.flatMap { file in
             try? ExportPair(video: ExportStamp(video), timeline: ExportStamp(file), manual: true)
         }
@@ -121,6 +122,7 @@ extension Catalog {
         let inventory = Inventory.read(.works, folders: scope, timelines: true)
         guard inventory.state == .ready else { return result }
         let versions = try rawVersions()
+        let held = Set(try trashMarkers().map { $0.file.path })
         let groups = ExportCandidates.grouped(inventory.files)
         var pending = [ExportPair]()
         for group in groups.values {
@@ -134,6 +136,7 @@ extension Catalog {
                 }
                 continue
             }
+            guard !held.contains(video.path), !held.contains(drt.path) else { result.conflicts.append(drt); continue }
             guard let pair = try? ExportPair(video: ExportStamp(video), timeline: ExportStamp(drt))
             else { result.incomplete.append(drt); continue }
             switch try decision(pair, versions: versions) {
@@ -170,7 +173,8 @@ extension Catalog {
             case .conflict: result.conflicts.append(drt)
             case .process:
                 let current = latest.first { $0.video.path == video.path }
-                result.changed.append(try link(pair, version: current))
+                if let linked = try link(pair, version: current) { result.changed.append(linked) }
+                else { result.conflicts.append(drt) }
             }
         }
         return result
@@ -182,9 +186,14 @@ extension Catalog {
         return ExportCandidates.grouped(inventory.files)[ExportCandidates.key(video)]?.unique(video, drt) == true
     }
 
-    private func link(_ pair: ExportPair, version: WorkVersion?) throws -> Int64 {
+    private func link(_ pair: ExportPair, version: WorkVersion?) throws -> Int64? {
         try db.execute("BEGIN IMMEDIATE")
         do {
+            // 検出の非同期待機とゴミ箱操作が重なっても、確定済みの移動前記録を優先する。
+            guard try trashMarkers(at: pair.video.path).isEmpty, try trashMarkers(at: pair.timeline.path).isEmpty else {
+                try db.execute("ROLLBACK")
+                return nil
+            }
             let id: Int64
             if let version {
                 id = version.id
