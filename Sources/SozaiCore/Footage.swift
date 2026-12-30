@@ -97,7 +97,7 @@ extension Catalog {
         }
         if !changes.isEmpty { try saveTakes(changes, metadataOnly: true) }
         return ScanResult(state: result.state, items: TakeGroup.organize(items).flatMap(\.items),
-                          transferContext: result.transferContext)
+                          transferContext: result.transferContext, trashConflicts: result.trashConflicts)
     }
 
     public func updateGroup(_ ids: [Int64], label: TakeLabel) throws {

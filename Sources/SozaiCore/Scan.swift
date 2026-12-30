@@ -10,6 +10,13 @@ public struct ScanResult: Sendable {
     public internal(set) var transferContext: CompanionTransferContext? = nil
     public internal(set) var workTransferContext: WorkTransferContext? = nil
     var workExportFiles: [URL] = []
+    public internal(set) var trashConflicts: [URL] = []
+
+    /// 原本の移動を確認した行だけを、再走査失敗時の表示から外す。
+    public mutating func removeMovedBodies(_ result: TrashResult, plan: TrashPlan) {
+        let moved = result.movedAssetIDs(in: plan)
+        items.removeAll { moved.contains($0.id) }
+    }
 
     public mutating func setRejected(_ value: Bool, id: Int64) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }

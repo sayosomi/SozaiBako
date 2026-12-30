@@ -117,7 +117,8 @@ extension Catalog {
                    values.isRegularFile == true, values.isSymbolicLink != true,
                    (values.canonicalPath ?? file.standardizedFileURL.path) == path,
                    MediaType(file) != .other, MediaType(file) != .timeline,
-                   (owner == .materials || MediaType(file) == .video), try recordedArea(file) != .works {
+                   (owner == .materials || MediaType(file) == .video), try recordedArea(file) != .works,
+                   try trashIdentityAllows(file) {
                     area = owner
                     id = try register(file, in: owner)
                 }
