@@ -106,9 +106,9 @@ extension Catalog {
     }
 
     @discardableResult
-    public func applyTags(_ edit: TagEdit, to assets: [Asset]) throws -> EditReceipt? {
+    public func applyTags(_ edit: TagEdit, to assets: [Asset], materialGroupClaims: MaterialGroupClaims? = nil) throws -> EditReceipt? {
         let changes = edit.changes(assets)
         guard !changes.isEmpty else { return nil }
-        return try applyInfo(changes)
+        return try applyInfo(changes, materialGroupClaims: materialGroupClaims)
     }
 }

@@ -120,6 +120,19 @@ public struct AssetSelection: Sendable {
         return chosen
     }
 
+    /// 選択の表示行と、操作の対象素材を分ける。折りたたみグループの展開はここだけ。
+    public func operationTargets(from row: Asset? = nil, in visible: [Asset],
+                                 projection: MaterialGroupProjection? = nil, dragging: Bool = false) -> [Asset] {
+        let rows = targets(from: row, in: visible)
+        return projection?.targets(rows, dragging: dragging) ?? rows
+    }
+
+    /// 展開・折りたたみで別の素材へ選択を拡大しない。
+    public mutating func removeRows(_ removed: Set<Int64>, in visible: [Asset]) {
+        let remaining = items(in: visible).filter { !removed.contains($0.id) }
+        selectGroup(remaining)
+    }
+
     public func files(from row: Asset?, in visible: [Asset]) -> [URL] {
         targets(from: row, in: visible).map(\.file)
     }

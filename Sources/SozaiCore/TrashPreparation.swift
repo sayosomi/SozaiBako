@@ -46,14 +46,14 @@ private func referencePath(_ file: URL) -> String {
 
 extension Catalog {
     /// 台帳を更新せず、現在の組・共有・原本の同一性を確認画面用に採取する。
-    public func prepareTrash(_ requests: [TrashTarget]) throws -> TrashPlan {
+    public func prepareTrash(_ requests: [TrashTarget], materialGroupClaims: MaterialGroupClaims? = nil) throws -> TrashPlan {
         try db.execute("BEGIN")
         defer { try? db.execute("ROLLBACK") }
         var references = Set<TrashOwnershipReference>()
-        return try buildTrashPlan(requests, references: &references)
+        return try buildTrashPlan(requests, references: &references, materialGroupClaims: materialGroupClaims)
     }
 
-    func buildTrashPlan(_ requests: [TrashTarget], references: inout Set<TrashOwnershipReference>, ignoringIntent: String? = nil) throws -> TrashPlan {
+    func buildTrashPlan(_ requests: [TrashTarget], references: inout Set<TrashOwnershipReference>, ignoringIntent: String? = nil, materialGroupClaims: MaterialGroupClaims? = nil) throws -> TrashPlan {
         let scope = try folders()
         let assets = try Library.allCases.flatMap { try self.assets(in: $0) }
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.id, $0) })
@@ -67,6 +67,9 @@ extension Catalog {
         let targets = requests.filter { seen.insert($0).inserted }
         var groupedTargets = Set<TrashTarget>()
         var groups: [TrashGroup] = [], issues: [TrashIssue] = []
+        if let materialGroupClaims, try currentMaterialGroupClaims(materialGroupClaims, ignoringIntent: ignoringIntent) != materialGroupClaims {
+            issues.append(TrashIssue(nil, "素材グループの所属が変わりました。選び直してください。"))
+        }
         func append(_ group: TrashGroup) {
             if groupedTargets.insert(group.target).inserted { groups.append(group) }
         }
@@ -292,7 +295,7 @@ extension Catalog {
             } else { issues.append(TrashIssue(file, "周囲の候補を確認できません。")) }
         }
         return TrashPlan(authority: trashAuthority, folders: scope, targets: targets, groups: groups, files: files,
-                         issues: issues, usage: usage, sharing: sharing, identities: identities, neighborhoods: neighborhoods)
+                         issues: issues, usage: usage, sharing: sharing, identities: identities, neighborhoods: neighborhoods, materialGroupClaims: materialGroupClaims)
     }
 }
 

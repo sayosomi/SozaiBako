@@ -268,6 +268,7 @@ extension Catalog {
             throw CompanionError.invalidSelection
         }
         let snapshot = try inventory(library, companionEdit: CompanionEdit(id: id, role: role, choice: choice))
-        return try addingAppearances(library == .footage ? try await prepareTakes(snapshot) : snapshot)
+        let result = try addingAppearances(library == .footage ? try await prepareTakes(snapshot) : snapshot)
+        return library == .materials ? try withMaterialGroups(result) : result
     }
 }

@@ -153,7 +153,7 @@ public actor Catalog {
                 ALTER TABLE assets ADD COLUMN acquired TEXT NOT NULL DEFAULT '';
                 PRAGMA user_version = 3;
                 """)
-        case 3, 4, 5, 6, 7, 8, 9: break
+        case 3, 4, 5, 6, 7, 8, 9, 10: break
         default: throw CatalogError.unsupportedVersion
         }
         if version == 4 {
@@ -237,7 +237,9 @@ public actor Catalog {
                 singleton INTEGER PRIMARY KEY CHECK(singleton=1), operation TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS posting_metadata (asset INTEGER PRIMARY KEY REFERENCES assets(id), info TEXT NOT NULL);
-            PRAGMA user_version = 9;
+            CREATE TABLE IF NOT EXISTS material_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, representative INTEGER NOT NULL REFERENCES assets(id));
+            CREATE TABLE IF NOT EXISTS material_group_members (asset INTEGER PRIMARY KEY REFERENCES assets(id), group_id TEXT NOT NULL REFERENCES material_groups(id), position INTEGER NOT NULL, UNIQUE(group_id,position));
+            PRAGMA user_version = 10;
             INSERT OR IGNORE INTO versions(id,work) SELECT id,id FROM works;
             """)
         if version == 6 {
@@ -370,7 +372,8 @@ extension Catalog {
         let snapshot = try inventory(library)
         if library == .works { return try workList(snapshot) }
         let source = library == .footage && analyzeFootage ? try await prepareTakes(snapshot) : snapshot
-        return try addingAppearances(source)
+        let result = try addingAppearances(source)
+        return library == .materials ? try withMaterialGroups(result) : result
     }
 
     func inventory(_ library: Library, companionEdit: CompanionEdit? = nil) throws -> ScanResult {

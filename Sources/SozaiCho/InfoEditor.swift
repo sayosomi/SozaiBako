@@ -48,11 +48,13 @@ final class InfoSession: ObservableObject, Identifiable {
     let focus: AssetField?
     let focusPosting: Bool
     let publication: PublicationCheck?
+    let materialGroupClaims: MaterialGroupClaims?
 
-    init(_ assets: [Asset], focus: AssetField, focusPosting: Bool = false, publication: PublicationCheck? = nil) {
+    init(_ assets: [Asset], focus: AssetField, focusPosting: Bool = false, publication: PublicationCheck? = nil, materialGroupClaims: MaterialGroupClaims? = nil) {
         self.assets = assets
         self.focusPosting = focusPosting
         self.publication = publication
+        self.materialGroupClaims = materialGroupClaims
         draft = InfoDraft(assets)
         shoot = assets.allSatisfy { $0.library == .footage }
         self.focus = assets.count == 1 ? (shoot ? .note : focus) : nil

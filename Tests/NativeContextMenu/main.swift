@@ -69,5 +69,38 @@ struct NativeContextMenuCheck {
         let attachment = FileMenuPresentation(title: "voice.txt", actions: FileContextAction.fileActions) { invoked.append($0) }
         precondition(attachment.nativeMenu().items.dropFirst().map(\.title) == FileContextAction.fileActions.map(\.rawValue))
         print("PASS detail attachment menu contains file actions only")
+        let root = FileManager.default.temporaryDirectory.appending(path: "sozai-native-group-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let materials = root.appending(path: "materials", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: materials, withIntermediateDirectories: true)
+        for filename in ["representative.png", "second.jpg"] {
+            try Data("synthetic".utf8).write(to: materials.appending(path: filename))
+        }
+        let db = try Catalog(locations: StorageLocations(supportRoot: root, cacheRoot: root))
+        var folders = LibraryFolders(); try folders.choose(materials, for: .materials); try await db.save(folders)
+        let scan = try await db.scan(.materials)
+        let rows = MaterialGroupProjection(items: scan.items, groups: scan.materialGroups, query: LibraryQuery())
+        var selection = AssetSelection(); selection.setMultiple(true, in: rows.rows); selection.selectGroup(rows.rows)
+        let request = BodyFileContext(library: .materials, selection: selection, visible: rows.rows, projection: rows)!
+        precondition(request.actions.contains(.createGroup))
+        var groupedActions: [FileContextAction] = []
+        let groupMenu = FileMenuPresentation(title: request.title, actions: request.actions) { groupedActions.append($0) }.nativeMenu()
+        let create = groupMenu.items.first { $0.title == FileContextAction.createGroup.rawValue }!
+        precondition(groupedActions.isEmpty && NSApp.sendAction(create.action!, to: create.target, from: create))
+        await Task.yield()
+        precondition(groupedActions == [.createGroup])
+        _ = try await db.createMaterialGroup(members: scan.items.map(\.id), representative: scan.items[0].id)
+        let groupedScan = try await db.scan(.materials)
+        let grouped = MaterialGroupProjection(items: groupedScan.items, groups: groupedScan.materialGroups, query: LibraryQuery())
+        selection.selectGroup(grouped.rows)
+        let selectedGroup = BodyFileContext(library: .materials, selection: selection, visible: grouped.rows, projection: grouped)!
+        precondition(selectedGroup.entries.count == 2 && !selectedGroup.actions.contains(.createGroup) && selectedGroup.actions.contains(.manageGroup))
+        let groupActions = FileMenuPresentation(title: selectedGroup.title, actions: selectedGroup.actions) { groupedActions.append($0) }.nativeMenu()
+        let edit = groupActions.items.first { $0.title == FileContextAction.manageGroup.rawValue }!
+        precondition(NSApp.sendAction(edit.action!, to: edit.target, from: edit))
+        await Task.yield()
+        precondition(groupedActions == [.createGroup, .manageGroup])
+        print("PASS native grouping menus route exact selected create/manage commands without duplicate membership")
+
     }
 }

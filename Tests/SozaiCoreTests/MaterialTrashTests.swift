@@ -264,7 +264,7 @@ func trashMarkerMigration() async throws {
     let item = try #require(try await reopened.scan(.materials).items.first)
     #expect(item.id == id && item.note == "old metadata")
     #expect(try await reopened.trashMarkers().isEmpty)
-    #expect(try Database(file: ledger, readOnly: true).query("PRAGMA user_version") { sqlite3_column_int($0, 0) } == [9])
+    #expect(try Database(file: ledger, readOnly: true).query("PRAGMA user_version") { sqlite3_column_int($0, 0) } == [10])
 }
 
 @Test("移動先の記録保存失敗後も確定済みの移動前記録で再走査・再起動から別原本を保護")
