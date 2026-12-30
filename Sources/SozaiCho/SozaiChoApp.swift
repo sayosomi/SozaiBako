@@ -438,7 +438,16 @@ final class LibraryModel: ObservableObject {
 
     private func updateSelection() {
         chosen = selection.items(in: visible)
+        preview.keepOnly(selected.map(original))
         dragFailed = false
+    }
+
+    func activateRow(_ id: Int64, compact: Bool, extend: Bool = false, toggle: Bool = false) {
+        guard visible.contains(where: { $0.id == id }) else { return }
+        var next = selection
+        preview.activateRow(id, in: visible, selection: &next, compact: compact, extend: extend,
+                            toggle: toggle, original: original)
+        selection = next
     }
 
     func toggleRejected() async {
@@ -481,6 +490,7 @@ final class LibraryModel: ObservableObject {
     func switchTo(_ next: Library, following: Bool = false) async {
         guard !busy else { return }
         if !following { trail.removeAll() }
+        if library != next { preview.stop() }
         library = next
         intakeNotice = nil
         selection = AssetSelection()

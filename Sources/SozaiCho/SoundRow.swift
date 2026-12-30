@@ -25,6 +25,7 @@ struct SoundRow: View {
     @ObservedObject var preview: PreviewPlayer
     let revision: Int
     let drag: DragSource
+    let activate: () -> Void
     let select: () -> Void
     @StateObject private var state = WaveState()
 
@@ -44,7 +45,7 @@ struct SoundRow: View {
                     .contentShape(Rectangle())
             }
             .accessibilityLabel((playing ? "一時停止 " : "試聴 ") + item.file.lastPathComponent)
-            Button(action: select) {
+            Button(action: activate) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }

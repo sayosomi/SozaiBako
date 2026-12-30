@@ -53,7 +53,19 @@ public final class PreviewPlayer: ObservableObject {
     }
 
     public func keepOnly(_ selection: URL?) {
-        if file != selection || (failed != nil && failed != selection) { stop() }
+        if let target = file ?? failed, target != selection { stop() }
+    }
+
+    /// 一覧のクリック確定時だけ選択・再生をまとめて更新する。
+    public func activateRow(_ id: Int64, in visible: [Asset], selection: inout AssetSelection,
+                            compact: Bool, extend: Bool = false, toggle: Bool = false,
+                            original: (Asset) -> URL) {
+        guard visible.contains(where: { $0.id == id }) else { return }
+        let target = selection.activate(id, in: visible, compact: compact, extend: extend, toggle: toggle,
+                                        original: original)
+        keepOnly(selection.primary(in: selection.items(in: visible)).map(original))
+        if let target { self.toggle(target) }
+        else if compact && (extend || toggle) { stop() }
     }
 
     public func stop() {

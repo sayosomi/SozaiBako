@@ -3,6 +3,14 @@ import SwiftUI
 
 /// SwiftUI のボタンに重ね、クリックと外部へのドラッグをマウス移動量で区別する。
 struct DragSource: NSViewRepresentable {
+    struct Identity: Equatable {
+        let library: Library
+        let asset: Int64?
+        let original: URL?
+        let compact: Bool
+    }
+
+    let identity: Identity
     let files: () -> [URL]
     let failure: () -> Void
     var scrub: ((Double?) -> Void)?
@@ -12,14 +20,20 @@ struct DragSource: NSViewRepresentable {
 
     func updateNSView(_ view: FileDragView, context: Context) {
         let changed = (view.source?.scrub != nil) != (scrub != nil)
-        view.source = self
+        view.updateSource(self)
         if changed { view.updateTrackingAreas() }
     }
 }
 
 final class FileDragView: NSView, NSDraggingSource {
-    var source: DragSource?
-    private var start: CGPoint?
+    private(set) var source: DragSource?
+    private var gesture = RowPointerGesture()
+
+    func updateSource(_ next: DragSource) {
+        // 表示行・版・モードが押下後に変わったら以前の操作を確定しない。
+        if source?.identity != next.identity { gesture.cancel() }
+        source = next
+    }
 
     private var tracking: NSTrackingArea?
     override func updateTrackingAreas() {
@@ -44,22 +58,27 @@ final class FileDragView: NSView, NSDraggingSource {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        point(event)
-        start = event.locationInWindow
+        let primary = event.buttonNumber == 0 && !event.modifierFlags.contains(.control)
+        gesture.press(at: event.locationInWindow, primary: primary)
+        if primary { point(event) }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        gesture.cancel()
+        super.rightMouseDown(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard start != nil else { return }
-        start = nil
-        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        let primary = event.buttonNumber == 0 && !event.modifierFlags.contains(.control)
+        if gesture.release(at: event.locationInWindow, inside: inside, primary: primary) {
             source?.click(event.modifierFlags)
         }
     }
 
     override func mouseDragged(with event: NSEvent) {
         let p = event.locationInWindow
-        guard let from = start, hypot(p.x - from.x, p.y - from.y) >= 3, let source else { return }
-        start = nil
+        guard gesture.drag(to: p), let source else { return }
         source.scrub?(nil)
         let urls = source.files()
         let payload = OriginalFiles.writers(for: urls)
@@ -75,6 +94,12 @@ final class FileDragView: NSView, NSDraggingSource {
             return item
         }
         beginDraggingSession(with: items, event: event, source: self)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint,
+                         operation: NSDragOperation) {
+        gesture.cancel()
+        source?.scrub?(nil)
     }
 
     func draggingSession(_ session: NSDraggingSession,

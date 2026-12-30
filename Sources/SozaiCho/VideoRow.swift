@@ -47,22 +47,32 @@ struct VideoRow: View {
     @ObservedObject var preview: PreviewPlayer
     let revision: Int
     let drag: DragSource
+    let compact: Bool
+    let activate: () -> Void
     let select: () -> Void
     @StateObject private var state = PosterState()
 
     private var showing: Bool { preview.file == item.file }
     private var playing: Bool { showing && preview.playing }
 
+    private var playbackSurface: some View {
+        PlaybackSurface(player: preview.player)
+            .frame(maxWidth: .infinity).frame(height: 188)
+            .background(Color.black).clipShape(RoundedRectangle(cornerRadius: 8))
+            .allowsHitTesting(false)
+    }
+
     var body: some View {
         VStack(spacing: 8) {
             if showing {
-                PlaybackSurface(player: preview.player)
-                    .frame(maxWidth: .infinity).frame(height: 188)
-                    .background(Color.black).clipShape(RoundedRectangle(cornerRadius: 8))
-                    .allowsHitTesting(false)
+                if compact {
+                    Button(action: activate) { playbackSurface }
+                        .accessibilityLabel(item.rowTitle + " を再生・一時停止")
+                        .overlay { drag }
+                } else { playbackSurface }
             }
             HStack(spacing: 10) {
-                Button(action: select) {
+                Button(action: activate) {
                     HStack(spacing: 12) {
                         if !showing {
                             colors.raised.frame(width: 94, height: 56)
