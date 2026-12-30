@@ -266,3 +266,47 @@ func footageCompanionMigration() async throws {
     #expect(try xml(recoveredTake).file == nil)
     #expect(try await recovered.scan(.materials).items.first?.companions.first { $0.role == .txt }?.choice == .excluded)
 }
+
+@Test("素材・撮影フォルダの祖先がリンクに置換されたら既存の項目と関連を保ち、復帰後に元の組を扱う",
+      arguments: [Library.footage, .materials])
+func footageAncestorLink(_ library: Library) async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let role: CompanionRole = library == .footage ? .xml : .txt
+    let bodyExtension = library == .footage ? "MP4" : "WAV"
+    let body = try tmp.file("parent/footage/A001." + bodyExtension)
+    let companion = try tmp.file("parent/footage/A001." + role.label)
+    let a = body.deletingLastPathComponent()
+    let parent = a.deletingLastPathComponent()
+    let away = tmp.root.appending(path: "away", directoryHint: .isDirectory)
+    let substitute = try tmp.file("unrelated/footage/different." + bodyExtension)
+    _ = try tmp.file("unrelated/footage/different." + role.label)
+    var scope = LibraryFolders()
+    try scope.choose(a, for: library)
+    let db = try Catalog(locations: tmp.locations)
+    try await db.save(scope)
+    let initial = try await db.scan(library, analyzeFootage: false)
+    let shown = try #require(initial.items.first)
+    #expect(initial.state == .ready && initial.items.count == 1)
+    #expect(shown.companions.first { $0.role == role }?.file?.lastPathComponent == companion.lastPathComponent)
+    try FileManager.default.moveItem(at: parent, to: away)
+    try FileManager.default.createSymbolicLink(at: parent, withDestinationURL: substitute.deletingLastPathComponent().deletingLastPathComponent())
+
+    let linked = try await db.scan(library, analyzeFootage: false)
+    #expect(linked.state == .unreadable)
+    #expect(linked.items.map(\.id) == [shown.id])
+    #expect(linked.items.first?.companions == shown.companions)
+    #expect(try await db.assets(in: library).map(\.id) == [shown.id])
+    await #expect(throws: CompanionError.unavailable) {
+        try await db.setCompanion(id: shown.id, in: library, role: role, choice: .excluded)
+    }
+    #expect(try await db.currentCompanion(for: shown, role: role) == nil)
+    try FileManager.default.removeItem(at: parent)
+    try FileManager.default.moveItem(at: away, to: parent)
+    let restored = try await db.scan(library, analyzeFootage: false)
+    #expect(restored.state == .ready)
+    #expect(restored.items == initial.items)
+    #expect(try await db.currentCompanion(for: shown, role: role) == shown.companions.first { $0.role == role }?.file)
+    #expect(try Data(contentsOf: companion) == Data("original".utf8))
+    #expect(try Data(contentsOf: substitute) == Data("original".utf8))
+}
