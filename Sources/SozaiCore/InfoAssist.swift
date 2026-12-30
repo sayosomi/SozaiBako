@@ -69,9 +69,18 @@ extension Catalog {
         return recent
     }
 
-    public func applyInfo(_ changes: [AssetChange]) throws -> EditReceipt? {
-        guard !changes.isEmpty else { return nil }
-        try atomicEdit { try writeChanges(changes) }
-        return EditReceipt(changes: changes)
+    public func applyInfo(_ changes: [AssetChange], posting: [PostingChange] = [],
+                          publication: PublicationCheck? = nil) throws -> EditReceipt? {
+        guard !changes.isEmpty || posting.contains(where: { !$0.patch.isEmpty }) else { return nil }
+        var receipts = [PostingReceipt]()
+        try atomicEdit {
+            if let publication {
+                let ids = Set(changes.map { $0.asset.id } + posting.map { $0.asset.id })
+                _ = try postingEditAssets(publication, ids: ids)
+            }
+            try writeChanges(changes)
+            receipts = try writePosting(posting)
+        }
+        return EditReceipt(changes: changes, posting: receipts)
     }
 }

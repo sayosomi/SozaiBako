@@ -190,7 +190,6 @@ final class LibraryModel: ObservableObject {
     @Published var appearances: AppearanceSession?
     @Published var groupSession: GroupSession?
     @Published var workSession: WorkSession?
-    @Published var licenseTarget: LicenseTarget?
     @Published var reviewing = false
     @Published var destination = Platform.youtube
     @Published var historyWork: Int64?
@@ -340,13 +339,13 @@ final class LibraryModel: ObservableObject {
         await reload()
     }
 
-    func editInfo(focus: AssetField = .title) {
+    func editInfo(focus: AssetField = .title, focusPosting: Bool = false) {
         guard !busy, !chosen.isEmpty else { return }
         preview.stop()
         if focus == .tags {
             tags = TagSession(chosen, among: items)
         } else {
-            info = InfoSession(chosen, focus: focus)
+            info = InfoSession(chosen, focus: focus, focusPosting: focusPosting)
         }
     }
 
@@ -394,18 +393,24 @@ final class LibraryModel: ObservableObject {
         }
     }
 
-    func saveInfo(_ session: InfoSession) async {
-        guard session === info, !busy, let catalog else { return }
+    func saveInfo(_ session: InfoSession, onClose: (() -> Void)? = nil) async {
+        guard (session === info || onClose != nil), !busy, let catalog else { return }
         session.saving = true
         busy = true
         defer { busy = false; session.saving = false }
         do {
             let changes = session.changes
-            if let receipt = try await catalog.applyInfo(changes), !session.shoot {
+            if let receipt = try await catalog.applyInfo(changes, posting: session.postingChanges, publication: session.publication), !session.shoot {
                 remember(receipt, "\(receipt.count) 件の素材情報を変更")
                 if changes.contains(where: { $0.fields[.tags] != nil }) { repeated = TagEdit() }
             }
-            info = nil
+            if let onClose { onClose() } else { info = nil }
+        } catch PostError.stale {
+            session.error = "使用素材または版が変わりました。キャンセルして改めて選択してください。"
+            return
+        } catch PostingError.id {
+            session.error = "ニコニコ作品IDは空白やカンマを含まない1件のIDを入力してください。"
+            return
         } catch InfoError.source {
             session.error = "認証情報を含まない公開ページの URL を入力してください。"
             return
@@ -972,14 +977,10 @@ final class LibraryModel: ObservableObject {
             session.error = "配布元・規約には認証情報のない公開ページの URL を入力してください。"
         } catch InfoError.date {
             session.error = "入手日は 2026-04-01 の形式で入力してください。"
-        } catch LicenseError.duplicateSet {
-            session.error = "同名のセットに別の出典や条件があります。別の名前にしてください。"
-        } catch LicenseError.invalidSet {
-            session.error = "配布セット名を入力してください。"
-        } catch RegistrationError.assigned {
-            session.error = "すでにセットに所属する素材があります。セットをオフにするか、対象から外してください。"
+        } catch PostingError.id {
+            session.error = "ニコニコ作品IDは空白やカンマを含まない1件のIDを入力してください。"
         } catch RegistrationError.empty {
-            session.error = "配布元、作者、タグ、メモ、規約のいずれかを入力してください。"
+            session.error = "配布元、作者、タグ、メモ、投稿用情報のいずれかを入力してください。"
         } catch {
             session.error = "登録できませんでした。最新の登録待ちを確認してください。"
         }

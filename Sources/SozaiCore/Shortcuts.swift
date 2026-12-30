@@ -33,6 +33,8 @@ public enum KeyAction: String, Codable, CaseIterable, Sendable {
     case left = "左へ", right = "右へ", up = "上へ", down = "下へ"
     case extendLeft = "左へ範囲選択", extendRight = "右へ範囲選択", extendUp = "上へ範囲選択", extendDown = "下へ範囲選択"
 
+    public var label: String { self == .materialLicense ? "素材の投稿用情報" : rawValue }
+
     public var initial: KeyBinding {
         switch self {
         case .call: KeyBinding(.position(49), [.control, .option])

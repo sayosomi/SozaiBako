@@ -28,7 +28,8 @@ extension AssetField {
 final class InfoSession: ObservableObject, Identifiable {
     let assets: [Asset]
     @Published var draft: InfoDraft
-    @Published var replace = false
+    @Published var replace = true
+    @Published var posting = PostingPatch()
     @Published var blanks = [AssetField: String]()
     @Published var recent: [SourcePair] = []
 
@@ -36,17 +37,24 @@ final class InfoSession: ObservableObject, Identifiable {
         let fill = assets.count > 1 && !replace
         return InfoAssist.changes(assets, fields: fill ? blanks : draft.changes, filling: fill)
     }
+    var postingChanges: [PostingChange] {
+        posting.isEmpty ? [] : assets.map { PostingChange(asset: $0, patch: posting) }
+    }
     @Published var error: String?
     @Published var saving = false
     let heading: String
     let shoot: Bool
 
     let focus: AssetField?
+    let focusPosting: Bool
+    let publication: PublicationCheck?
 
-    init(_ assets: [Asset], focus: AssetField) {
+    init(_ assets: [Asset], focus: AssetField, focusPosting: Bool = false, publication: PublicationCheck? = nil) {
         self.assets = assets
+        self.focusPosting = focusPosting
+        self.publication = publication
         draft = InfoDraft(assets)
-        shoot = assets.first?.library == .footage
+        shoot = assets.allSatisfy { $0.library == .footage }
         self.focus = assets.count == 1 ? (shoot ? .note : focus) : nil
         heading = assets.count == 1 ? assets[0].file.lastPathComponent : "\(assets.count) 件の素材を一括編集"
     }
@@ -56,13 +64,15 @@ struct InfoEditor: View {
     @ObservedObject var session: InfoSession
     @ObservedObject var model: LibraryModel
     @FocusState private var focused: AssetField?
+    @FocusState private var postingFocused: Bool
+    var onClose: (() -> Void)? = nil
     private var bulk: Bool { session.draft.ids.count > 1 }
 
-    private var canSave: Bool { !model.busy && !session.saving && !session.changes.isEmpty }
+    private var canSave: Bool { !model.busy && !session.saving && (!session.changes.isEmpty || !session.postingChanges.isEmpty) }
 
     private func save() {
         guard canSave else { return }
-        Task { await model.saveInfo(session) }
+        Task { await model.saveInfo(session, onClose: onClose) }
     }
 
     var body: some View {
@@ -77,27 +87,35 @@ struct InfoEditor: View {
             if bulk && session.replace {
                 Text("チェックした項目をすべて同じ内容に置き換えます。空欄は消去になります。")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                ForEach(AssetField.allCases, id: \.self) { row($0) }
+                ForEach([AssetField.title, .tags, .author, .source, .acquired], id: \.self) { row($0) }
+                PostingFields(patch: $session.posting, assets: session.assets, focused: $postingFocused)
+                row(.note)
             } else {
-                InfoFields(values: bulk ? $session.blanks : $session.draft.fields, recent: session.recent,
+                InfoFields(values: bulk ? $session.blanks : $session.draft.fields, posting: $session.posting, postingFocus: $postingFocused, recent: session.recent,
                            assets: session.assets, filling: bulk, focused: $focused)
             }
             if let error = session.error { Text(error).foregroundStyle(.red) }
             HStack {
-                if bulk { Text("\(session.changes.count) 件を変更").foregroundStyle(.secondary) }
+                if bulk { Text("\(Set(session.changes.map { $0.asset.id } + session.postingChanges.map { $0.asset.id }).count) 件を変更").foregroundStyle(.secondary) }
                 Spacer()
-                Button("キャンセル") { model.info = nil }.keyboardShortcut(.cancelAction)
+                Button("キャンセル") { if let onClose { onClose() } else { model.info = nil } }.keyboardShortcut(.cancelAction)
                 Button("保存", action: save)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canSave)
             }
         }
-        .onAppear { focused = session.focus }
+        .onAppear { if session.focusPosting { postingFocused = true } else { focused = session.focus } }
         .task {
-            if !session.shoot { session.recent = (try? await model.catalog?.recentSources(in: model.items)) ?? [] }
+            if !session.shoot, let catalog = model.catalog {
+                if session.publication != nil {
+                    if let materials = try? await catalog.assets(in: .materials) {
+                        session.recent = (try? await catalog.recentSources(in: materials)) ?? []
+                    }
+                } else { session.recent = (try? await catalog.recentSources(in: model.items)) ?? [] }
+            }
         }
         .onKeyPress(keys: [.return], phases: .down) { press in
-            guard !session.replace, !session.shoot, press.modifiers == .command else { return .ignored }
+            guard !session.shoot, press.modifiers == .command else { return .ignored }
             save()
             return .handled
         }

@@ -10,7 +10,7 @@ struct ShortcutMenu: Commands {
                 .disabled(keys.editing)
             Divider()
             ForEach(KeyAction.allCases, id: \.self) { action in
-                Button(keys.help(action.rawValue, action)) {
+                Button(keys.help(action.label, action)) {
                     keys.actions.send(action)
                 }
                 .disabled(keys.editing || keys.disabledDetails.contains(action))
@@ -63,11 +63,11 @@ struct ShortcutEditor: View {
         }, set: { keys.usePosition(action, enabled: $0) })
         return VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(action.rawValue).frame(maxWidth: .infinity, alignment: .leading)
+                Text(action.label).frame(maxWidth: .infinity, alignment: .leading)
                 Button { keys.record(recording ? nil : action) } label: {
                     Text(recording ? "入力待ち…" : label).frame(width: 92)
                 }
-                .accessibilityLabel(action.rawValue + " " + label + " を変更")
+                .accessibilityLabel(action.label + " " + label + " を変更")
                 Picker("基準", selection: byPosition) {
                     Text("文字").tag(false)
                     Text("位置").tag(true)

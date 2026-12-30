@@ -125,7 +125,7 @@ final class KeyController: NSObject, ObservableObject {
 
     var warning: String? {
         let blocked = KeyAction.allCases.filter { issue($0) != nil }
-        return blocked.isEmpty ? nil : "キー設定を確認してください（" + blocked.map(\.rawValue).joined(separator: "・") + "）"
+        return blocked.isEmpty ? nil : "キー設定を確認してください（" + blocked.map(\.label).joined(separator: "・") + "）"
     }
 
     func listAction(_ event: NSEvent) -> KeyAction? {
@@ -153,7 +153,7 @@ final class KeyController: NSObject, ObservableObject {
         var changed = config
         changed.bindings[action] = value
         if let problem = changed.conflict(action, layout: layout) {
-            message = action.rawValue + "　" + problem
+            message = action.label + "　" + problem
             return
         }
         save(changed)

@@ -39,6 +39,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public internal(set) var take: TakeInfo? = nil
     public internal(set) var work: WorkInfo? = nil
     public internal(set) var versions: [WorkVersion] = []
+    public internal(set) var posting = PostingInfo.empty
     public internal(set) var reviewState = ReviewState.unknown
     public internal(set) var appearances: [AppearanceInWork] = []
     public var displayName: String { work?.name ?? (title.isEmpty ? file.deletingPathExtension().lastPathComponent : title) }
@@ -152,7 +153,7 @@ public actor Catalog {
                 ALTER TABLE assets ADD COLUMN acquired TEXT NOT NULL DEFAULT '';
                 PRAGMA user_version = 3;
                 """)
-        case 3, 4, 5, 6, 7, 8: break
+        case 3, 4, 5, 6, 7, 8, 9: break
         default: throw CatalogError.unsupportedVersion
         }
         if version == 4 {
@@ -235,7 +236,8 @@ public actor Catalog {
             CREATE TABLE IF NOT EXISTS trash_last_attempt (
                 singleton INTEGER PRIMARY KEY CHECK(singleton=1), operation TEXT NOT NULL
             );
-            PRAGMA user_version = 8;
+            CREATE TABLE IF NOT EXISTS posting_metadata (asset INTEGER PRIMARY KEY REFERENCES assets(id), info TEXT NOT NULL);
+            PRAGMA user_version = 9;
             INSERT OR IGNORE INTO versions(id,work) SELECT id,id FROM works;
             """)
         if version == 6 {
@@ -336,7 +338,7 @@ public actor Catalog {
     }
 
     public func assets(in library: Library) throws -> [Asset] {
-        let items = try db.query("SELECT id, path, source, note, favorite, title, tags, author, acquired FROM assets WHERE area=? ORDER BY id",
+        var items = try db.query("SELECT id, path, source, note, favorite, title, tags, author, acquired FROM assets WHERE area=? ORDER BY id",
                      [library.rawValue]) { row in
             func text(_ column: Int32) throws -> String {
                 guard let bytes = sqlite3_column_text(row, column) else { throw CatalogError.invalidRow }
@@ -348,6 +350,10 @@ public actor Catalog {
                              file: file, filename: file.lastPathComponent, media: MediaType(file),
                              source: text(2), note: text(3), favorite: sqlite3_column_int(row, 4) != 0,
                              title: text(5), tags: text(6), author: text(7), acquired: text(8))
+        }
+        if library != .works {
+            let book = try licenses(), overrides = try postingOverrides()
+            for index in items.indices { items[index].posting = postingInfo(items[index].id, book: book, overrides: overrides) }
         }
         guard let policy = CompanionPolicy(library: library) else { return items }
         let related = try withCompanions(items, policy: policy)

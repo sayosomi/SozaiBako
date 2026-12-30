@@ -45,6 +45,7 @@ public enum RegistrationError: Error { case empty, assigned, outdated }
 public struct Registration: Sendable {
     public var fields: [AssetField: String] = [.acquired: InfoAssist.day(0)]
     public var tags = [String]()
+    public var posting = PostingPatch()
     public var grouped = false
     public var name = ""
     public var sameURL = false
@@ -69,7 +70,7 @@ public struct Registration: Sendable {
         _ = try AssetField.acquired.normalized(fields[.acquired] ?? "")
         if grouped && sameURL && source.isEmpty { throw InfoError.source }
         let hasTerms = grouped && !(terms + (sameURL ? "" : termsURL)).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        guard !items.isEmpty, !source.isEmpty || !author.isEmpty || !tags.isEmpty || !memo.isEmpty || hasTerms ||
+        guard !items.isEmpty, !source.isEmpty || !author.isEmpty || !tags.isEmpty || !memo.isEmpty || hasTerms || !posting.isEmpty ||
             items.allSatisfy({ !$0.tags.isEmpty || !$0.source.isEmpty || !$0.author.isEmpty || !$0.note.isEmpty })
         else { throw RegistrationError.empty }
         return items.compactMap { item in
@@ -117,6 +118,7 @@ extension Catalog {
     /// 登録待ち・個別の情報・配布セットを一度に確定。既存の個別条件には触れない。
     public func registerBatch(_ form: Registration, items: [Asset]) throws -> EditReceipt {
         var changes = [AssetChange]()
+        var postingReceipts = [PostingReceipt]()
         let group = form.grouped ? form.name.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         var created = false
         var revision: UUID?
@@ -125,6 +127,7 @@ extension Catalog {
             try markPending(items, pending: false)
             changes = try form.changes(items)
             try writeChanges(changes)
+            postingReceipts = try writePosting(items.map { PostingChange(asset: $0, patch: form.posting) })
             if let group {
                 guard !group.isEmpty, !group.contains("\0") else { throw LicenseError.invalidSet }
                 let book = try licenses()
@@ -157,7 +160,7 @@ extension Catalog {
             }
         }
         let registration = RegistrationReceipt(items: items, group: group, revision: revision, created: created)
-        return EditReceipt(changes: changes, registration: registration)
+        return EditReceipt(changes: changes, registration: registration, posting: postingReceipts)
     }
 
     func undoRegistration(_ receipt: RegistrationReceipt) throws {

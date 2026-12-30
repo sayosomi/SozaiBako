@@ -20,11 +20,7 @@ final class RegistrationSession: ObservableObject, Identifiable {
         assets = items.sorted { $0.file.path.localizedStandardCompare($1.file.path) == .orderedAscending }
         selection = RegistrationSelection(assets)
         choices = TagChoices(items, among: library)
-        if let folder = items.first?.file.deletingLastPathComponent(),
-           folder.path != root, items.allSatisfy({ $0.file.deletingLastPathComponent() == folder }) {
-            form.name = folder.lastPathComponent
-            form.grouped = items.count > 1
-        }
+
     }
 
     var selected: [Asset] { assets.filter { selection.selected.contains($0.id) } }

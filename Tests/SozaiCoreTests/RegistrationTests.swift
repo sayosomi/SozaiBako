@@ -138,3 +138,28 @@ func staleRegistration() async throws {
     await #expect(throws: RegistrationError.empty) { _ = try await db.registerBatch(Registration(), items: current) }
     #expect(try await db.scan(.materials).items.filter(InboxFilter.pending.matches) == current)
 }
+
+@Test("新規まとめて登録の投稿用項目は選択分だけに保存し登録取消で元に戻す")
+func registerPostingMetadata() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, items) = try await waiting(tmp)
+    var form = Registration()
+    form.posting = PostingPatch(id: "sm123 nc456", required: true, wording: "登録時の表記")
+    await #expect(throws: PostingError.id) { _ = try await db.registerBatch(form, items: [items[0], items[1]]) }
+    #expect(try await db.scan(.materials).items.filter(InboxFilter.pending.matches) == items)
+    form.posting.id = "sm123"
+    let receipt = try await db.registerBatch(form, items: [items[0], items[1]])
+    let after = try await db.scan(.materials).items.filter { items.map(\.id).contains($0.id) }
+    #expect(after.filter(InboxFilter.pending.matches).map(\.id) == [items[2].id])
+    #expect(after.prefix(2).allSatisfy { $0.posting.ids == ["sm123"] && $0.posting.required && $0.posting.wordings == ["登録時の表記"] })
+    #expect(after.last?.posting == items[2].posting)
+    #expect(try await db.licenses().memberships.isEmpty)
+    try await db.undoEdit(receipt)
+    let restored = try await db.scan(.materials).items.filter(InboxFilter.pending.matches)
+    #expect(restored.map(\.id) == items.map(\.id))
+    #expect(restored.map(\.posting) == items.map(\.posting))
+    #expect(restored.map { InfoDraft([$0]).fields } == items.map { InfoDraft([$0]).fields })
+    // 通知済みフラグは従来どおり登録取消でも再通知しない。
+    #expect(restored.allSatisfy { $0.arrival?.notify == false })
+}

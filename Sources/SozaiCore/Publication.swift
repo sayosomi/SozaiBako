@@ -19,6 +19,7 @@ public struct PublicationItem: Codable, Equatable, Identifiable, Sendable {
     public let source: SourceUse
     public let license: LicenseRecord?
     public let checked: Date?
+    public var posting: PostingInfo? = nil
     public var state: ReviewState { license?.state ?? .unknown }
 }
 
@@ -28,6 +29,7 @@ public struct PublicationCheck: Codable, Equatable, Sendable {
     public let warning: String?
     public let candidates: [SourceUse]
     public let items: [PublicationItem]
+    public var postingBlocked: String? = nil
     public var outstanding: [PublicationItem] { items.filter { $0.checked == nil } }
     public var needsReview: Bool { warning != nil || !candidates.isEmpty || !outstanding.isEmpty }
 }
@@ -61,23 +63,54 @@ extension Catalog {
     }
 
     public func versionList() throws -> [WorkVersion] {
-        let book = try licenses(), marks = try reviewMarks()
+        let book = try licenses(), marks = try reviewMarks(), overrides = try postingOverrides()
+        let registered = Set(try db.query("SELECT id FROM assets WHERE area!='works'") { sqlite3_column_int64($0, 0) })
         return try versionsWithUsage().map { version in
             var result = version
             let history = version.history
             let warning = history.warning ?? (history.recorded == nil && history.used.isEmpty ? "履歴未登録" : nil)
+            let postingBlocked = try postingHistoryCurrent(version) ? nil : "書き出しと履歴が一致しません。現在の版の使用素材を確認してください。"
             for platform in Platform.allCases {
                 let entries = history.used.map { use in
                     let license = book.effective(use.licenseKey(version: version.id))
                     let mark = marks[version.id]?[platform]?[use.id]
                     let applies = mark?.applies(version, source: use, record: license) == true
-                    return PublicationItem(source: use, license: license, checked: applies ? mark?.date : nil)
+                    var item = PublicationItem(source: use, license: license, checked: applies ? mark?.date : nil)
+                    if let id = use.asset, registered.contains(id) { item.posting = postingInfo(id, book: book, overrides: overrides) }
+                    return item
                 }
-                result.checks[platform] = PublicationCheck(version: version.id, platform: platform,
+                var check = PublicationCheck(version: version.id, platform: platform,
                     warning: warning, candidates: history.pending, items: entries)
+                check.postingBlocked = postingBlocked
+                result.checks[platform] = check
             }
             return result
         }
+    }
+
+    /// 書き出しが差し替わったら、旧履歴を現在の版の確定集計としてコピーしない。
+    /// 受領証が一致し、保存先の親が未接続の場合は保持済みの確定記録を利用できる。
+    private func postingHistoryCurrent(_ version: WorkVersion) throws -> Bool {
+        let history = version.history
+        guard let pair = history.pair else {
+            return history.warning == nil || (history.automatic.isEmpty && !history.used.isEmpty)
+        }
+        guard version.video.path == pair.video.path, version.drt?.path == pair.timeline.path,
+              let current = try ExportPair.decode(exportRecord(version.id)),
+              current.video == pair.video, current.timeline == pair.timeline else { return false }
+        for old in [pair.video, pair.timeline] {
+            if let current = try? ExportStamp(old.url) {
+                let canonical = (try? old.url.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath)
+                    ?? old.url.resolvingSymlinksInPath().standardizedFileURL.path
+                guard current == old, canonical == old.path else { return false }
+            } else {
+                // 親が利用可能なのに原本だけ不在・読取不可なら未確定。
+                if FileManager.default.fileExists(atPath: old.url.deletingLastPathComponent().path) {
+                    return false
+                }
+            }
+        }
+        return true
     }
 
     public func review(_ check: PublicationCheck, item: PublicationItem, checked: Bool) throws {

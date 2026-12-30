@@ -33,6 +33,9 @@ func recoverCatalog() async throws {
     let asset = try #require(try await db.scan(.materials).items.first?.id)
     let id = try await db.saveWork(video: video, info: WorkInfo(video: video))
     try await db.saveLicense(documented(), for: .asset(asset), confirming: true)
+    let postingAsset = try #require(try await db.assets(in: .materials).first { $0.id == asset })
+    _ = try await db.applyInfo([], posting: [PostingChange(asset: postingAsset,
+        patch: .init(id: "smBackup", required: true, wording: "控えの表記"))])
     try await db.editUsage(id, action: .use(asset))
     let check = try await checkOf(db, id, .youtube)
     let entry = try await db.savePost(check, date: "2026-02-13", url: "https://example.invalid/watch", credits: "表記")
@@ -66,6 +69,8 @@ func recoverCatalog() async throws {
     #expect(disconnected.state == .unavailable)
     #expect(disconnected.items.map(\.id) == [asset])
     #expect(disconnected.items.first?.appearances.map(\.work) == [id])
+    #expect(disconnected.items.first?.posting.ids == ["smBackup"])
+    #expect(disconnected.items.first?.posting.wordings == ["控えの表記"])
     try fm.moveItem(at: offline, to: source)
     let connected = try await restored.scan(.materials)
     #expect(connected.state == .ready && connected.items.first?.id == asset)
