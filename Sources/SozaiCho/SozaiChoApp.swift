@@ -1123,6 +1123,8 @@ final class LibraryModel: ObservableObject {
             session.error = "入手日は 2026-04-01 の形式で入力してください。"
         } catch PostingError.id {
             session.error = "ニコニコ作品IDは空白やカンマを含まない1件のIDを入力してください。"
+        } catch RegistrationError.unchanged {
+            session.error = "保存する変更がありません。"
         } catch RegistrationError.empty {
             session.error = "配布元、作者、タグ、メモ、投稿用情報のいずれかを入力してください。"
         } catch {

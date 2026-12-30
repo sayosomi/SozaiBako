@@ -195,3 +195,23 @@ func recentMaterialEdits() async throws {
     #expect(restored.first { $0.id == items[0].id }?.tags == "個別")
     #expect(restored.first { $0.id == items[1].id }?.tags == "")
 }
+
+@Test("同じ情報の再保存は履歴を作らず、変更のある素材だけを数えて取り消す")
+func repeatedBatchInput() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, items) = try await latestBatch(tmp, count: 2)
+    var form = Registration()
+    form.add("風")
+    form.posting = PostingPatch(id: "nc1")
+    let first = try await db.registerBatch(form, items: [items[0]])
+    let edited = try await db.scan(.materials).items.filter(InboxFilter.latest.matches)
+    await #expect(throws: RegistrationError.unchanged) { _ = try await db.registerBatch(form, items: [edited[0]]) }
+    let second = try await db.registerBatch(form, items: edited)
+    #expect(second.count == 1)
+    try await db.undoEdit(second)
+    #expect(try await db.scan(.materials).items.filter(InboxFilter.latest.matches) == edited)
+    try await db.undoEdit(first)
+    let undone = try await db.scan(.materials).items.filter(InboxFilter.latest.matches)
+    #expect(undone.allSatisfy { $0.tags.isEmpty && $0.acquired.isEmpty && $0.posting.ids.isEmpty })
+}

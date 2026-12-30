@@ -40,7 +40,7 @@ public struct RegistrationSelection: Sendable {
     }
 }
 
-public enum RegistrationError: Error { case empty, assigned, outdated }
+public enum RegistrationError: Error { case empty, unchanged, assigned, outdated }
 
 public struct Registration: Sendable {
     public var fields: [AssetField: String] = [.acquired: InfoAssist.day(0)]
@@ -112,6 +112,7 @@ extension Catalog {
 
     /// 個別の情報と配布セットを一度に確定。既存の個別条件には触れない。
     public func registerBatch(_ form: Registration, items: [Asset]) throws -> EditReceipt {
+        var affected = items
         var changes = [AssetChange]()
         var postingReceipts = [PostingReceipt]()
         let group = form.grouped ? form.name.trimmingCharacters(in: .whitespacesAndNewlines) : nil
@@ -149,12 +150,16 @@ extension Catalog {
                     revision = record.revision
                 }
                 try linkSet(items.map(\.id), name: group)
+            } else {
+                let changed = Set(changes.map { $0.asset.id } + postingReceipts.map(\.asset))
+                guard !changed.isEmpty else { throw RegistrationError.unchanged }
+                affected = items.filter { changed.contains($0.id) }
             }
-            for item in items where item.arrival?.notify == true {
+            for item in affected where item.arrival?.notify == true {
                 if let entry = item.arrival { try deferIntake(entry); break }
             }
         }
-        let registration = RegistrationReceipt(items: items, group: group, revision: revision, created: created)
+        let registration = RegistrationReceipt(items: affected, group: group, revision: revision, created: created)
         return EditReceipt(changes: changes, registration: registration, posting: postingReceipts)
     }
 
