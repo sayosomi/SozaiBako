@@ -249,6 +249,14 @@ public struct MaterialGroupProjection: Sendable {
             .filter { seen.insert($0.id).inserted }
     }
 
+    /// 使用履歴などから個別原本へ移動する場合、代表行も実素材の行に変えてから選択する。
+    public func expansionForIndividual(_ id: Int64) -> UUID? {
+        groups.first { group in
+            group.inScope && group.active.count > 1 && !expanded.contains(group.record.id)
+                && group.active.contains { $0.id == id }
+        }?.record.id
+    }
+
     public func matchedMembers(_ group: MaterialGroupSnapshot) -> Int {
         group.active.filter { matching.contains($0.id) }.count
     }

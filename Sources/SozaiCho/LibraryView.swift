@@ -241,7 +241,7 @@ struct LibraryView: View {
         case .mode: panel.switchMode()
         case .reject: Task { await model.toggleRejected() }
         case .favorite:
-            if model.chosen.count == 1 { Task { await model.toggleFavorite() } }
+            if model.canToggleFavorite { Task { await model.toggleFavorite() } }
         case .preview:
             if model.selectedRow.map({ MediaType($0.file) }) == .image { model.enlargeSelection() }
             else { model.togglePlayback() }
@@ -928,7 +928,7 @@ struct LibraryView: View {
                             .foregroundStyle(model.chosen.allSatisfy(\.favorite) ? colors.accent : colors.secondary)
                             .frame(width: 24, height: 24).contentShape(Rectangle())
                     }
-                    .disabled(model.busy)
+                    .disabled(!model.canToggleFavorite)
                     .accessibilityLabel(model.chosen.allSatisfy(\.favorite) ? "お気に入りから外す" : "お気に入りに追加")
                     .help(model.chosen.allSatisfy(\.favorite) ? "お気に入りから外す" : "お気に入りに追加")
                 }

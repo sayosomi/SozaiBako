@@ -132,6 +132,20 @@ func materialGroupProjectedTargets() async throws {
     selection.selectGroup(normal.rows)
     #expect(selection.operationTargets(in:normal.rows,projection:normal).count == 11)
     #expect(Set(selection.operationTargets(in:normal.rows,projection:normal,dragging:true).map(\.id)) == [rep.id,other.id])
+    // 使用履歴から実原本を開くときは、既に折りたたみ代表が表示中でも個別行へ展開する。
+    for id in [rep.id, hitA.id, members[1].id] {
+        for source in [view, normal] {
+            let expansion = try #require(source.expansionForIndividual(id))
+            #expect(expansion == group.id)
+            let destination = MaterialGroupProjection(items:scan.items,groups:scan.materialGroups,
+                query: source.matching.count == 2 ? q : LibraryQuery(), expanded:[expansion])
+            var followed = AssetSelection()
+            followed.select(id,in:destination.rows)
+            #expect(destination.expansionForIndividual(id) == nil)
+            #expect(followed.items(in:destination.rows).map(\.id) == [id])
+            #expect(followed.operationTargets(in:destination.rows,projection:destination).map(\.id) == [id])
+        }
+    }
     let expanded = MaterialGroupProjection(items:scan.items,groups:scan.materialGroups,query:q,expanded:[group.id])
     #expect(expanded.rows.count == 10 && expanded.matching == [hitA.id,hitB.id])
     selection.selectGroup([members[1],hitA])
@@ -200,6 +214,22 @@ func materialGroupMissingTrashAndRestore() async throws {
     let missingView = MaterialGroupProjection(items:missing.items,groups:missing.materialGroups,query:LibraryQuery())
     let missingRepresentative = try #require(group.representative)
     #expect(missingView.rows.contains { $0.id == a.id } && missingView.isUnavailable(missingRepresentative))
+    // 不在の個別行は通常の scan.items にはない。選んだ旧素材の星を保存し、組の表示を再走査で更新する。
+    let expandedMissing = MaterialGroupProjection(items:missing.items,groups:missing.materialGroups,
+                                                   query:LibraryQuery(),expanded:[original.id])
+    var individual = AssetSelection(); individual.select(a.id,in:expandedMissing.rows)
+    let individualTarget = individual.operationTargets(in:expandedMissing.rows,projection:expandedMissing)
+    #expect(individualTarget.map(\.id) == [a.id] && !individualTarget[0].favorite)
+    #expect(!missing.items.contains { $0.id == a.id })
+    try await db.setMaterialFavorites(individualTarget,value:true,materialGroupClaims:expandedMissing.claims(for:individual.items(in:expandedMissing.rows)))
+    let starred = try await db.scan(.materials)
+    let displayed = MaterialGroupProjection(items:starred.items,groups:starred.materialGroups,
+                                            query:LibraryQuery(),expanded:[original.id])
+    #expect(displayed.rows.first { $0.id == a.id }?.favorite == true)
+    #expect(displayed.rows.first { $0.id == b.id }?.favorite == false)
+    var favorites = LibraryQuery(); favorites.favoritesOnly = true
+    let filtered = MaterialGroupProjection(items:starred.items,groups:starred.materialGroups,query:favorites)
+    #expect(filtered.matching == [a.id] && filtered.collapsed[a.id]?.map(\.id) == [a.id])
     let root = a.file.deletingLastPathComponent(), offline = tmp.root.appending(path:"offline")
     try FileManager.default.moveItem(at:root,to:offline)
     let disconnected = try await db.scan(.materials)

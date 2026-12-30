@@ -225,9 +225,8 @@ final class LibraryModel: ObservableObject {
         trail.append(previous)
         historyWork = nil
         await switchTo(area, following: true)
-        if area == .materials, !visible.contains(where: { $0.id == id }),
-           let group = materialProjection?.groups.first(where: { $0.active.contains { $0.id == id } }) {
-            expandedMaterialGroups.insert(group.record.id)
+        if area == .materials, let group = materialProjection?.expansionForIndividual(id) {
+            expandedMaterialGroups.insert(group)
             updateList()
         }
         guard visible.contains(where: { $0.id == id }) else {
@@ -786,12 +785,14 @@ final class LibraryModel: ObservableObject {
         } catch { errorMessage = "NG の変更を保存できませんでした" }
     }
 
+    var canToggleFavorite: Bool { !busy && !chosen.isEmpty && (library == .materials || chosen.count == 1) }
+
     func toggleFavorite() async {
-        guard !busy, let catalog, !chosen.isEmpty else { return }
+        guard canToggleFavorite, let catalog else { return }
         busy = true
         defer { busy = false }
         do {
-            if library == .materials && (chosen.count > 1 || containsCollapsedGroup) {
+            if library == .materials {
                 let targets = chosen
                 try await catalog.setMaterialFavorites(targets, value: !targets.allSatisfy(\.favorite), materialGroupClaims: materialProjection?.claims(for: chosenRows))
                 results[.materials] = try await catalog.scan(.materials)
