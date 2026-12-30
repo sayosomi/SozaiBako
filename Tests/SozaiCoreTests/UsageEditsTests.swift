@@ -31,6 +31,8 @@ func manualLinks() async throws {
     let links = try await saved.results(in: db.scan(.materials).items)
     try #require(links.map(\.id) == [rain])
     #expect(Set(links[0].appearances.map(\.id)) == [first, short])
+    query.expression = "work:秋 count:>=2 is:used"
+    #expect(query.results(in: links).map(\.id) == [rain])
     let before = try await db.versionList()
     #expect(before.first { $0.id == second }?.history.used.isEmpty == true)
     let edit = try #require(before.first { $0.id == first }?.history.used.first)
@@ -42,6 +44,9 @@ func manualLinks() async throws {
     list = try await db.scan(.materials).items
     #expect(list.filter(UsageFilter.unused.matches).map(\.id) == [wind])
     #expect(list.first { $0.id == rain }?.appearances.map(\.id) == [short])
+    try await db.editUsage(second, action: .use(rain))
+    query.expression = "work:秋 count:1"
+    #expect(try await query.results(in: db.scan(.materials).items).map(\.id) == [rain])
 }
 
 @Test("候補を確定・除外、名前だけの補足を保存し、再出力・再起動でも手動の変更を保持")

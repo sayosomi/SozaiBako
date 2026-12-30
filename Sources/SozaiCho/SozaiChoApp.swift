@@ -65,7 +65,7 @@ final class LibraryModel: ObservableObject {
         didSet {
             pending = results[.materials]?.items.filter(InboxFilter.pending.matches) ?? []
             arrivals = pending.filter { $0.arrival?.notify == true }
-            invalidateDurations()
+            invalidateSearchData()
             takeGroups = library == .footage ? TakeGroup.organize(items) : []
             updateList()
         }
@@ -78,7 +78,7 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var busy = false
     private(set) var catalog: Catalog?
     @Published private(set) var library: Library = .materials {
-        didSet { invalidateDurations(reset: true) }
+        didSet { invalidateSearchData(reset: true) }
     }
     private let durationReader = DurationReader()
     private(set) var durationRevision = 0
@@ -86,8 +86,46 @@ final class LibraryModel: ObservableObject {
     private var durations: [Int64: Double] = [:]
     var readingLengths: Bool { library != .footage && query.needsDuration && !durationsLoaded }
 
-    private func invalidateDurations(reset: Bool = false) {
+    private var searchFiles = [Int64: SearchFileInfo]()
+    private var loadedSizes = false
+    private var loadedDimensions = false
+    private var tagOptions: SearchTags?
+
+    var searchProgress: String? {
+        if library == .footage { return nil }
+        if readingLengths { return "長さを確認中…" }
+        if query.needsDimensions && !loadedDimensions || query.needsBytes && !loadedSizes { return "サイズを確認中…" }
+        return nil
+    }
+
+    func readSearchFiles(dimensions: Bool) async {
+        guard library != .footage, !(dimensions ? loadedDimensions : loadedSizes) else { return }
+        let generation = durationRevision
+        let files = Dictionary(uniqueKeysWithValues: items.map { ($0.id, original($0)) })
+        guard let info = try? await SearchFileInfo.read(files, dimensions: dimensions),
+              !Task.isCancelled, generation == durationRevision else { return }
+        searchFiles = info
+        loadedSizes = true
+        loadedDimensions = dimensions
+        sidebarCounts = SidebarCounts(items, durations: durations, files: searchFiles)
+        updateList()
+    }
+
+    func completions() -> [SearchCompletion] {
+        query.completions(in: library) {
+            if let tagOptions { return tagOptions }
+            let options = SearchTags(items)
+            tagOptions = options
+            return options
+        }
+    }
+
+    private func invalidateSearchData(reset: Bool = false) {
         durationRevision += 1
+        tagOptions = nil
+        loadedSizes = false
+        loadedDimensions = false
+        searchFiles = [:]
         durationsLoaded = false
         if reset { durations = [:] }
         sidebarCounts = SidebarCounts(items, durations: durations)
@@ -101,7 +139,7 @@ final class LibraryModel: ObservableObject {
               !Task.isCancelled, generation == durationRevision else { return }
         durations = values
         durationsLoaded = true
-        sidebarCounts = SidebarCounts(items, durations: values)
+        sidebarCounts = SidebarCounts(items, durations: values, files: searchFiles)
         updateList()
     }
 
@@ -210,7 +248,7 @@ final class LibraryModel: ObservableObject {
     @Published var activeVersions: [Int64: Int64] = [:] {
         didSet {
             if library == .works && oldValue != activeVersions {
-                invalidateDurations(reset: true)
+                invalidateSearchData(reset: true)
                 updateList()
             }
         }
@@ -384,7 +422,7 @@ final class LibraryModel: ObservableObject {
 
     var items: [Asset] { results[library]?.items ?? [] }
     private func updateList() {
-        visible = query.results(in: items, durations: durations)
+        visible = searchProgress == nil ? query.results(in: items, durations: durations, files: searchFiles) : []
         groups = []
         if library == .footage && query.sort == nil {
             let ids = Set(visible.map(\.id))
@@ -597,7 +635,8 @@ final class LibraryModel: ObservableObject {
     }
 
     var batchItems: [Asset] {
-        if query.inbox != nil { return visible.filter(InboxFilter.pending.matches) }
+        guard query.problem == nil else { return [] }
+        if query.filtersInbox { return visible.filter(InboxFilter.pending.matches) }
         return arrivals.isEmpty ? pending : arrivals
     }
 

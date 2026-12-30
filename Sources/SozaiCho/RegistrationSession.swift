@@ -55,8 +55,8 @@ struct RegistrationNotice: View {
                 Button("下書きを破棄") { model.paused = nil }.help("素材は登録待ちに残ります")
                 Button("再開") { model.beginRegistration(resume: true) }.foregroundStyle(colors.purple)
             }.font(.callout).disabled(model.busy)
-        } else if model.query.inbox != nil || !model.arrivals.isEmpty {
-            let pending = model.query.inbox != nil
+        } else if model.query.filtersInbox || !model.arrivals.isEmpty {
+            let pending = model.query.filtersInbox
             let count = model.batchItems.count
             if count > 0 {
                 HStack(spacing: 8) {

@@ -22,6 +22,13 @@ func previewSize() async throws {
     defer { try? tmp.remove() }
     let file = try tmp.file("大きい画像.png")
     try writeImage(file, width: 3200, height: 1600)
+    let db = try Catalog(locations: tmp.locations)
+    let id = try await db.register(file, in: .materials)
+    let info = try await SearchFileInfo.read([id: file], dimensions: true)
+    var query = LibraryQuery()
+    query.expression = "width:>=3200 height:1600"
+    let rows = try await db.assets(in: .materials)
+    #expect(query.results(in: rows, files: info).map(\.id) == [id])
     let reader = ImageReader()
     let thumb = try await reader.load(file, size: .thumbnail)
     #expect(thumb.width == 420 && thumb.height == 210)

@@ -7,7 +7,7 @@ public struct SavedSearch: Identifiable, Equatable, Codable, Sendable {
     public let query: LibraryQuery
 }
 
-public enum SearchError: Error { case empty, duplicate, missing }
+public enum SearchError: Error { case empty, duplicate, missing, invalid }
 
 public struct SearchBook: Codable, Equatable, Sendable {
     public private(set) var entries: [SavedSearch] = []
@@ -19,6 +19,7 @@ public struct SearchBook: Codable, Equatable, Sendable {
     @discardableResult
     public mutating func save(_ query: LibraryQuery, name: String, in library: Library,
                               replacing id: UUID? = nil) throws -> UUID {
+        guard query.problem == nil else { throw SearchError.invalid }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw SearchError.empty }
         guard !entries.contains(where: {

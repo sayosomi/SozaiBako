@@ -13,76 +13,192 @@ public extension MediaType {
 }
 
 public struct LibraryQuery: Equatable, Codable, Sendable {
-    public var text = ""
-    public var type: MediaType?
-    public var favoritesOnly = false
-    public var inbox: InboxFilter?
-    public var missingSource = false
-    public var takeMark: TakeMark?
-    public var atLeast: Double?
-    public var shorterThan: Double?
-    public var resolutions: Set<VideoResolution>?
+    private var panel = SearchPanel()
+    private var tree: SearchNode?
+    private var controls = [SearchPanel.Control?]()
+    public private(set) var problem: String?
     public var sort: LibrarySort?
-    public var hasLengthFilter: Bool { atLeast != nil || shorterThan != nil }
-    public var needsDuration: Bool { hasLengthFilter || sort?.byLength == true }
-    public var workFilter: WorkFilter?
-    public var usage: UsageFilter?
-    public var needsLicense: Bool?
-    public var uncheckedPlatform: Platform?
 
     public init() {}
 
-    public func results(in items: [Asset], durations: [Int64: Double] = [:]) -> [Asset] {
-        if self == Self() && items.first?.library != .works { return items }
-        // 一覧の「1920 × 1080」を貼り付けても、縦横を別々の検索語に分けない。
-        let search = items.first?.library == .footage && !text.isEmpty
-            ? text.replacingOccurrences(of: #"(?<=\d)\s*[×xXｘＸ]\s*(?=\d)"#, with: "x", options: .regularExpression)
-            : text
-        let terms = search.split(whereSeparator: \.isWhitespace)
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.expression == rhs.expression && lhs.sort == rhs.sort
+    }
+
+    public init(from decoder: Decoder) throws {
+        let saved = try SearchPanel(from: decoder)
+        sort = saved.sort
+        if let source = saved.expression {
+            expression = source
+        } else {
+            expression = saved.composing(SearchParser.literalWords(saved.text))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var saved = panel
+        saved.sort = sort
+        saved.expression = expression
+        saved.text = text
+        try saved.encode(to: encoder)
+    }
+
+    // 履歴の素材選択欄と旧版の検索語は記号も文字として扱う。検索画面だけが式全体を編集する。
+    public var text: String {
+        get {
+            zip(tree?.clauses ?? [], controls).compactMap { node, control -> String? in
+                guard control == nil else { return nil }
+                if case .term(_, .text(nil, let value, _)) = node { return value }
+                return node.conjunct
+            }.joined(separator: " ")
+        }
+        set { expression = panel.composing(SearchParser.literalWords(newValue)) }
+    }
+
+    public var expression: String {
+        get { panel.expression ?? "" }
+        set {
+            panel = SearchPanel()
+            panel.expression = newValue
+            var parser = SearchParser(newValue)
+            do {
+                tree = try parser.parse()
+                problem = nil
+            } catch {
+                tree = nil
+                problem = (error as? SearchProblem)?.message ?? "検索式を確認してください"
+            }
+            controls = (tree?.clauses ?? []).map { panel.project($0) }
+        }
+    }
+
+    public var chips: [SearchChip] {
+        var chips = [SearchChip]()
+        tree?.chips(into: &chips)
+        return chips
+    }
+
+    public mutating func removeChip(_ id: Int) {
+        var position = 0
+        expression = tree?.removing(id, position: &position)?.rendered ?? ""
+    }
+
+    private func clauses(excluding omitted: SearchPanel.Control) -> [String] {
+        zip(tree?.clauses ?? [], controls).compactMap { node, control in
+            if control == omitted { return nil }
+            return node.conjunct
+        }
+    }
+
+    // OR 内の条件を書き換えず、式全体に対する AND 条件だけを追加・置換する。
+    private mutating func change(_ control: SearchPanel.Control, _ update: (inout SearchPanel) -> Void) {
+        guard problem == nil else { return }
+        var next = panel
+        update(&next)
+        var words = clauses(excluding: control)
+        if let token = next.token(control) { words.append(token) }
+        expression = words.joined(separator: " ")
+    }
+
+    public var type: MediaType? {
+        get { panel.type }
+        set { change(.type) { $0.type = newValue } }
+    }
+    public var favoritesOnly: Bool {
+        get { panel.favoritesOnly }
+        set { change(.favorites) { $0.favoritesOnly = newValue } }
+    }
+    public var inbox: InboxFilter? {
+        get { panel.inbox }
+        set { change(.inbox) { $0.inbox = newValue } }
+    }
+    public var missingSource: Bool {
+        get { panel.missingSource }
+        set { change(.source) { $0.missingSource = newValue } }
+    }
+    public var takeMark: TakeMark? {
+        get { panel.takeMark }
+        set { change(.mark) { $0.takeMark = newValue } }
+    }
+    public var atLeast: Double? {
+        get { panel.atLeast }
+        set { change(.length) { $0.atLeast = newValue } }
+    }
+    public var shorterThan: Double? {
+        get { panel.shorterThan }
+        set { change(.length) { $0.shorterThan = newValue } }
+    }
+    public var resolutions: Set<VideoResolution>? {
+        get { panel.resolutions }
+        set { change(.resolution) { $0.resolutions = newValue } }
+    }
+    public var workFilter: WorkFilter? {
+        get { panel.workFilter }
+        set { change(.work) { $0.workFilter = newValue } }
+    }
+    public var usage: UsageFilter? {
+        get { panel.usage }
+        set { change(.usage) { $0.usage = newValue } }
+    }
+    public var needsLicense: Bool? {
+        get { panel.needsLicense }
+        set { change(.license) { $0.needsLicense = newValue } }
+    }
+    public var uncheckedPlatform: Platform? {
+        get { panel.uncheckedPlatform }
+        set { change(.platform) { $0.uncheckedPlatform = newValue } }
+    }
+    public var lengthRange: LengthRange {
+        get { LengthRange(lower: atLeast, upper: shorterThan) }
+        set { change(.length) { $0.atLeast = newValue.lower; $0.shorterThan = newValue.upper } }
+    }
+
+    private func contains(_ test: (SearchPredicate) -> Bool) -> Bool {
+        tree?.contains(test) == true
+    }
+
+    public var filtersInbox: Bool {
+        contains {
+            switch $0 {
+            case .state(.pending), .state(.latest): true
+            default: false
+            }
+        }
+    }
+
+    public var hasLengthFilter: Bool {
+        contains { if case .number("duration", _) = $0 { return true }; return false }
+    }
+    public var needsDuration: Bool { hasLengthFilter || sort?.byLength == true }
+    public var needsBytes: Bool {
+        contains { if case .number("size", _) = $0 { return true }; return false }
+    }
+    public var needsDimensions: Bool {
+        contains {
+            switch $0 {
+            case .resolution, .standard, .number("width", _), .number("height", _): true
+            default: false
+            }
+        }
+    }
+    var timeDependent: Bool {
+        contains { if case .state(.recent) = $0 { return true }; return false }
+    }
+
+    public func results(in items: [Asset], durations: [Int64: Double] = [:],
+                        files: [Int64: SearchFileInfo] = [:]) -> [Asset] {
+        guard problem == nil else { return [] }
+        if tree == nil && sort == nil && items.first?.library != .works { return items }
+        let includeCandidates = contains { if case .state(.candidate) = $0 { return true }; return false }
         func duration(_ item: Asset) -> Double? { item.take?.duration ?? durations[item.id] }
         let matches = items.filter { item in
-            if item.library == .works {
-                if let workFilter {
-                    if !workFilter.matches(item) { return false }
-                } else if item.work == nil { return false }
-            }
-            if needsLicense == true && item.reviewState == .checked { return false }
-            if let uncheckedPlatform, !item.versions.contains(where: {
-                $0.checks[uncheckedPlatform]?.needsReview == true
-            }) { return false }
-            if let usage, !usage.matches(item) { return false }
-            if let takeMark, !takeMark.matches(item) { return false }
-            if let resolutions, !resolutions.contains(item.take?.resolution ?? .unknown) { return false }
-            if hasLengthFilter {
-                guard let seconds = duration(item) else { return false }
-                if let atLeast, seconds < atLeast { return false }
-                if let shorterThan, seconds >= shorterThan { return false }
-            }
-            if let inbox, !inbox.matches(item) { return false }
-            if missingSource && !item.source.isEmpty { return false }
-            if favoritesOnly && !item.favorite { return false }
-            let media = item.media
-            if let type, type != media { return false }
-            if terms.isEmpty { return true }
-            var words = [item.filename, media.name, item.title, item.tags,
-                         item.author, item.source, item.acquired, item.note]
-            if let work = item.work {
-                words += [work.name, work.memo, work.project]
-                words += item.versions.flatMap { [$0.name, $0.video.lastPathComponent] }
-            }
-            if let take = item.take {
-                words += [take.label.name, take.label.note]
-                words += (take.resolution ?? .unknown).terms
-            }
-            return terms.allSatisfy { term in
-                words.contains { !$0.isEmpty && $0.range(of: term, options: [.caseInsensitive, .widthInsensitive]) != nil }
-            }
+            if item.library == .works && item.work == nil && !includeCandidates { return false }
+            return tree?.matches(SearchRow(item: item, duration: duration(item), info: files[item.id])) ?? true
         }
         guard let sort else { return matches }
         func key(_ item: Asset) -> Double? {
             sort.byLength ? duration(item) : item.take?.resolution?.pixels
         }
-        // 同じ値は標準順のまま。不明な項目は両方向とも末尾。
         return matches.sorted { left, right in
             guard let a = key(left) else { return false }
             guard let b = key(right) else { return true }
