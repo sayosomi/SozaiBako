@@ -10,7 +10,11 @@ struct SearchField: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField()
+        let field = Input()
+        field.onFocus = { [weak coordinator = context.coordinator] in
+            guard let coordinator, !coordinator.parent.focused else { return }
+            coordinator.parent.focused = true
+        }
         field.delegate = context.coordinator
         field.isBordered = false
         field.drawsBackground = false
@@ -38,6 +42,16 @@ struct SearchField: NSViewRepresentable {
             }
         } else if !focused && editor != nil {
             field.window?.makeFirstResponder(nil)
+        }
+    }
+
+    // マウスでのフォーカスは最初の文字変更よりも早く発生する。
+    private final class Input: NSTextField {
+        var onFocus: (() -> Void)?
+        override func becomeFirstResponder() -> Bool {
+            let accepted = super.becomeFirstResponder()
+            if accepted { onFocus?() }
+            return accepted
         }
     }
 

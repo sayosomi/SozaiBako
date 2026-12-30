@@ -38,8 +38,19 @@ enum SearchState: String, CaseIterable {
     case star, used, unused, recent, pending, latest, ng, unmarked, unchecked
     case candidate, review, nohistory, noproject
 
-    func matches(_ item: Asset) -> Bool {
+    func available(in library: Library) -> Bool {
         switch self {
+        case .star: true
+        case .used, .unused, .recent, .unchecked: library != .works
+        case .latest, .pending: library == .materials
+        case .ng, .unmarked: library == .footage
+        case .candidate, .review, .nohistory, .noproject: library == .works
+        }
+    }
+
+    func matches(_ item: Asset) -> Bool {
+        guard available(in: item.library) else { return false }
+        return switch self {
         case .star: item.favorite
         case .used: UsageFilter.used.matches(item)
         case .unused: UsageFilter.unused.matches(item)
@@ -59,6 +70,7 @@ enum SearchState: String, CaseIterable {
 
 enum SearchPredicate: Sendable {
     case text(String?, String, exact: Bool)
+    case pastedSize(String, [String])
     case type(MediaType)
     case state(SearchState)
     case has(String)
@@ -127,6 +139,7 @@ enum SearchPredicate: Sendable {
             guard !item.acquired.isEmpty else { return false }
             return SearchNumber.compare(String(item.acquired.prefix(date.count)), op, date)
         case .number(let field, let number):
+            if field == "count" && item.library == .works { return false }
             let value: Double? = switch field {
             case "duration": row.duration
             case "size": (item.take?.bytes ?? row.info?.bytes).map(Double.init)
@@ -135,6 +148,9 @@ enum SearchPredicate: Sendable {
             default: Double(Set(item.appearances.map(\.work)).count)
             }
             return value.map(number.matches) ?? false
+        case .pastedSize(let normal, let words):
+            let terms = item.library == .footage ? [normal] : words
+            return terms.allSatisfy { SearchPredicate.text(nil, $0, exact: false).matches(row) }
         case .text(let field, let term, let exact):
             let options: String.CompareOptions = [.caseInsensitive, .widthInsensitive]
             return row.values(field).contains { word in

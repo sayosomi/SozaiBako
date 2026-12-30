@@ -149,6 +149,14 @@ struct SearchParser {
             rest.removeFirst()
             return group
         }
+        // 解像度の貼り付けは項目名や引用符のない数値の組だけ。チップでも一語として扱う。
+        if rest.first?.isNumber == true,
+           let match = rest.range(of: #"^\d+\s*[×xXｘＸ]\s*\d+(?=$|\s|[()]|&&|\|\|)"#, options: .regularExpression) {
+            let raw = String(rest[match])
+            let normal = raw.replacingOccurrences(of: #"\s*[×xXｘＸ]\s*"#, with: "x", options: .regularExpression)
+            rest = rest[match.upperBound...]
+            return .term(raw, .pastedSize(normal, raw.split(whereSeparator: \.isWhitespace).map(String.init)))
+        }
         let start = rest.startIndex
         var quoted = false
         var value = ""
@@ -172,6 +180,13 @@ struct SearchParser {
         guard !value.isEmpty else { throw SearchProblem(field.map { "\($0): の値を入力してください" } ?? "検索する語を入力してください") }
         let raw = String(rest.base[start..<rest.startIndex])
         return .term(raw, try SearchPredicate(field, value: value, exact: exact))
+    }
+
+    static func literalWords(_ input: String) -> String {
+        input.split(whereSeparator: \.isWhitespace).map { part in
+            part.first == "-" || part.contains(where: { "():\"&|".contains($0) })
+                ? quoted(String(part)) : String(part)
+        }.joined(separator: " ")
     }
 
     static func quoted(_ value: String) -> String {

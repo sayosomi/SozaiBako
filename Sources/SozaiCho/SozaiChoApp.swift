@@ -112,7 +112,7 @@ final class LibraryModel: ObservableObject {
     }
 
     func completions() -> [SearchCompletion] {
-        query.completions {
+        query.completions(in: library) {
             if let tagOptions { return tagOptions }
             let options = SearchTags(items)
             tagOptions = options

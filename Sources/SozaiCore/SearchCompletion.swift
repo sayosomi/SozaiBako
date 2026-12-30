@@ -19,7 +19,7 @@ public struct SearchTags: Sendable {
 
 public extension LibraryQuery {
     // 末尾の入力だけを補う。引用中、またはすでに値を確定して空白を入れた場合は補わない。
-    func completions(tags: () -> SearchTags) -> [SearchCompletion] {
+    func completions(in library: Library = .materials, tags: () -> SearchTags) -> [SearchCompletion] {
         let input = expression
         let end = input.lastIndex { $0.isWhitespace || "(&|".contains($0) }
         var start = end.map { input.index(after: $0) } ?? input.startIndex
@@ -49,9 +49,9 @@ public extension LibraryQuery {
         let options: [String]
         switch key {
         case "type": options = ["image", "audio", "video", "timeline", "other"]
-        case "is": options = SearchState.allCases.map(\.rawValue)
+        case "is": options = SearchState.allCases.filter { $0.available(in: library) }.map(\.rawValue)
         case "has": options = SearchPredicate.presence
-        case "platform": options = SearchPredicate.platforms.keys.sorted()
+        case "platform": options = library == .works ? SearchPredicate.platforms.keys.sorted() : []
         case "duration": options = ["<3s", "<15s", "1m..3m"]
         case "resolution": options = ["4K", "FHD", "HD", "1920x1080", "unknown"]
         case "ext": options = ["png", "jpg", "wav", "mp3", "mov", "mp4", "drt"]

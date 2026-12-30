@@ -31,12 +31,7 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
         if let source = saved.expression {
             expression = source
         } else {
-            // 旧検索の記号はすべて文字。例「-take」「tag:水」を除外や項目指定に変えない。
-            let words = saved.text.split(whereSeparator: \.isWhitespace).map { part in
-                part.first == "-" || part.contains(where: { "():\"&|".contains($0) })
-                    ? SearchParser.quoted(String(part)) : String(part)
-            }
-            expression = saved.composing(words.joined(separator: " "))
+            expression = saved.composing(SearchParser.literalWords(saved.text))
         }
     }
 
@@ -48,14 +43,16 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
         try saved.encode(to: encoder)
     }
 
-    // 従来の個別フィルタと併用する検索語。検索欄では条件を含む式全体を編集する。
+    // 履歴の素材選択欄と旧版の検索語は記号も文字として扱う。検索画面だけが式全体を編集する。
     public var text: String {
-        get { clauses(excluding: Set(SearchPanel.Control.allCases)).joined(separator: " ") }
-        set {
-            var parser = SearchParser(newValue)
-            let words = (try? parser.parse())?.conjunct ?? newValue
-            expression = panel.composing(words)
+        get {
+            zip(tree?.clauses ?? [], controls).compactMap { node, control -> String? in
+                guard control == nil else { return nil }
+                if case .term(_, .text(nil, let value, _)) = node { return value }
+                return node.conjunct
+            }.joined(separator: " ")
         }
+        set { expression = panel.composing(SearchParser.literalWords(newValue)) }
     }
 
     public var expression: String {
@@ -86,9 +83,9 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
         expression = tree?.removing(id, position: &position)?.rendered ?? ""
     }
 
-    private func clauses(excluding omitted: Set<SearchPanel.Control>) -> [String] {
+    private func clauses(excluding omitted: SearchPanel.Control) -> [String] {
         zip(tree?.clauses ?? [], controls).compactMap { node, control in
-            if let control, omitted.contains(control) { return nil }
+            if control == omitted { return nil }
             return node.conjunct
         }
     }
@@ -98,7 +95,7 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
         guard problem == nil else { return }
         var next = panel
         update(&next)
-        var words = clauses(excluding: [control])
+        var words = clauses(excluding: control)
         if let token = next.token(control) { words.append(token) }
         expression = words.joined(separator: " ")
     }
@@ -192,19 +189,11 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
                         files: [Int64: SearchFileInfo] = [:]) -> [Asset] {
         guard problem == nil else { return [] }
         if tree == nil && sort == nil && items.first?.library != .works { return items }
-        var filter = tree
-        if items.first?.library == .footage && expression.contains(where: { "×xXｘＸ".contains($0) }) {
-            let normalized = expression.replacingOccurrences(of: #"(?<=\d)\s*[×xXｘＸ]\s*(?=\d)"#, with: "x", options: .regularExpression)
-            if normalized != expression {
-                var parser = SearchParser(normalized)
-                if let parsed = try? parser.parse() { filter = parsed }
-            }
-        }
         let includeCandidates = contains { if case .state(.candidate) = $0 { return true }; return false }
         func duration(_ item: Asset) -> Double? { item.take?.duration ?? durations[item.id] }
         let matches = items.filter { item in
             if item.library == .works && item.work == nil && !includeCandidates { return false }
-            return filter?.matches(SearchRow(item: item, duration: duration(item), info: files[item.id])) ?? true
+            return tree?.matches(SearchRow(item: item, duration: duration(item), info: files[item.id])) ?? true
         }
         guard let sort else { return matches }
         func key(_ item: Asset) -> Double? {

@@ -151,3 +151,48 @@ func fileConditions() async throws {
     #expect(q.results(in: items, files: info).map(\.id) == [a])
     #expect(search("size:0.008KB resolution:unknown").results(in: items, files: info).map(\.id) == [b])
 }
+
+@Test("解像度の貼り付けは1条件にまとめ、ファイル名やメモの文字を変えない")
+func resolutionLiterals() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let db = try Catalog(locations: tmp.locations)
+    let a = try await db.register(tmp.file("clip1920×1080.mov"), in: .footage)
+    try await db.edit([a], changes: [.note: "test 1920 × 1080"])
+    var items = try await db.assets(in: .footage)
+    items[0].take = TakeInfo(recorded: nil, duration: 2, resolution: VideoResolution(width: 1920, height: 1080),
+                             modified: nil, bytes: 0)
+    for phrase in ["file:=clip1920×1080.mov", #"memo:="test 1920 × 1080""#, #""test 1920 × 1080""#] {
+        #expect(search(phrase).results(in: items).map(\.id) == [a])
+    }
+    var query = search("1920 × 1080 -is:ng")
+    #expect(query.results(in: items).map(\.id) == [a])
+    #expect(query.chips.map(\.label) == ["1920 × 1080", "-is:ng"])
+    query.removeChip(0)
+    #expect(query.expression == "-is:ng")
+}
+
+@Test("履歴欄の検索語は記号も文字として扱い、状態は対象画面だけで一致する")
+func literalWordsAndLibraryStates() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let db = try Catalog(locations: tmp.locations)
+    let clip = try await db.register(tmp.file("-take.wav"), in: .materials)
+    try await db.register(tmp.file("other.wav"), in: .materials)
+    try await db.edit([clip], changes: [.note: "tag:雨 (朝)"])
+    let items = try await db.assets(in: .materials)
+    var query = LibraryQuery()
+    query.text = "-take"
+    #expect(query.results(in: items).map(\.id) == [clip])
+    query.text = "-take tag:雨 (朝)"
+    #expect(query.results(in: items).map(\.id) == [clip])
+    #expect(search("is:candidate").results(in: items).isEmpty)
+    let partial = search("is:cand")
+    #expect(partial.completions(in: .materials) { SearchTags([]) }.isEmpty)
+    #expect(partial.completions(in: .works) { SearchTags([]) }.map(\.label) == ["is:candidate"])
+    let video = try await db.register(tmp.file("candidate.mov"), in: .works)
+    let videos = try await db.assets(in: .works)
+    #expect(search("is:candidate").results(in: videos).map(\.id) == [video])
+    #expect(search("is:candidate is:unused").results(in: videos).isEmpty)
+    #expect(search("is:candidate is:unchecked").results(in: videos).isEmpty)
+}

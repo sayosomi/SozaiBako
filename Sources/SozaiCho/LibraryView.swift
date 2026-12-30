@@ -656,7 +656,8 @@ struct LibraryView: View {
                             }
                         }.help("種類の絞り込みを解除")
                     } else {
-                        Text(model.query.workFilter == .candidates ? "登録候補" : model.library.title).font(.title2.bold())
+                        let candidates = model.library == .works && model.query.workFilter == .candidates
+                        Text(candidates ? "登録候補" : model.library.title).font(.title2.bold())
                     }
                 }
                 Text("\(items.count) 件").foregroundStyle(colors.secondary)
