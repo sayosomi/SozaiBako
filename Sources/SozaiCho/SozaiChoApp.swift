@@ -507,7 +507,7 @@ final class LibraryModel: ObservableObject {
     }
 
     func beginMaterialGroup(_ action: FileContextAction, request: BodyFileContext) {
-        guard !busy, library == .materials, let projection = materialProjection,
+        guard !busy, materialGroupSession == nil, library == .materials, let projection = materialProjection,
               request.actions.contains(action), fileContextTargets(request) != nil else { return }
         let rows = request.rowIDs.compactMap { id in visible.first { $0.id == id } }
         guard rows.count == request.rowIDs.count else { return }
@@ -519,11 +519,25 @@ final class LibraryModel: ObservableObject {
             guard !destinations.isEmpty else { return }
             materialGroupSession = MaterialGroupSession(add: rows, destinations: destinations)
         case .manageGroup, .removeFromGroup, .dissolveGroup:
-            guard let group = rows.first.flatMap({ projection.memberships[$0.id] }),
-                  rows.allSatisfy({ projection.memberships[$0.id]?.record.id == group.record.id }) else { return }
-            let removing = action == .removeFromGroup ? Set(rows.map(\.id))
-                         : action == .dissolveGroup ? Set(group.record.members) : []
-            materialGroupSession = MaterialGroupSession(edit: group, removing: removing)
+            guard let intent = request.materialGroupIntent(for: action, projection: projection) else { return }
+            switch intent {
+            case .settings(let group):
+                materialGroupSession = MaterialGroupSession(edit: group)
+            case .immediate(let edit):
+                guard let catalog else { return }
+                preview.stop()
+                busy = true
+                Task {
+                    defer { busy = false }
+                    do {
+                        let receipt = try await catalog.applyMaterialGroupImmediateEdit(edit)
+                        await finishMaterialGroupMutation(receipt, label: edit.dissolve ? "素材グループを解除" : "素材をグループから外す")
+                    } catch {
+                        reportFileActionError("素材グループが変わったか、解除を保存できませんでした。再読み込みして選び直してください。")
+                    }
+                }
+                return
+            }
         default: break
         }
         preview.stop()
@@ -554,16 +568,8 @@ final class LibraryModel: ObservableObject {
                         name: session.name, representative: representative)
                 }
             }
-            if let receipt {
-                remember(receipt, "素材グループを変更")
-                // 所属変更で選択していた行が組全体へ拡大されないよう、一度明示選択を外す。
-                var next = selection
-                next.selectGroup([])
-                selection = next
-            }
             materialGroupSession = nil
-            busy = false
-            await reload()
+            await finishMaterialGroupMutation(receipt, label: "素材グループを変更")
         } catch MaterialGroupError.alreadyGrouped {
             session.error = "既存のグループに所属する素材があります。先にその所属を解除してください。"
         } catch MaterialGroupError.mixedKinds {
@@ -571,6 +577,18 @@ final class LibraryModel: ObservableObject {
         } catch {
             session.error = "素材グループが変わったか、対象を確認できません。キャンセルして選び直してください。"
         }
+    }
+
+    private func finishMaterialGroupMutation(_ receipt: EditReceipt?, label: String) async {
+        if let receipt {
+            remember(receipt, label)
+            // 所属変更で選択していた行が組全体へ拡大されないよう、一度明示選択を外す。
+            var next = selection
+            next.selectGroup([])
+            selection = next
+        }
+        busy = false
+        await reload()
     }
 
     func toggleMaterialGroup(_ group: MaterialGroupSnapshot) {

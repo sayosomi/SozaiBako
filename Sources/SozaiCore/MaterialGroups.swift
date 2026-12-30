@@ -109,7 +109,8 @@ extension Catalog {
 
     /// 変更前の所属/代表/名前全体と照合。削除は台帳上のグループだけに作用する。
     public func editMaterialGroup(_ expected: MaterialGroup, adding: [Int64] = [], removing: Set<Int64> = [],
-                                  name: String? = nil, representative: Int64? = nil, dissolve: Bool = false) throws -> EditReceipt? {
+                                  name: String? = nil, representative: Int64? = nil, dissolve: Bool = false,
+                                  materialGroupClaims: MaterialGroupClaims? = nil) throws -> EditReceipt? {
         guard !dissolve || (adding.isEmpty && removing.isEmpty && name == nil && representative == nil),
               removing.isSubset(of: Set(expected.members)), Set(adding).isDisjoint(with: expected.members) else {
             throw MaterialGroupError.invalid
@@ -119,6 +120,7 @@ extension Catalog {
         guard adding.isEmpty || members.count >= 2 else { throw MaterialGroupError.invalid }
         var next: MaterialGroup?
         try atomicEdit {
+            if let materialGroupClaims { try verifyMaterialGroupClaims(materialGroupClaims) }
             let current = try materialGroups()
             guard current.first(where: { $0.id == expected.id }) == expected else { throw MaterialGroupError.stale }
             if !dissolve && members.count >= 2 {
@@ -327,5 +329,45 @@ extension Catalog {
 public extension Catalog {
     func verifyMaterialGroupClaims(_ expected: MaterialGroupClaims) throws {
         guard try currentMaterialGroupClaims(expected) == expected else { throw MaterialGroupError.stale }
+    }
+}
+
+/// メニューからの所属解除は、名前・代表の設定画面を必要としない独立の確定操作。
+public struct MaterialGroupImmediateEdit: Equatable, Sendable {
+    public let expected: MaterialGroup
+    public let removing: Set<Int64>
+    public let dissolve: Bool
+    public let claims: MaterialGroupClaims
+}
+
+public enum MaterialGroupMenuIntent: Equatable, Sendable {
+    case settings(MaterialGroupSnapshot)
+    case immediate(MaterialGroupImmediateEdit)
+}
+
+public extension BodyFileContext {
+    func materialGroupIntent(for action: FileContextAction, projection: MaterialGroupProjection) -> MaterialGroupMenuIntent? {
+        guard library == .materials, actions.contains(action),
+              let first = rowIDs.first, let group = projection.memberships[first],
+              rowIDs.allSatisfy({ projection.memberships[$0]?.record.id == group.record.id }) else { return nil }
+        let rows = rowIDs.compactMap { id in projection.rows.first { $0.id == id } }
+        guard rows.count == rowIDs.count, let claims = materialGroupClaims, claims == projection.claims(for: rows) else { return nil }
+        switch action {
+        case .manageGroup:
+            return .settings(group)
+        case .removeFromGroup:
+            guard projection.expanded.contains(group.record.id), rowIDs.allSatisfy({ projection.collapsed[$0] == nil }) else { return nil }
+            return .immediate(MaterialGroupImmediateEdit(expected: group.record, removing: Set(rowIDs), dissolve: false, claims: claims))
+        case .dissolveGroup:
+            return .immediate(MaterialGroupImmediateEdit(expected: group.record, removing: [], dissolve: true, claims: claims))
+        default: return nil
+        }
+    }
+}
+
+public extension Catalog {
+    /// 画面で選んだ同じグループとメンバーを、設定操作と共通の原子的な処理で解除する。
+    func applyMaterialGroupImmediateEdit(_ edit: MaterialGroupImmediateEdit) throws -> EditReceipt? {
+        try editMaterialGroup(edit.expected, removing: edit.removing, dissolve: edit.dissolve, materialGroupClaims: edit.claims)
     }
 }

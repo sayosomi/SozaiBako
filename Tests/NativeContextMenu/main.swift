@@ -73,7 +73,7 @@ struct NativeContextMenuCheck {
         defer { try? FileManager.default.removeItem(at: root) }
         let materials = root.appending(path: "materials", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: materials, withIntermediateDirectories: true)
-        for filename in ["representative.png", "second.jpg"] {
+        for filename in ["representative.png", "second.jpg", "third.psd"] {
             try Data("synthetic".utf8).write(to: materials.appending(path: filename))
         }
         let db = try Catalog(locations: StorageLocations(supportRoot: root, cacheRoot: root))
@@ -94,13 +94,71 @@ struct NativeContextMenuCheck {
         let grouped = MaterialGroupProjection(items: groupedScan.items, groups: groupedScan.materialGroups, query: LibraryQuery())
         selection.selectGroup(grouped.rows)
         let selectedGroup = BodyFileContext(library: .materials, selection: selection, visible: grouped.rows, projection: grouped)!
-        precondition(selectedGroup.entries.count == 2 && !selectedGroup.actions.contains(.createGroup) && selectedGroup.actions.contains(.manageGroup))
+        precondition(selectedGroup.entries.count == 3 && !selectedGroup.actions.contains(.createGroup) && selectedGroup.actions.contains(.manageGroup))
         let groupActions = FileMenuPresentation(title: selectedGroup.title, actions: selectedGroup.actions) { groupedActions.append($0) }.nativeMenu()
         let edit = groupActions.items.first { $0.title == FileContextAction.manageGroup.rawValue }!
         precondition(NSApp.sendAction(edit.action!, to: edit.target, from: edit))
         await Task.yield()
         precondition(groupedActions == [.createGroup, .manageGroup])
         print("PASS native grouping menus route exact selected create/manage commands without duplicate membership")
+        let original = try await db.materialGroups().first!
+        var settings: MaterialGroupSnapshot?
+        var immediate: Task<EditReceipt?, Error>?
+        func route(_ request: BodyFileContext, _ projection: MaterialGroupProjection, _ action: FileContextAction) {
+            guard let intent = request.materialGroupIntent(for: action, projection: projection) else {
+                preconditionFailure("group menu intent missing")
+            }
+            switch intent {
+            case .settings(let group): settings = group
+            case .immediate(let edit): immediate = Task { try await db.applyMaterialGroupImmediateEdit(edit) }
+            }
+        }
+        // Footer menu: actual AppKit action dispatch must route dissolve directly to one transaction, never settings.
+        let removalButton = ContextMenuButtonView(frame: CGRect(x: 0,y: 0,width: 25,height: 28))
+        var removalMenu: NSMenu?
+        removalButton.isEnabled = true
+        removalButton.presentation = { FileMenuPresentation(title: selectedGroup.title, actions: selectedGroup.actions) {
+            route(selectedGroup, grouped, $0)
+        } }
+        removalButton.presentMenu = { menu, _ in removalMenu = menu }
+        removalButton.showMenu(nil)
+        precondition(settings == nil && immediate == nil)
+        let dissolve = removalMenu!.items.first { $0.title == FileContextAction.dissolveGroup.rawValue }!
+        precondition(NSApp.sendAction(dissolve.action!, to: dissolve.target, from: dissolve))
+        await Task.yield()
+        precondition(settings == nil && immediate != nil)
+        let receipt = try await immediate!.value!
+        let dissolved = try await db.materialGroups()
+        precondition(dissolved.isEmpty)
+        try await db.undoEdit(receipt)
+        let undoGroup = try await db.materialGroups()
+        precondition(undoGroup == [original])
+        print("PASS native footer dissolve executes immediately, no settings, undo restores")
+        // Expanded right-click: only the real selected representative is removed; remaining group survives.
+        let expandedScan = try await db.scan(.materials)
+        let expanded = MaterialGroupProjection(items: expandedScan.items, groups: expandedScan.materialGroups,
+                                               query: LibraryQuery(), expanded: [original.id])
+        selection.selectGroup(expanded.rows.filter { $0.id == original.representative })
+        let child = BodyFileContext(library: .materials, row: original.representative, selection: selection,
+                                    visible: expanded.rows, projection: expanded)!
+        settings = nil; immediate = nil
+        view.updateSource(DragSource(identity: identity, files: { [] }, failure: {}, contextMenu: {
+            FileMenuPresentation(title: child.title, actions: child.actions) { route(child, expanded, $0) }
+        }))
+        view.rightMouseDown(with: event(.rightMouseDown))
+        let childMenu = presented.last!
+        let remove = childMenu.items.first { $0.title == FileContextAction.removeFromGroup.rawValue }!
+        precondition(NSApp.sendAction(remove.action!, to: remove.target, from: remove))
+        await Task.yield()
+        precondition(settings == nil && immediate != nil)
+        let childReceipt = try await immediate!.value!
+        let remaining = try await db.materialGroups().first!
+        precondition(remaining.members == original.members.filter { $0 != original.representative })
+        try await db.undoEdit(childReceipt)
+        let restoredGroup = try await db.materialGroups()
+        precondition(restoredGroup == [original])
+        print("PASS native expanded individual removal is immediate and undo restores")
+
 
     }
 }

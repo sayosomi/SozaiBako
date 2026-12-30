@@ -324,3 +324,55 @@ func materialGroupMigrationBackup() async throws {
     let scan = try await restored.scan(.materials)
     #expect(scan.materialGroups.first?.representative?.id == b.id)
 }
+
+@Test("解除メニューの確定操作は設定画面を介さず対象のみを変更し、Undoと古い対象拒否を共有する")
+func materialGroupImmediateMenus() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, first, _) = try await groupedFixture(tmp,names:["a.png","b.jpg","c.psd","d.webp","other.png"])
+    let members = first.items.filter { $0.file.lastPathComponent != "other.png" }
+    let ids = members.map(\.id)
+    try await db.edit([ids[1]],changes:[.tags:"matched",.note:"個別メモ"])
+    _ = try await db.createMaterialGroup(members:ids,representative:ids[0],name:"固定名")
+    let original = try #require(try await db.materialGroups().first)
+    let before = try await db.assets(in:.materials)
+    let scan = try await db.scan(.materials)
+    var q = LibraryQuery(); q.text = "matched"
+    let folded = MaterialGroupProjection(items:scan.items,groups:scan.materialGroups,query:q)
+    let selection = AssetSelection()
+    let menu = try #require(BodyFileContext(library:.materials,selection:selection,visible:folded.rows,projection:folded))
+    #expect(menu.entries.map(\.asset) == [ids[1]])
+    if case .settings(let group) = menu.materialGroupIntent(for:.manageGroup,projection:folded) { #expect(group.record == original) }
+    else { Issue.record("management should still open settings") }
+    #expect(menu.materialGroupIntent(for:.removeFromGroup,projection:folded) == nil)
+    guard case .immediate(let dissolve) = menu.materialGroupIntent(for:.dissolveGroup,projection:folded) else {
+        Issue.record("dissolve routed to settings"); return
+    }
+    #expect(dissolve.dissolve && dissolve.removing.isEmpty && dissolve.expected == original)
+    let receipt = try #require(try await db.applyMaterialGroupImmediateEdit(dissolve))
+    #expect(try await db.materialGroups().isEmpty)
+    #expect(try await db.assets(in:.materials) == before)
+    try await db.undoEdit(receipt)
+    #expect(try await db.materialGroups() == [original])
+    let expandedScan = try await db.scan(.materials)
+    let expanded = MaterialGroupProjection(items:expandedScan.items,groups:expandedScan.materialGroups,query:q,expanded:[original.id])
+    var individual = AssetSelection(); individual.setMultiple(true,in:expanded.rows)
+    individual.selectGroup(expanded.rows.filter { [ids[0],ids[2]].contains($0.id) })
+    let explicit = try #require(BodyFileContext(library:.materials,selection:individual,visible:expanded.rows,projection:expanded))
+    guard case .immediate(let removal) = explicit.materialGroupIntent(for:.removeFromGroup,projection:expanded) else {
+        Issue.record("remove routed to settings"); return
+    }
+    #expect(!removal.dissolve && removal.removing == [ids[0],ids[2]])
+    let removed = try #require(try await db.applyMaterialGroupImmediateEdit(removal))
+    let retained = try #require(try await db.materialGroups().first)
+    #expect(retained.members == [ids[1],ids[3]] && retained.representative == ids[1] && retained.name == original.name)
+    await #expect(throws:MaterialGroupError.stale) { _ = try await db.applyMaterialGroupImmediateEdit(removal) }
+    try await db.undoEdit(removed)
+    #expect(try await db.materialGroups() == [original])
+    let second = try Catalog(locations:tmp.locations)
+    _ = try await second.editMaterialGroup(original,name:"別接続")
+    await #expect(throws:MaterialGroupError.stale) { _ = try await db.applyMaterialGroupImmediateEdit(dissolve) }
+    #expect(try await db.materialGroups().first?.name == "別接続")
+    #expect(try await db.assets(in:.materials) == before)
+    for asset in before { #expect(try Data(contentsOf:asset.file) == Data("original".utf8)) }
+}
