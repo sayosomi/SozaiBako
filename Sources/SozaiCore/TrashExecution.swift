@@ -35,11 +35,16 @@ extension Catalog {
         try db.execute("BEGIN IMMEDIATE")
         defer { try? db.execute("ROLLBACK") }
         // 台帳・選択範囲・親の実体・候補・すべての原本を再確認してから最初の移動へ。
-        let current = try buildTrashPlan(plan.targets)
+        var references = Set<TrashOwnershipReference>()
+        let current = try buildTrashPlan(plan.targets, references: &references)
         guard current == plan else {
             return TrashResult(outcome: .blocked, files: results,
                 issues: current.issues + [TrashIssue(nil, "対象または関連が変わりました。再確認してください。")])
         }
+        let selected = Set(plan.groups.map(\.target))
+        let unselected = references.filter { reference in
+            reference.target.map { !selected.contains($0) } ?? true
+        }.sorted { $0.file.path < $1.file.path }
         var failures: [TrashIssue] = []
         var movedPaths = Set<String>()
         for index in plan.identities.indices {
@@ -61,6 +66,13 @@ extension Catalog {
                 }
                 break
             }
+            // 台帳が固定でも、選択外の古い参照先を外部でリンクに替えられる。
+            // 残っている全原本について、次の移動直前に実体の共有を再照合する。
+            let remaining = Dictionary(plan.identities[index...].map { ($0.object, $0.file) }, uniquingKeysWith: { first, _ in first })
+            if let conflict = unselected.lazy.compactMap({ $0.conflict(with: remaining) }).first {
+                failures.append(conflict)
+                break
+            }
             let source = plan.identities[index]
             // OS のパスベースのゴミ箱 API 直前にも、当該原本と親階層の同一性を確認する。
             guard source.matchesCurrent(requireWritableParent: true) else {
@@ -73,9 +85,17 @@ extension Catalog {
             if let destination = outcome.destination,
                destination.path != source.file.path,
                let moved = try? TrashFileIdentity.read(destination),
-               source.sameOriginal(as: moved), TrashFileIdentity.missing(source.file) {
+               source.sameOriginal(as: moved),
+               (try? TrashFileIdentity.read(source.file)).map({ source.sameOriginal(as: $0) }) != true {
                 results[index] = TrashFileResult(file: source.file, status: .moved(TrashReceipt(original: source, destination: moved)))
                 movedPaths.insert(source.file.path)
+                // OS が返した別の通常ファイルの実体が一致していれば、元の原本は移動済み。
+                // 元の場所が別ファイル等で占有されても、この受領証を失わず、残りは止める。
+                if !TrashFileIdentity.missing(source.file) || !source.parentsMatch() {
+                    failures.append(TrashIssue(source.file, "原本は移動済みですが、元の場所が変わりました。"))
+                    if let error = outcome.error { failures.append(TrashIssue(source.file, error)) }
+                    break
+                }
                 if let error = outcome.error {
                     failures.append(TrashIssue(source.file, error))
                     break

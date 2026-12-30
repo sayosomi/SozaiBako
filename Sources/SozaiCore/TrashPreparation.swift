@@ -5,6 +5,24 @@ private struct TrashOwner: Hashable {
     let label: String
 }
 
+/// 台帳の参照先。移動先 URL に使わず、途中で別の組の参照が変わった場合の再照合にも使う。
+struct TrashOwnershipReference: Hashable, Sendable {
+    let file: URL
+    let target: TrashTarget?
+    let label: String
+
+    func conflict(with remaining: [TrashObjectIdentity: URL]) -> TrashIssue? {
+        switch TrashFileIdentity.referencedObject(file) {
+        case .present(let object):
+            return remaining[object].map { TrashIssue($0, "選択外の「" + label + "」と原本を共有する状態に変わりました。") }
+        case .missing:
+            return nil
+        case .uncertain:
+            return TrashIssue(file, "登録済みの原本または関連ファイルの共有状況を確認できません。")
+        }
+    }
+}
+
 private func commonEntries(_ work: WorkInfo) -> [TrashEntry] {
     (work.cover.map { [TrashEntry(file: $0, role: .cover)] } ?? [])
         + work.subtitles.map { TrashEntry(file: $0, role: .subtitle) }
@@ -31,10 +49,11 @@ extension Catalog {
     public func prepareTrash(_ requests: [TrashTarget]) throws -> TrashPlan {
         try db.execute("BEGIN")
         defer { try? db.execute("ROLLBACK") }
-        return try buildTrashPlan(requests)
+        var references = Set<TrashOwnershipReference>()
+        return try buildTrashPlan(requests, references: &references)
     }
 
-    func buildTrashPlan(_ requests: [TrashTarget]) throws -> TrashPlan {
+    func buildTrashPlan(_ requests: [TrashTarget], references: inout Set<TrashOwnershipReference>) throws -> TrashPlan {
         let scope = try folders()
         let assets = try Library.allCases.flatMap { try self.assets(in: $0) }
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.id, $0) })
@@ -129,11 +148,38 @@ extension Catalog {
         for file in files where protected.contains(where: { file.path == $0 || file.path.hasPrefix($0 + "/") }) {
             issues.append(TrashIssue(file, "アプリの台帳またはキャッシュ領域は移動できません。"))
         }
+        var identities: [TrashFileIdentity] = []
+        for file in files {
+            do {
+                let identity = try TrashFileIdentity.read(file, requireWritableParent: true)
+                if identities.contains(where: { $0.object == identity.object }) {
+                    issues.append(TrashIssue(file, "別のパスと原本の実体を共有しています。"))
+                }
+                identities.append(identity)
+            } catch { issues.append(TrashIssue(file, error.localizedDescription)) }
+        }
+        let pathsByObject = Dictionary(grouping: identities, by: \.object).mapValues { $0.map { $0.file.path } }
         var owners = [String: Set<TrashOwner>]()
-        func claim(_ file: URL, _ target: TrashTarget?, _ label: String, mayAlias: Bool = false) {
-            let path = selectedPaths.contains(file.path) || !mayAlias ? file.path : referencePath(file)
-            guard selectedPaths.contains(path) else { return }
-            owners[path, default: []].insert(TrashOwner(target: target, label: label))
+        var unresolvedReferences = Set<URL>()
+        func claim(_ file: URL, _ target: TrashTarget?, _ label: String) {
+            let claimant = TrashOwner(target: target, label: label)
+            references.insert(TrashOwnershipReference(file: file, target: target, label: label))
+            if selectedPaths.contains(file.path) {
+                owners[file.path, default: []].insert(claimant)
+                return
+            }
+            // 台帳の記録時に正規化した本体・関連パスも、今は別の親やリンクを
+            // 経由し得る。全登録済みの帰属を実体で照合する（移動の URL は変えない）。
+            switch TrashFileIdentity.referencedObject(file) {
+            case .present(let object):
+                for path in pathsByObject[object] ?? [] { owners[path, default: []].insert(claimant) }
+            case .missing:
+                break
+            case .uncertain:
+                if unresolvedReferences.insert(file).inserted {
+                    issues.append(TrashIssue(file, "登録済みの原本または関連ファイルの共有状況を確認できません。"))
+                }
+            }
         }
         func owner(_ asset: Asset) -> TrashTarget {
             if asset.library != .works { return .asset(asset.library, asset.id) }
@@ -158,9 +204,9 @@ extension Catalog {
             }
         }
         for (id, info) in registered {
-            for entry in commonEntries(info) { claim(entry.file, .work(id), info.name + " ／ 作品共通", mayAlias: true) }
+            for entry in commonEntries(info) { claim(entry.file, .work(id), info.name + " ／ 作品共通") }
             if info.project.hasPrefix("/") {
-                claim(URL(fileURLWithPath: info.project), nil, info.name + " ／ 編集プロジェクト", mayAlias: true)
+                claim(URL(fileURLWithPath: info.project), nil, info.name + " ／ 編集プロジェクト")
             }
         }
         // 別の本体としてまだ登録されていない同階層の候補も、既存の判定規則で調べる。
@@ -211,16 +257,6 @@ extension Catalog {
             if outside { issues.append(TrashIssue(file, "選択していない本体・作品または保管対象と共有しています。")) }
         }
 
-        var identities: [TrashFileIdentity] = []
-        for file in files {
-            do {
-                let identity = try TrashFileIdentity.read(file, requireWritableParent: true)
-                if identities.contains(where: { $0.sameOriginal(as: identity) }) {
-                    issues.append(TrashIssue(file, "別のパスと原本の実体を共有しています。"))
-                }
-                identities.append(identity)
-            } catch { issues.append(TrashIssue(file, error.localizedDescription)) }
-        }
         let assetPaths = byID.mapValues { $0.file.path }
         var usage: [TrashUsageWarning] = []
         for version in versions {

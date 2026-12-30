@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-private struct TrashObjectIdentity: Codable, Equatable, Hashable, Sendable {
+struct TrashObjectIdentity: Codable, Equatable, Hashable, Sendable {
     let device: Int64
     let inode: UInt64
     let generation: UInt32
@@ -20,7 +20,7 @@ private struct TrashObjectIdentity: Codable, Equatable, Hashable, Sendable {
 /// 元のファイルとゴミ箱内の実体を識別するための証拠。親階層は名前だけでなく実体も記録する。
 public struct TrashFileIdentity: Codable, Equatable, Sendable {
     public let file: URL
-    private let object: TrashObjectIdentity
+    let object: TrashObjectIdentity
     private let bytes: Int64
     private let modifiedSeconds: Int64
     private let modifiedNanos: Int64
@@ -108,6 +108,18 @@ public struct TrashFileIdentity: Codable, Equatable, Sendable {
         (try? Self.parentIdentities(file)) == parents
     }
 
+    /// 帰属の確認にだけ使用する。台帳上の古いパスがリンクを経由して
+    /// 現在の原本を参照していても見落とさない。移動先の構築には使わない。
+    static func referencedObject(_ file: URL) -> TrashReferenceIdentity {
+        guard file.isFileURL else { return .missing }
+        guard file.host == nil || file.host == "" || file.host == "localhost",
+              file.path.hasPrefix("/"), !file.path.contains("\0") else { return .uncertain }
+        var value = stat()
+        if stat(file.path, &value) == 0 { return .present(TrashObjectIdentity(value)) }
+        // 確実な消失と、権限等で照合できない場合を区別する。
+        return errno == ENOENT || errno == ENOTDIR ? .missing : .uncertain
+    }
+
     static func missing(_ file: URL) -> Bool {
         var value = stat()
         return lstat(file.path, &value) != 0 && errno == ENOENT
@@ -126,4 +138,10 @@ enum TrashIdentityError: Error, LocalizedError {
         case .sharedLink: "原本がハードリンクで共有されています。"
         }
     }
+}
+
+enum TrashReferenceIdentity {
+    case present(TrashObjectIdentity)
+    case missing
+    case uncertain
 }

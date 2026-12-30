@@ -359,3 +359,137 @@ func trashProtectsLedger() async throws {
     #expect(!plan.canExecute && plan.issues.contains { $0.file == internalFile })
     #expect(try await db.executeTrash(plan, confirmed: true, move: verifyNoMove).outcome == .blocked)
 }
+
+@Test("移動済みの実体が確認できれば元の場所が別原本で占有されても受領証を保持して停止")
+func trashReplacementReceipt() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, asset, destination, _) = try await audioFixture(tmp)
+    let plan = try await db.prepareTrash([.asset(.materials, asset.id)])
+    try #require(plan.canExecute)
+    let result = try await db.executeTrash(plan, confirmed: true) { file in
+        guard file == asset.file else { return verifyNoMove(file) }
+        let moved = substituteTrash(file, to: destination)
+        do { try Data("new original path occupant".utf8).write(to: file) }
+        catch { Issue.record("fixture replacement failed") }
+        return moved
+    }
+    #expect(result.outcome == .failed)
+    #expect(result.files.dropFirst().allSatisfy { $0.status == .unprocessed })
+    #expect(try Data(contentsOf: asset.file) == Data("new original path occupant".utf8))
+    #expect(result.moved.count == 1)
+    #expect(result.moved.first?.destination.matchesCurrent() == true)
+}
+
+@Test("作品共通付属の別名リンクを他の組の共有として検出しリンクそのものも移動しない")
+func trashAliasOwnership() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, asset, destination, _) = try await audioFixture(tmp)
+    let video = try tmp.file("works/work.mov")
+    let alias = destination.appending(path: "alias.wav")
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: asset.file)
+    var work = WorkInfo(video: video)
+    work.related = [alias]
+    let id = try await db.saveWork(video: video, info: work)
+    let p = try await db.prepareTrash([.asset(.materials, asset.id)])
+    #expect(!p.canExecute && p.sharing.contains { $0.file == asset.file && $0.includesUnselected })
+    let both = try await db.prepareTrash([.work(id), .asset(.materials, asset.id)])
+    #expect(!both.canExecute && both.issues.contains { $0.file == alias })
+    #expect(try await db.executeTrash(p, confirmed: true, move: verifyNoMove).outcome == .blocked)
+}
+
+@Test("以前登録した本体の親がリンクに変わった後も現在の実体を他作品の共有として検出")
+func trashRegisteredBodyAlias() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let first = try canonical(tmp.file("original/first.mov"))
+    let second = try canonical(tmp.file("second/second.mov"))
+    let db = try Catalog(locations: tmp.locations)
+    _ = try await db.saveWork(video: first, info: WorkInfo(video: first))
+    let relocated = first.deletingLastPathComponent().deletingLastPathComponent().appending(path: "relocated", directoryHint: .isDirectory)
+    try FileManager.default.moveItem(at: first.deletingLastPathComponent(), to: relocated)
+    try FileManager.default.createSymbolicLink(at: first.deletingLastPathComponent(), withDestinationURL: relocated)
+    let actual = try canonical(relocated.appending(path: "first.mov"))
+    var info = WorkInfo(video: second)
+    info.related = [actual]
+    let id = try await db.saveWork(video: second, info: info)
+    let p = try await db.prepareTrash([.work(id)])
+    #expect(!p.canExecute)
+    #expect(p.sharing.contains { $0.file == actual && $0.includesUnselected })
+}
+
+@Test("登録済みの参照が権限不足で実体照合できない場合は共有がないと推定しない")
+func trashUnknownOwnership() async throws {
+    guard geteuid() != 0 else { return }
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, asset, destination, _) = try await audioFixture(tmp)
+    let video = try tmp.file("works/work.mov")
+    let locked = destination.appending(path: "locked", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: false)
+    let alias = locked.appending(path: "alias.wav")
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: asset.file)
+    var work = WorkInfo(video: video)
+    work.related = [alias]
+    _ = try await db.saveWork(video: video, info: work)
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path) }
+    let plan = try await db.prepareTrash([.asset(.materials, asset.id)])
+    #expect(!plan.canExecute && plan.issues.contains { $0.file == alias })
+    #expect(try await db.executeTrash(plan, confirmed: true, move: verifyNoMove).outcome == .blocked)
+}
+
+@Test("大小文字区別の実ファイルでは異なる原本を同一の帰属とみなさない")
+func trashCaseSensitiveOwnership() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    guard let rootPath = ProcessInfo.processInfo.environment["SOZAI_CASE_SENSITIVE_TEST_ROOT"] else { return }
+    let root = URL(fileURLWithPath: rootPath, isDirectory: true).appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let lower = root.appending(path: "body.mov"), upper = root.appending(path: "body.MOV")
+    let other = root.appending(path: "work.mov")
+    try Data("one".utf8).write(to: lower)
+    try #require(!FileManager.default.fileExists(atPath: upper.path))
+    try Data("different".utf8).write(to: upper)
+    try Data("work".utf8).write(to: other)
+    let first = try canonical(lower), separate = try canonical(upper), video = try canonical(other)
+    let db = try Catalog(locations: tmp.locations)
+    _ = try await db.saveWork(video: first, info: WorkInfo(video: first))
+    var info = WorkInfo(video: video)
+    info.related = [separate]
+    let id = try await db.saveWork(video: video, info: info)
+    let plan = try await db.prepareTrash([.work(id)])
+    #expect(plan.canExecute && plan.files == [video, separate] && plan.sharing.isEmpty)
+    #expect(try TrashFileIdentity.read(first).sameOriginal(as: TrashFileIdentity.read(separate)) == false)
+}
+
+@Test("途中で選択外の登録済み参照が残りの原本を指すリンクに変化したら移動を止める")
+func trashAliasAppearsDuringMove() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, asset, destination, _) = try await audioFixture(tmp)
+    let otherFile = try tmp.file("materials/other.wav")
+    let alias = try canonical(tmp.file("other/reference.wav"))
+    let workVideo = try tmp.file("works/work.mov")
+    var info = WorkInfo(video: workVideo)
+    info.related = [alias]
+    _ = try await db.saveWork(video: workVideo, info: info)
+    let other = try #require(try await db.scan(.materials).items.first { $0.file.lastPathComponent == otherFile.lastPathComponent })
+    let plan = try await db.prepareTrash([.asset(.materials, asset.id), .asset(.materials, other.id)])
+    try #require(plan.canExecute)
+    let result = try await db.executeTrash(plan, confirmed: true) { file in
+        guard file == asset.file else { return verifyNoMove(file) }
+        let moved = substituteTrash(file, to: destination)
+        do {
+            try FileManager.default.removeItem(at: alias)
+            try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: other.file)
+        } catch { Issue.record("fixture alias change failed") }
+        return moved
+    }
+    #expect(result.outcome == .failed && result.moved.count == 1)
+    #expect(result.files.dropFirst().allSatisfy { $0.status == .unprocessed })
+    #expect(result.issues.contains { $0.file == other.file })
+    #expect(FileManager.default.fileExists(atPath: other.file.path))
+}
