@@ -8,9 +8,10 @@ struct RegistrationEditor: View {
     let compact: Bool
     @Environment(\.colorScheme) private var scheme
     private var colors: Palette { Palette(scheme: scheme) }
-    private enum Target { case grid, tag, terms }
+    private enum Target { case grid, tag }
     @FocusState private var focus: Target?
     @FocusState private var fieldFocus: AssetField?
+    @FocusState private var postingFocus: Bool
     private var count: Int { session.selection.selected.count }
     private var columns: Int { compact ? 3 : 4 }
     private var picking: Bool { !compact || !session.editing }
@@ -48,7 +49,7 @@ struct RegistrationEditor: View {
     private var footer: some View {
         HStack {
             let left = session.assets.count - count
-            Text(left == 0 ? "利用条件は別途確認" : "\(left) 件は登録待ちに残ります")
+            Text(left == 0 ? "選択した素材に登録" : "\(left) 件は登録待ちに残ります")
                 .foregroundStyle(.secondary).font(.callout).lineLimit(2)
             Spacer(minLength: 2)
             if compact && session.editing {
@@ -136,7 +137,7 @@ struct RegistrationEditor: View {
         case .openWork: if count > 0 { session.editing = true }
         case .materialSource: session.editing = true; session.jump = .source
         case .materialTags: session.editing = true; session.jump = .tags
-        case .materialLicense: session.editing = true; session.form.grouped = true; session.jump = .note
+        case .materialLicense: session.editing = true; session.jump = .note
         default: return .ignored
         }
         return .handled
@@ -147,11 +148,11 @@ struct RegistrationEditor: View {
             fields
                 .onChange(of: session.jump, initial: true) { _, target in
                     guard let target else { return }
-                    reader.scrollTo(target)
+                    reader.scrollTo(target == .note ? AssetField.source : target)
                     switch target {
                     case .source: fieldFocus = .source
                     case .tags: focus = .tag
-                    case .note: focus = .terms
+                    case .note: postingFocus = true
                     default: break
                     }
                     session.jump = nil
@@ -163,22 +164,11 @@ struct RegistrationEditor: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text(keys.help("共通の素材情報", .materialSource)).font(.headline).foregroundStyle(colors.blue)
-                InfoFields(values: $session.form.fields, recent: session.recent, assets: session.selected,
+                InfoFields(values: $session.form.fields, posting: $session.form.posting, postingFocus: $postingFocus, recent: session.recent, assets: session.selected,
                            filling: true, focused: $fieldFocus).id(AssetField.source)
                 Divider()
                 tags.id(AssetField.tags)
-                Divider()
-                Toggle(keys.help("配布セットにまとめる", .materialLicense), isOn: $session.form.grouped)
-                if session.form.grouped {
-                    TextField("配布セット名", text: $session.form.name)
-                    Text("共通の利用条件  ·  未確認").font(.callout.bold()).foregroundStyle(colors.accent)
-                    Toggle("配布ページを規約 URL に使う", isOn: $session.form.sameURL)
-                    if !session.form.sameURL {
-                        TextField("規約ページの URL（任意）", text: $session.form.termsURL)
-                    }
-                    TextField("規約やクレジットのメモ", text: $session.form.terms, axis: .vertical)
-                        .lineLimit(2...4).focused($focus, equals: .terms).id(AssetField.note)
-                }
+
             }.textFieldStyle(.roundedBorder).padding(5)
         }.frame(width: compact ? 378 : 380)
     }

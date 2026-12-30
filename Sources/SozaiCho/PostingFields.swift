@@ -1,0 +1,63 @@
+import SozaiCore
+import SwiftUI
+
+/// 未変更は nil のまま。混在や旧複数値を表示し、入力・明示解除した項目だけ渡す。
+struct PostingFields: View {
+    @Binding var patch: PostingPatch
+    let assets: [Asset]
+    var focused: FocusState<Bool>.Binding? = nil
+
+    private var draft: PostingDraft { PostingDraft(items: assets.map(\.posting), patch: patch) }
+    private var idText: Binding<String> {
+        Binding(get: { draft.idText }, set: { patch.id = $0 })
+    }
+    private var wordingText: Binding<String> {
+        Binding(get: { draft.wordingText }, set: { patch.wording = $0 })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider()
+            HStack {
+                Text("ニコニコ作品ID").frame(width: 108, alignment: .leading)
+                if let focused {
+                    TextField(draft.idMixed && patch.id == nil ? "混在・旧複数ID" : "sm00000001", text: idText)
+                        .focused(focused).textFieldStyle(.roundedBorder)
+                } else {
+                    TextField(draft.idMixed && patch.id == nil ? "混在・旧複数ID" : "sm00000001", text: idText)
+                        .textFieldStyle(.roundedBorder)
+                }
+                if draft.idMixed && patch.id == nil { Button("空欄にする") { patch.id = "" } }
+            }
+            if draft.idMixed && patch.id == nil {
+                Text("現在のID: " + Array(Set(draft.items.flatMap(\.ids))).sorted().joined(separator: " "))
+                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            HStack {
+                Text("クレジット表記").frame(width: 108, alignment: .leading)
+                let choice = patch.required ?? draft.commonRequired
+                ForEach([false, true], id: \.self) { required in
+                    Button(required ? "必要" : "不要") { patch.required = required }
+                        .buttonStyle(.bordered)
+                        .tint(choice == required ? .accentColor : .secondary)
+                        .accessibilityAddTraits(choice == required ? .isSelected : [])
+                }
+                if choice == nil { Text("混在").font(.caption).foregroundStyle(.secondary) }
+            }
+            if draft.showWording {
+                HStack {
+                    Text("表記文").frame(width: 108, alignment: .leading)
+                    TextField(draft.wordingMixed && patch.wording == nil ? "混在・旧複数文面" : "表記文", text: wordingText, axis: .vertical)
+                        .lineLimit(2...4).textFieldStyle(.roundedBorder)
+                    if draft.wordingMixed && patch.wording == nil { Button("空欄にする") { patch.wording = "" } }
+                }
+                if draft.wordingMixed && patch.wording == nil {
+                    Text("現在の表記: " + Array(Set(draft.items.flatMap(\.wordings))).sorted().joined(separator: " / "))
+                        .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+            }
+            if !patch.isEmpty { Button("投稿用項目の変更を取り消す") { patch = PostingPatch() }.font(.caption) }
+            Divider()
+        }
+    }
+}

@@ -48,7 +48,6 @@ struct CreditEditor: View {
                                     Text(parent.checked ? "条件確認済み" : "要確認").foregroundStyle(
                                         parent.checked ? colors.secondary : colors.warning)
                                     Spacer()
-                                    Button("ID をコピー") { copy(parent.id) }
                                 }
                                 ForEach(parent.evidence, id: \.self) { evidence in
                                     Text(evidence).textSelection(.enabled).foregroundStyle(colors.secondary)

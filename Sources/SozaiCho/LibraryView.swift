@@ -108,11 +108,6 @@ struct LibraryView: View {
         .sheet(isPresented: Binding(get: { model.historyWork != nil }, set: { if !$0 { model.historyWork = nil } })) {
             HistoryEditor(model: model, colors: colors)
         }
-        .sheet(item: $model.licenseTarget) { target in
-            if let catalog = model.catalog {
-                LicenseEditor(catalog: catalog, target: target) { Task { await model.reload() } }
-            }
-        }
         .sheet(item: $model.applicationOpenSession) { session in
             ApplicationOpenPicker(model: model, session: session)
         }
@@ -200,7 +195,7 @@ struct LibraryView: View {
     }
 
     private func perform(_ action: KeyAction) {
-        guard model.registration == nil, model.appearances == nil, model.licenseTarget == nil, model.historyWork == nil,
+        guard model.registration == nil, model.appearances == nil, model.historyWork == nil,
               model.info == nil, model.tags == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, model.applicationOpenSession == nil, model.trashSession == nil, model.restoreTrashSession == nil,
               !model.setup, !keys.editing, !sidebarSettings.editing else { return }
         if model.enlarged != nil {
@@ -220,7 +215,7 @@ struct LibraryView: View {
             case .repeatTags: Task { await model.saveTags() }
             case .undoEdit: Task { await model.undoEdit() }
             case .edit(let field): model.editInfo(focus: field)
-            case .license: editLicense()
+            case .license: model.editInfo(focusPosting: true)
             case .works:
                 model.preview.stop()
                 if let item = model.selected { model.appearances = AppearanceSession(item) }
@@ -1093,12 +1088,6 @@ struct LibraryView: View {
         .contextMenu { bodyMenuRows(item) }
     }
 
-    private func editLicense() {
-        panel.details = false
-        model.preview.stop()
-        model.licenseTarget = LicenseTarget(model.chosen)
-    }
-
     private func openAppearance(_ link: AppearanceInWork) {
         panel.details = false
         sidebarSettings.searching = false
@@ -1221,12 +1210,10 @@ struct LibraryView: View {
                     }
                     if !single { detailAction(.materialTags, "タグをまとめて編集", "tag") }
                     detailAction(.materialInfo, single ? "素材情報を編集" : "一括編集", "square.and.pencil")
-                    let state = model.selected?.reviewState.rawValue ?? ""
-                    detailAction(.materialLicense, single ? "利用条件 · " + state : "配布セットの利用条件", "checklist")
+                    detailAction(.materialLicense, "投稿用情報を編集", "checklist")
                 } else if model.library == .footage && !model.chosen.isEmpty {
-                    Button(action: editLicense) {
-                        Label(model.chosen.count == 1 ? "利用条件 · " + (model.selected?.reviewState.rawValue ?? "") : "配布セットの利用条件",
-                              systemImage: "checklist").foregroundStyle(colors.accent)
+                    Button { panel.details = false; model.editInfo(focusPosting: true) } label: {
+                        Label("投稿用情報を編集", systemImage: "checklist").foregroundStyle(colors.accent)
                     }.disabled(model.busy)
                 }
                 if !model.chosen.isEmpty && (model.selection.multiple || model.chosen.count > 1) {

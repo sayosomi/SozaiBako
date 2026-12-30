@@ -3,6 +3,8 @@ import SwiftUI
 
 struct InfoFields: View {
     @Binding var values: [AssetField: String]
+    @Binding var posting: PostingPatch
+    var postingFocus: FocusState<Bool>.Binding? = nil
     let recent: [SourcePair]
     let assets: [Asset]
     let filling: Bool
@@ -33,14 +35,15 @@ struct InfoFields: View {
                     Text("URL と作者が両方空欄の \(sources) 件、入手日が空欄の \(dates) 件に補完")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                line(.source).disabled(filling && sources == 0)
                 line(.author).disabled(filling && sources == 0)
+                line(.source).disabled(filling && sources == 0)
                 HStack {
                     line(.acquired)
                     Button("今日") { values[.acquired] = InfoAssist.day(0) }
                     Button("昨日") { values[.acquired] = InfoAssist.day(-1) }
                 }.disabled(filling && dates == 0)
             }
+            PostingFields(patch: $posting, assets: assets, focused: postingFocus)
             line(.note)
         }
     }

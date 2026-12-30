@@ -24,6 +24,21 @@ public extension PublicationCheck {
         if !outstanding.isEmpty { notes.append("投稿先の条件が未確認の素材が \(outstanding.count) 件あります。") }
         for item in items {
             let title = item.source.name
+            if let posting = item.posting {
+                if posting.required {
+                    for wording in posting.exportWordings { appendUnique(wording.trimmingCharacters(in: .whitespacesAndNewlines), to: &texts) }
+                    if posting.exportWordings.allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { appendUnique(title + " · 表記文が未入力", to: &notes) }
+                }
+                if platform == .niconico {
+                    for id in posting.ids {
+                        if let index = parents.firstIndex(where: { $0.id == id }) {
+                            appendUnique(title, to: &parents[index].evidence)
+                            parents[index].checked = parents[index].checked && item.checked != nil
+                        } else { parents.append(ParentCandidate(id: id, evidence: [title], checked: item.checked != nil)) }
+                    }
+                }
+                continue
+            }
             guard let record = item.license else { appendUnique(title + " · 利用条件なし", to: &notes); continue }
             for rule in record.clauses {
                 let line = rule.wording.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -82,5 +97,45 @@ public enum CreditCopy {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         board.clearContents()
         return board.setString(text, forType: .string)
+    }
+}
+
+/// 投稿用本文は編集済みの保存案とは独立し、確定した登録素材の現在の値だけを集計する。
+public struct PostingCopy: Equatable, Sendable {
+    public let ids: String
+    public let credits: String
+}
+
+public extension PublicationCheck {
+    var postingCopy: PostingCopy {
+        let confirmed = items.filter { $0.source.reason == nil && $0.source.asset != nil }.compactMap(\.posting)
+        return PostingCopy(ids: PostingInfo.unique(confirmed.flatMap(\.ids)).joined(separator: " "),
+                           credits: PostingInfo.unique(confirmed.flatMap(\.exportWordings)
+                               .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }).joined(separator: "\n"))
+    }
+}
+
+extension Catalog {
+    public func currentPostingCopy(_ expected: PublicationCheck) throws -> PostingCopy {
+        guard expected.platform == .niconico,
+              let current = try versionList().first(where: { $0.id == expected.version })?.checks[.niconico],
+              current == expected, current.postingBlocked == nil else { throw PostError.stale }
+        return current.postingCopy
+    }
+
+    /// 使用素材の選択は履歴編集とは独立。確定した ID のみ情報編集に渡す。
+    public func postingEditAssets(_ expected: PublicationCheck, ids: Set<Int64>) throws -> [Asset] {
+        guard !ids.isEmpty, let current = try versionList().first(where: { $0.id == expected.version })?.checks[expected.platform],
+              current == expected, current.postingBlocked == nil else { throw PostError.stale }
+        let ordered = current.items.filter { $0.source.reason == nil && $0.posting != nil }
+            .compactMap(\.source.asset).filter { ids.contains($0) }
+        var seen = Set<Int64>()
+        let targets = ordered.filter { seen.insert($0).inserted }
+        guard Set(targets) == ids else { throw PostError.stale }
+        let items = try assets(in: .materials) + assets(in: .footage)
+        let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        let result = targets.compactMap { byID[$0] }
+        guard result.count == targets.count else { throw PostError.stale }
+        return result
     }
 }
