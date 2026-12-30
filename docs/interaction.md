@@ -101,7 +101,7 @@ macOS のファイル URL を渡す方式を採用した。Resolve の専用 API
 
 ## 4. 付属ファイルとゴミ箱の操作（実装予定）
 
-通常表示とコンパクト表示で同じ操作を使えるようにする。[操作見本](mockups/companions.html) ／ [採用版と確認手順](companions.md) ／ [作業順と Issue](roadmap.md#付属ファイルとゴミ箱)
+通常表示とコンパクト表示で同じ操作を使えるようにする。[操作見本](mockups/companions.html) ／ [作業順と Issue](roadmap.md#付属ファイルとゴミ箱)
 
 ### 一覧で再生して渡す
 

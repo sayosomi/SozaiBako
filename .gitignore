@@ -12,6 +12,7 @@ build/
 .env
 .env.*
 /local/
+/docs/companions.md
 /data/
 /cache/
 /backups/
