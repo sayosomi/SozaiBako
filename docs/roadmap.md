@@ -25,7 +25,7 @@
 
 [仕様の整理 #99](https://github.com/sayosomi/SozaiBako/issues/99) ／ [管理仕様](spec.md#本体と付属ファイル) ／ [操作仕様](interaction.md#セリフと付属ファイル) ／ [ゴミ箱に入れる範囲](spec.md#ゴミ箱に入れる)
 
-上から 1 件ずつ進める。実機待ちがあれば、前提を満たす次の行に進む。
+[操作見本 #110](https://github.com/sayosomi/SozaiBako/issues/110) で [音声](mockups/companions.html)・[撮影映像](mockups/companions.html#footage)・[作品](mockups/companions.html#works) を試せる。実装は上から 1 件ずつ進める。実機待ちがあれば、前提を満たす次の行に進む。
 
 | Issue | 試せるようになること | 前提 |
 | --- | --- | --- |
@@ -35,9 +35,10 @@
 | [#103](https://github.com/sayosomi/SozaiBako/issues/103) | 撮影した MP4 と同名または M01 付きの XML を 1 テイクとして扱える | #100 |
 | [#104](https://github.com/sayosomi/SozaiBako/issues/104) | WAV の取り込みで付属も一緒にコピーできる | #100 |
 | [#105](https://github.com/sayosomi/SozaiBako/issues/105) | 本体だけ、付属込み、付属単体を選んでドラッグできる | #100・#103 |
+| [#111](https://github.com/sayosomi/SozaiBako/issues/111) | 選択中の版の完成動画と DRT を一組で確認して渡せる | #105 |
 | [#106](https://github.com/sayosomi/SozaiBako/issues/106) | 全画面で使うゴミ箱への移動処理と、失敗時の挙動を検証できる | #100・#103 |
 | [#107](https://github.com/sayosomi/SozaiBako/issues/107) | 素材と撮影映像を付属ごとゴミ箱に入れ、元に戻して履歴を確認できる | #106 |
-| [#108](https://github.com/sayosomi/SozaiBako/issues/108) | 作品でも版・作品全体・未登録の動画を選んでゴミ箱に入れられる | #106・#107 |
+| [#108](https://github.com/sayosomi/SozaiBako/issues/108) | 作品でも版・作品全体・未登録の動画を選んでゴミ箱に入れられる | #106・#107・#111 |
 
 ## 先に確かめること
 

@@ -1,0 +1,265 @@
+/* Rosé Pine / Dawn, in the same window as the other SozaiBako studies. */
+:root {
+  color-scheme: dark;
+  --base: #191724; --panel: #1f1d2e; --raised: #28253b; --line: #39364c;
+  --fg: #e6e4f5; --soft: #aba6c2; --muted: #918ba9;
+  --rose: #ebbcba; --foam: #9ccfd8; --iris: #c4a7e7; --gold: #f6c177; --love: #f487a5;
+  --on: #211c2b;
+  --hover: color-mix(in srgb, var(--fg) 6%, transparent);
+  --select: color-mix(in srgb, var(--rose) 12%, var(--panel));
+  --border: color-mix(in srgb, var(--rose) 63%, var(--panel));
+}
+:root[data-theme="dawn"] {
+  color-scheme: light;
+  --base: #faf4ed; --panel: #fffaf3; --raised: #f2e9e1; --line: #dfd8d6;
+  --fg: #464261; --soft: #685f7f; --muted: #786e89;
+  --rose: #a24868; --foam: #286983; --iris: #795498; --gold: #955910; --love: #ac3558; --on: #fffaf3;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  margin: 0; height: 100dvh; display: grid; place-items: center;
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
+  color: var(--fg); font-variant-numeric: tabular-nums;
+  background: radial-gradient(ellipse at 28% 15%, #fff8ed, transparent 78%), linear-gradient(120deg,#e9dedc,#cec5d6);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, a {
+  font: inherit; color: inherit; border: 0; padding: 0; background: transparent;
+  text-decoration: none; min-width: 0; outline-offset: -2px; accent-color: var(--rose);
+}
+button, a {
+  cursor: pointer; border-radius: 7px; display: inline-flex; gap: 7px; align-items: center;
+  justify-content: center; padding: 7px 10px; white-space: nowrap; transition: background .12s;
+}
+button:hover, a:hover { background: var(--hover) }
+button:disabled { opacity: .45; pointer-events: none }
+:focus-visible { outline: 2px solid var(--foam) }
+button.primary, button.destructive { font-weight: 650; background: var(--rose); color: var(--on) }
+button.destructive { background: var(--love) }
+.primary:hover, .destructive:hover { filter: brightness(1.08) }
+.icon {
+  width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round;
+}
+h1, h2, h3, p { margin: 0 }
+h1 { font-size: 19px; letter-spacing: .02em }
+h2 { font-size: 16px }
+h3 { font-size: 12px; font-weight: 600; color: var(--soft); display: flex; align-items: center; gap: 6px }
+small, time, kbd, .hint, #count { color: var(--soft); font-size: 12px }
+small { overflow-wrap: anywhere }
+#app {
+  width: min(1350px, calc(100vw - 52px)); height: min(890px, calc(100dvh - 46px));
+  background: var(--base); border: 1px solid var(--line); border-radius: 17px;
+  box-shadow: 0 20px 56px #3f2a4840, 0 4px 10px #39253c1f;
+  display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); overflow: hidden;
+  container-type: inline-size;
+}
+#app.compact { width: min(440px, 100vw); height: min(765px, 100dvh) }
+header, footer, .brand, .tools, nav, .segments, .workspace, .bar, .find, .find label,
+.fileline, .track, .sound, .sectionTitle, .detailTop, #selection, .modalHead, .modalFoot {
+  display: flex; align-items: center; gap: 8px;
+}
+header, footer { background: var(--panel); padding: 0 20px }
+header { display: grid; grid-template-columns: 1fr auto 1fr; height: 64px; border-bottom: 1px solid var(--line) }
+.brand { font-weight: 680; font-size: 17px; letter-spacing: -.4px }
+.box { color: var(--rose); width: 23px; height: 23px }
+.lights { width: 11px; height: 11px; border-radius: 50%; background: #fd645b; box-shadow: 18px 0 #fcbf4c, 36px 0 #41c75c; margin-right: 46px }
+nav, .segments { border-radius: 10px; padding: 3px; background: var(--base); gap: 2px; color: var(--soft) }
+nav a { min-width: 105px; padding: 7px 17px; font-weight: 550 }
+nav a[aria-current="page"], .segments [aria-pressed="true"] {
+  background: var(--raised); color: var(--fg); box-shadow: 0 1px 3px #0002, inset 0 0 0 1px var(--line);
+}
+nav a[aria-current="page"] svg { color: var(--rose) }
+.tools { justify-self: end; gap: 2px; color: var(--soft); font-size: 12px }
+footer { height: 35px; border-top: 1px solid var(--line); color: var(--soft); font-size: 11px }
+footer span { display: flex; align-items: center; gap: 5px; color: var(--foam); font-weight: 650 }
+footer svg.icon { width: 14px }
+footer button { margin-left: auto; padding: 4px }
+.workspace { min-height: 0; align-items: stretch; gap: 0; position: relative }
+aside, main, #inspector { display: flex; flex-direction: column; min-width: 0 }
+aside, #inspector { background: var(--panel) }
+aside { flex: 0 0 190px; padding: 6px 13px 13px; border-right: 1px solid var(--line); overflow: auto }
+#filters h3, #choices h3 { padding: 22px 10px 8px; color: var(--muted); font-size: 11px }
+aside button, #choices button { justify-content: start; width: 100%; gap: 10px; padding: 10px; margin-bottom: 2px }
+aside button svg, #choices svg { color: var(--soft) }
+#filters small, #choices small, .review .next, .file .drag, .used .next, .remove .close { margin-left: auto }
+#filters [aria-pressed="true"], #choices [aria-pressed="true"], .bar [aria-pressed="true"] { color: var(--rose); background: var(--select); font-weight: 600 }
+:is(aside, #choices) [aria-pressed="true"] :is(svg,small) { color: var(--rose) }
+aside [data-act="restore"] { margin-top: auto; font-size: 12px; color: var(--soft) }
+main { flex: 1 }
+.bar { padding: 20px 22px 14px }
+#count { margin-right: auto }
+.bar button { color: var(--soft); font-size: 12px }
+.bar [data-act="import"] { background: var(--raised); color: var(--fg); border: 1px solid var(--line) }
+.find { padding: 0 22px 16px }
+.find label { border-radius: 9px; border: 1px solid var(--line); padding: 0 12px; width: 100%; background: var(--panel); color: var(--soft) }
+.find label:focus-within { border-color: var(--foam) }
+.find input { width: 100%; padding: 10px 0; color: var(--fg); outline: none }
+.find input::placeholder { color: var(--muted) }
+kbd { font-family: inherit; white-space: nowrap; font-size: 11px; color: var(--muted) }
+#list, #detail { overflow: auto; overscroll-behavior: contain; flex: 1; scrollbar-width: thin; scrollbar-color: var(--line) transparent }
+#list { padding: 1px 19px 14px }
+#selection { padding: 11px 22px; border-top: 1px solid var(--line); color: var(--soft); font-size: 12px }
+#selection .hint, #selection button, .detailTop button, .sectionTitle button, .quote button { margin-left: auto }
+#selection .hint { font-size: 11px; color: var(--muted) }
+[data-act="filter"], #selection button, .detailTop button { display: none }
+article {
+  position: relative; border-radius: 11px; border: 1px solid transparent;
+  background: var(--panel); min-width: 0;
+}
+article:hover { border-color: var(--line) }
+article.chosen { background: var(--select); border-color: var(--border) }
+.row { display: flex; align-items: center; margin-bottom: 6px; gap: 13px; padding: 0 14px }
+.pick { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; align-items: stretch; text-align: left; width: 100% }
+.pick:hover, .favorite:hover { background: none }
+.player { border: 1px solid var(--line); border-radius: 50%; width: 33px; height: 33px; flex: none; color: var(--foam); background: var(--raised) }
+.chosen .player { color: var(--on); background: var(--rose); border-color: transparent }
+.player .icon, .favorite[aria-pressed="true"] .icon { fill: currentColor }
+.favorite { color: var(--muted); padding: 5px }
+.favorite:hover, .favorite[aria-pressed="true"] { color: var(--gold) }
+.fileline { gap: 6px; font-size: 11px; color: var(--soft) }
+.fileline b { color: var(--fg); margin-right: 4px; font-size: 13px; font-weight: 590 }
+.excerpt, .pick b, .file b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.excerpt { color: var(--soft); font-size: 13px }
+.chosen .excerpt { color: var(--fg) }
+.badge { display: inline-flex; color: var(--tone, var(--soft)); background: color-mix(in srgb, currentColor 12%, transparent); border-radius: 5px; font-size: 10px; padding: 2px 6px; font-weight: 670; letter-spacing: .04em; flex: none }
+.TXT, .XML, .SRT { --tone: var(--foam) }
+.LAB, .DRT { --tone: var(--iris) }
+.warning { --tone: var(--gold); color: var(--gold) }
+.track { margin-top: 1px; gap: 15px; position: relative }
+.waveform { width: 100%; height: 20px; stroke: var(--foam); fill: none; opacity: .74; min-width: 0 }
+.chosen .waveform { stroke: var(--rose); opacity: 1 }
+.playing .track::after { content: ""; width: 2px; height: 100%; background: var(--fg); position: absolute; animation: progress var(--length) linear }
+@keyframes progress { from { left: 0 } to { left: calc(100% - 42px) } }
+.tick { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border: 1px solid var(--soft); border-radius: 5px; background: var(--panel) }
+.chosen .tick { background: var(--rose); color: var(--on); border-color: var(--rose) }
+.tick svg { width: 13px; height: 13px; stroke-width: 3 }
+#list:is(.works, .footage) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; gap: 14px; align-content: start }
+.tile { overflow: hidden }
+.tile .pick { padding: 7px 7px 13px }
+.tile b, .tile .fileline { margin: 0 7px; padding-right: 20px }
+.tile b { margin-top: 5px; font-size: 14px }
+.tile .favorite { position: absolute; right: 8px; bottom: 25px }
+.picture { position: relative; display: block; overflow: hidden; border-radius: 7px; aspect-ratio: 16/9 }
+.picture svg:not(.icon) { width: 100%; height: 100%; display: block }
+.picture time { position: absolute; bottom: 7px; right: 7px; background: #191724cc; border-radius: 4px; padding: 1px 5px; color: #fff; font-size: 11px }
+.cover { position: absolute; inset: 0; text-align: center; color: white; letter-spacing: .13em; padding-top: 15%; font: bold clamp(14px,1.6cqw,22px) "Hiragino Mincho ProN", serif; text-shadow: 0 2px 5px #26163699 }
+.picture .tick { position: absolute; top: 8px; left: 8px }
+.empty { grid-column: 1/-1; padding: 80px 0; display: grid; justify-items: center; gap: 12px; color: var(--soft) }
+.empty button { color: var(--foam) }
+
+#inspector { flex: 0 0 clamp(315px, 29cqw, 387px); border-left: 1px solid var(--line) }
+#detail { padding: 22px 20px 12px }
+.detailTop { margin-bottom: 20px }
+.detailTop h2 { font-size: 14px; color: var(--soft) }
+.sound { gap: 12px }
+.sound > span { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 11px; color: var(--rose); background: var(--select) }
+.sound svg { width: 24px; height: 24px }
+.sound b { font-size: 15px }
+.sound small, .file small { display: block; margin-top: 3px; font-size: 11px }
+.quote { margin-top: 21px; border-radius: 11px; padding: 10px 14px 15px; background: var(--base); border: 1px solid var(--line) }
+.quote button, .sectionTitle button, #selection button { color: var(--foam); font-weight: 500; font-size: 12px; padding: 5px 2px }
+.quote button svg { width: 14px }
+.quote p { margin: 9px 0 0; font-size: 14px; line-height: 1.8; white-space: pre-line; line-break: strict }
+.sectionTitle { margin: 20px 0 8px; min-height: 28px }
+.sectionTitle small { background: var(--raised); padding: 1px 6px; border-radius: 5px; font-size: 11px }
+.files, .group { border: 1px solid var(--line); border-radius: 10px; overflow: hidden }
+.file { padding: 10px 12px; display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; justify-content: start; border-radius: 0 }
+.file + .file { border-top: 1px solid var(--line) }
+.doc { border-radius: 7px; width: 32px; height: 35px; background: color-mix(in srgb,currentColor 11%, transparent); color: var(--tone,var(--rose)); display: grid; place-items: center; flex: none }
+.file span:nth-child(2) { min-width: 0 }
+.file b { font-weight: 540; display: block; font-size: 12px }
+.file .drag { color: var(--muted); width: 14px }
+.file:hover .drag { color: var(--rose) }
+#detail > h3 { margin: 22px 0 10px }
+.used, .remove, .review { justify-content: start; padding: 8px 0; width: 100% }
+.used svg:first-child { width: 56px; height: 34px; border-radius: 5px }
+.used .next { color: var(--soft) }
+.remove { flex-wrap: wrap; border-bottom: 1px solid var(--line); border-radius: 0; padding: 13px 2px }
+#actions:not(:empty) { padding: 14px 20px 10px; display: grid; gap: 5px; border-top: 1px solid var(--line) }
+#actions .primary { height: 39px }
+.danger { color: var(--love); font-size: 12px }
+#detail > .picture { margin-bottom: 12px }
+.segments { margin-top: 10px }
+.segments button { flex: 1; font-size: 12px }
+.review { background: color-mix(in srgb,var(--gold) 8%, transparent); margin-bottom: 9px; padding: 9px }
+dialog {
+  border: 1px solid var(--line); background: var(--panel); color: var(--fg);
+  width: min(465px, 94vw); border-radius: 15px; padding: 0; box-shadow: 0 24px 80px #08051570;
+}
+dialog[open] { display: flex; flex-direction: column; max-height: min(85dvh, 790px) }
+dialog::backdrop { background: #100c236e; backdrop-filter: blur(4px) }
+.modalHead, .modalFoot { padding: 14px 20px; flex: none }
+.modalHead { justify-content: space-between; border-bottom: 1px solid var(--line) }
+.modalFoot { border-top: 1px solid var(--line); justify-content: end }
+.modalFoot button { padding: 8px 16px }
+.content { padding: 16px 20px; overflow: auto; overscroll-behavior: contain }
+.content p { line-height: 1.7; margin: 6px 0 13px }
+.content h3 { color: var(--rose); margin: 15px 0 7px; font-size: 13px }
+.content h3:first-child { margin-top: 0 }
+.content .segments { margin: 0 0 16px }
+.choice { padding: 12px 10px; display: flex; align-items: center; cursor: pointer; gap: 9px; background: var(--raised); border-radius: 7px; margin: 6px 0 }
+.choice input { width: 16px; height: 16px; margin: 0 }
+.group { margin: 10px 0; background: var(--base); padding: 12px }
+.group > small { display: flex; align-items: center; gap: 4px; margin-top: 3px }
+.group .file { padding: 8px 0 }
+.group .doc { width: 28px; height: 30px }
+.group .file b { white-space: normal; overflow-wrap: anywhere }
+.context { white-space: pre-line; color: var(--foam); user-select: all }
+.content .note { color: var(--soft); margin: 15px 0 5px }
+#toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 45px; padding: 11px 18px; background: var(--fg); color: var(--base); border-radius: 10px; font-weight: 550; font-size: 12px; width: max-content; max-width: 95vw; box-shadow: 0 6px 20px #19172440; pointer-events: none }
+@container (max-width: 1100px) {
+  aside { flex-basis: 161px; padding-inline: 8px }
+  .lights { display: none }
+  .row { gap: 8px; padding: 0 9px }
+  #list { padding-inline: 12px }
+  #list:is(.works,.footage) { gap: 8px }
+  #detail { padding-inline: 15px }
+  .bar, .find, #selection { padding-inline: 14px }
+}
+@container (max-width: 940px) {
+  aside, .tools span { display: none }
+  [data-act="filter"] { display: inline-flex }
+  .brand { font-size: 15px }
+  nav a { min-width: auto; padding: 7px 13px }
+  header { padding: 0 12px }
+}
+@container (max-width: 720px) {
+  .brand, #inspector, .hint { display: none }
+  header { grid-template-columns: 1fr auto; height: 57px; padding-inline: 8px }
+  nav { justify-self: start }
+  .show-detail #inspector { display: flex; position: absolute; inset: 0; z-index: 2; border: 0 }
+  #selection button, .detailTop button { display: inline-flex }
+  #selection { padding-block: 6px }
+  #detail { padding-top: 10px }
+  .detailTop { margin-bottom: 12px }
+  #detail > .picture { max-height: 180px; width: 100% }
+  .bar { padding-top: 12px; gap: 5px }
+  h1 { font-size: 16px }
+  .fileline { gap: 4px }
+  .fileline b { font-size: 12px; margin-right: 0; min-width: 0 }
+  .tick { width: 13px; height: 13px }
+  .player { width: 26px; height: 26px }
+  .badge { font-size: 9px; padding: 2px 4px }
+}
+@container (max-width: 500px) {
+  nav a { padding: 7px 9px; font-size: 12px }
+  nav .icon, .bar button svg { display: none }
+  .tools button { padding: 7px }
+  .bar button { padding: 6px }
+  .tile b { font-size: 12px }
+  .tile b, .tile .fileline { margin: 0 3px; white-space: normal; padding-right: 0 }
+  .tile .fileline { flex-wrap: wrap }
+  .tile .favorite { top: 8px; right: 8px; bottom: auto; background: #19172499; color: white }
+  .tile .favorite svg { width: 13px; height: 13px }
+  .cover { display: none }
+  .row { gap: 6px; padding: 0 7px }
+  footer { padding: 0 12px; gap: 5px }
+}
+@media (max-width: 780px), (max-height: 640px) {
+  #app:not(.compact) { width: 100vw; height: 100dvh; border: 0; border-radius: 0 }
+}
+@media (max-width: 500px) {
+  [data-act="compact"] { display: none }
+}

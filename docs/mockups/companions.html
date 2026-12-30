@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ja" data-theme="main">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>SozaiBako ｜ 付属ファイルの操作見本</title>
+  <link rel="stylesheet" href="companions.css">
+  <script defer src="art.js"></script>
+  <script defer src="companions.js"></script>
+</head>
+<body>
+  <div id="app">
+    <header>
+      <div class="brand"><span class="lights"></span><i data-icon="box"></i>SozaiBako</div>
+      <nav aria-label="ライブラリ">
+        <a href="#audio"><i data-icon="stack"></i>素材</a>
+        <a href="#footage"><i data-icon="camera"></i>撮影映像</a>
+        <a href="#works"><i data-icon="film"></i>作品</a>
+      </nav>
+      <div class="tools">
+        <button data-act="reset" title="見本を初期状態に戻す" aria-label="見本をリセット"><i data-icon="reset"></i><span>リセット</span></button>
+        <button data-act="theme" title="配色を切り替え" aria-label="配色を切り替え"></button>
+        <button data-act="compact" title="コンパクト表示を切り替え" aria-label="コンパクト表示を切り替え"></button>
+      </div>
+    </header>
+    <div class="workspace">
+      <aside>
+        <div id="filters"></div>
+        <button data-act="restore"><i data-icon="undo"></i>直前の移動を戻す</button>
+      </aside>
+      <main>
+        <div class="bar">
+          <h1></h1><span id="count"></span>
+          <button data-act="multi"><i data-icon="check"></i>複数選択</button>
+          <button data-act="import"><i data-icon="plus"></i>取り込み</button>
+        </div>
+        <div class="find">
+          <label><i data-icon="search"></i><input type="search" id="q" aria-label="検索" autocomplete="off" spellcheck="false"><kbd>⌘ F</kbd></label>
+          <button data-act="filter" aria-label="絞り込み"><i data-icon="filter"></i></button>
+        </div>
+        <div id="list" aria-label="一覧"></div>
+        <div id="selection"></div>
+      </main>
+      <section id="inspector" aria-label="詳細">
+        <div id="detail"></div>
+        <div id="actions"></div>
+      </section>
+    </div>
+    <footer>
+      <span><i data-icon="info"></i>操作見本</span>実ファイルには影響しません
+      <button data-act="help"><i data-icon="help"></i>試し方</button>
+    </footer>
+  </div>
+  <dialog aria-labelledby="modalTitle"></dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>
