@@ -8,6 +8,7 @@ struct DragSource: NSViewRepresentable {
         let asset: Int64?
         let original: URL?
         let compact: Bool
+        let multiple: Bool
     }
 
     let identity: Identity

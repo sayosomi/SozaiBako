@@ -43,6 +43,7 @@ final class PosterState: ObservableObject {
 struct VideoRow: View {
     let item: Asset
     let active: Bool
+    let multiple: Bool
     let colors: Palette
     @ObservedObject var preview: PreviewPlayer
     let revision: Int
@@ -108,16 +109,22 @@ struct VideoRow: View {
                 }
                 .accessibilityAddTraits(active ? .isSelected : [])
                 .overlay { drag }
-                Button {
-                    select()
-                    preview.toggle(item.file)
-                } label: {
-                    Image(systemName: playing ? "pause.fill" : "play.fill")
-                        .foregroundStyle(colors.purple).frame(width: 34, height: 34)
-                        .background(colors.purple.opacity(0.15), in: Circle())
-                        .contentShape(Rectangle())
+                if multiple {
+                    Button(action: activate) {
+                        SelectionCheck(active: active, colors: colors).frame(width: 34, height: 34)
+                    }.accessibilityLabel((active ? "選択を外す " : "選択する ") + item.rowTitle)
+                } else {
+                    Button {
+                        select()
+                        preview.toggle(item.file)
+                    } label: {
+                        Image(systemName: playing ? "pause.fill" : "play.fill")
+                            .foregroundStyle(colors.purple).frame(width: 34, height: 34)
+                            .background(colors.purple.opacity(0.15), in: Circle())
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel((playing ? "一時停止 " : "再生 ") + item.file.lastPathComponent)
                 }
-                .accessibilityLabel((playing ? "一時停止 " : "再生 ") + item.file.lastPathComponent)
             }
         }
         .padding(10).background(colors.surface, in: RoundedRectangle(cornerRadius: 10))

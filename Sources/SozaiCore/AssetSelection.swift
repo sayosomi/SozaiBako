@@ -6,13 +6,59 @@ public struct AssetSelection: Sendable {
     private var anchor: Int64?
     private var focus: Int64?
     private var cleared = false
+    public private(set) var multiple = false
 
     public init() {}
 
     public func items(in visible: [Asset]) -> [Asset] {
         if cleared { return [] }
         let matches = ids.isEmpty ? [] : visible.filter { ids.contains($0.id) }
+        if multiple { return matches }
         return matches.isEmpty ? Array(visible.prefix(1)) : matches
+    }
+
+    /// 現在表示している選択をそのまま引き継ぎ、複数選択中は0件を許す。
+    public mutating func setMultiple(_ enabled: Bool, in visible: [Asset]) {
+        guard multiple != enabled else { return }
+        let current = items(in: visible)
+        let focused = primary(in: current)?.id
+        multiple = enabled
+        if enabled {
+            ids = Set(current.map(\.id))
+            focus = focused
+            anchor = anchor.flatMap { ids.contains($0) ? $0 : nil } ?? focused
+            cleared = ids.isEmpty
+        } else {
+            // 通常に戻ったら一覧順の先頭1件。0件なら通常の初期選択に戻す。
+            if let item = current.first ?? visible.first {
+                select(item.id, in: visible)
+            } else {
+                ids = []
+                focus = nil
+                anchor = nil
+                cleared = false
+            }
+        }
+    }
+
+    /// 検索で隠れた明示選択は捨てる。検索を解除しても勝手に選択に戻さない。
+    @discardableResult
+    public mutating func reconcile(in visible: [Asset]) -> Bool {
+        guard multiple else { return false }
+        let remaining = ids.intersection(visible.map(\.id))
+        guard remaining != ids else { return false }
+        ids = remaining
+        cleared = ids.isEmpty
+        let first = visible.first { ids.contains($0.id) }?.id
+        if !(focus.map { ids.contains($0) } ?? false) { focus = first }
+        if !(anchor.map { ids.contains($0) } ?? false) { anchor = focus }
+        return true
+    }
+
+    /// 詳細の解除では古くなった行を新たに選択しない。
+    public mutating func remove(_ id: Int64, in visible: [Asset]) {
+        guard items(in: visible).contains(where: { $0.id == id }) else { return }
+        select(id, in: visible, toggle: true)
     }
 
     public func primary(in chosen: [Asset]) -> Asset? {
@@ -59,8 +105,8 @@ public struct AssetSelection: Sendable {
                                   extend: Bool = false, toggle: Bool = false,
                                   original: (Asset) -> URL) -> URL? {
         guard let item = visible.first(where: { $0.id == id }) else { return nil }
-        select(id, in: visible, extend: extend, toggle: toggle)
-        guard compact, !extend, !toggle else { return nil }
+        select(id, in: visible, extend: extend, toggle: toggle || (multiple && !extend))
+        guard compact, !multiple, !extend, !toggle else { return nil }
         let file = original(item)
         return [.audio, .video].contains(MediaType(file)) ? file : nil
     }
