@@ -37,6 +37,7 @@ struct LibraryView: View {
     @StateObject private var sidebarSettings = SidebarSettings()
     @StateObject private var model = LibraryModel()
     @Environment(\.colorScheme) private var system
+    @Environment(\.openURL) private var openURL
     @AppStorage("takeLayout") private var takeLayout: TakeLayout = .grid
     @AppStorage("appearance") private var appearance: Appearance = .automatic
     private var colors: Palette { Palette(scheme: appearance.scheme ?? system) }
@@ -1335,7 +1336,6 @@ struct LibraryView: View {
                         .accessibilityLabel("画像を拡大")
                     }
                     Text(item.rowTitle).font(.title3.bold()).textSelection(.enabled)
-                    if !item.title.isEmpty { field("ファイル名", item.file.lastPathComponent) }
                     field("種類", type.name + "  ·  " + item.file.pathExtension.uppercased())
                     field("保存場所", item.file.deletingLastPathComponent().lastPathComponent)
                         .help(item.file.deletingLastPathComponent().path)
@@ -1344,12 +1344,24 @@ struct LibraryView: View {
                         if model.library == .materials { speechDetails(item) }
                         companionDetails(item).id("file-context-companions")
                     }
-                    if model.library == .materials {
-                        materialField(.materialSource, "配布元 URL", "link", item.source)
-                        materialField(.materialTags, "タグ", "tag", TagText.display(item.tagList))
-                        materialField(.materialNote, "メモ", "note.text", item.note)
-                        if !item.author.isEmpty { field("作者・配布者", item.author) }
-                        if !item.acquired.isEmpty { field("入手日", item.acquired) }
+                    if let individual = RegisteredMaterialDetails.individual(in: model.library, selection: model.selection,
+                        visible: model.visible, projection: model.materialProjection) {
+                        let snapshot = RegisteredMaterialDetails(individual)
+                        RegisteredDetailFields(snapshot: snapshot, colors: colors, search: { value in
+                            if model.followDetail(snapshot, value: value) {
+                                input.focused = false
+                                input.transferBreakdown = nil
+                                sidebarSettings.searching = false
+                                panel.details = false
+                            }
+                        }, open: { value in
+                            guard model.currentRegisteredDetails(snapshot)?.contains(value) == true,
+                                  let url = value.url else { return }
+                            openURL(url)
+                        }, copy: { value in
+                            guard model.currentRegisteredDetails(snapshot)?.contains(value) == true else { return }
+                            _ = CreditCopy.put(value.text, on: .general)
+                        }).disabled(model.busy)
                     }
                     if let take = item.take {
                         field("解像度", take.resolution?.label ?? "不明")
@@ -1360,7 +1372,6 @@ struct LibraryView: View {
                     if model.library == .materials {
                         detailAction(.materialWorks, "使用作品 · \(item.appearances.count) 件", "film")
                     } else {
-                        field("メモ", item.note.isEmpty ? "未登録" : item.note)
                         if !item.appearances.isEmpty {
                             Text("使用作品").font(.caption.bold()).foregroundStyle(colors.secondary)
                         }
@@ -1385,14 +1396,6 @@ struct LibraryView: View {
             guard input.relatedFocus == token else { return }
             proxy.scrollTo("file-context-companions", anchor: .top)
             input.relatedFocus = nil
-        }
-    }
-
-    private func materialField(_ action: KeyAction, _ title: String, _ icon: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            detailAction(action, title, icon)
-            Text(value.isEmpty ? "未登録" : value)
-                .foregroundStyle(value.isEmpty ? colors.secondary : colors.text).textSelection(.enabled)
         }
     }
 

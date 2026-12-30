@@ -41,6 +41,7 @@ struct SearchRow {
         case "niconico": return item.posting.ids
         case "credit": return item.posting.wordings
         case "tag": return item.tagList
+        case "note": return [item.note]
         case "memo": return [item.note, item.take?.label.note ?? "", item.work?.memo ?? ""]
         case "speech": return speech
         case "author": return [item.author]
@@ -107,10 +108,11 @@ enum SearchPredicate: Sendable {
     case resolution(VideoResolution)
     case standard(String)
     case number(String, SearchNumber)
-    case date(String, String)
+    case date(String, String, exact: Bool)
+    case creditRequired(Bool)
 
     static let fields = ["type", "ext", "name", "file", "path", "tag", "memo", "author", "source", "work",
-                         "date", "duration", "size", "width", "height", "resolution", "count", "is", "has", "platform", "speech", "companion"]
+                         "date", "title", "note", "niconico", "credit", "creditrequired", "duration", "size", "width", "height", "resolution", "count", "is", "has", "platform", "speech", "companion"]
     static let metadataPresence = MaterialField.allCases.map(\.rawValue) + ["work"]
     static let presence = metadataPresence + CompanionRole.allCases.map(\.rawValue)
     static let platforms: [String: Platform] = ["youtube": .youtube, "niconico": .niconico, "x": .x]
@@ -149,12 +151,15 @@ enum SearchPredicate: Sendable {
         case "duration", "size", "width", "height", "count":
             guard let number = SearchNumber(key: key, source: lower) else { throw invalid }
             self = .number(key, number)
+        case "creditrequired":
+            guard ["yes", "no"].contains(lower) else { throw invalid }
+            self = .creditRequired(lower == "yes")
         case "date":
             let (op, date) = SearchNumber.comparison(lower)
             let full = date + (date.count == 4 ? "-01-01" : date.count == 7 ? "-01" : "")
             guard [4, 7, 10].contains(date.count), (try? AssetField.acquired.normalized(full)) == full,
                   !exact || date.count == 10 else { throw invalid }
-            self = .date(op, date)
+            self = .date(op, date, exact: exact)
         case "ext": self = .text(key, lower.hasPrefix(".") ? String(lower.dropFirst()) : lower, exact: true)
         default:
             guard Self.fields.contains(key) else { throw SearchProblem("不明な検索項目 \(key): です。文字として探すには引用符で囲みます") }
@@ -177,8 +182,14 @@ enum SearchPredicate: Sendable {
         case .platform(let platform): return item.versions.contains { $0.checks[platform]?.needsReview == true }
         case .resolution(let size): return (row.resolution ?? .unknown) == size
         case .standard(let label): return row.resolution?.terms.contains { $0.lowercased() == label } == true
-        case .date(let op, let date):
+        case .creditRequired(let required):
+            return item.library != .works && item.posting.creditRequirement.choice == required
+        case .date(let op, let date, let exact):
             guard !item.acquired.isEmpty else { return false }
+            if exact {
+                guard (try? AssetField.acquired.normalized(item.acquired)) == item.acquired else { return false }
+                return SearchNumber.compare(item.acquired, op, date)
+            }
             return SearchNumber.compare(String(item.acquired.prefix(date.count)), op, date)
         case .number(let field, let number):
             if field == "count" && item.library == .works { return false }
