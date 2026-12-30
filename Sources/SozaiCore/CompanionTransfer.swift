@@ -40,10 +40,12 @@ public struct TransferPlan: Equatable, Sendable {
             let body = original(asset)
             if bodyPaths.insert(body.path).inserted { bodyList.append(body) }
             if paths.insert(body.path).inserted { all.append(body) }
-            for relation in asset.companions {
+            for relation in asset.transferRelations(for: body) {
                 if relation.needsReview {
                     let detail: String
-                    if case .selected(let file) = relation.choice, !relation.candidates.contains(file) {
+                    if relation.role == .drt, let recorded = asset.workFileGroup(for: body)?.recordedDRT {
+                        detail = "登録済み： " + recorded.lastPathComponent
+                    } else if case .selected(let file) = relation.choice, !relation.candidates.contains(file) {
                         detail = "指定したファイルなし： " + file.lastPathComponent
                     } else {
                         detail = relation.candidates.map(\.lastPathComponent).joined(separator: "、")
@@ -62,12 +64,22 @@ public struct TransferPlan: Equatable, Sendable {
     /// 表示した組と現在の全候補・確定判断が一致しなければ全件保留。
     /// 付属なしで表示された本体も、新しい候補の出現を見逃さない。
     public func validationIssues(targets: [Asset], context: CompanionTransferContext?,
-                                 folders: LibraryFolders, original: (Asset) -> URL) -> [String] {
+                                 folders: LibraryFolders, workContext: WorkTransferContext? = nil, original: (Asset) -> URL) -> [String] {
         guard canInclude, self == TransferPlan(targets: targets, original: original) else {
             return issues.isEmpty ? ["選択または対象が変わりました。"] : issues
         }
         var problems = files.filter { !OriginalFiles.readable($0) }.map { "読み取れない原本： " + $0.lastPathComponent }
         for asset in targets {
+            if asset.library == .works {
+                let body = original(asset)
+                guard let workContext, workContext.folders == folders,
+                      let shown = asset.workFileGroup(for: body),
+                      shown == workContext.current(body), !shown.relation.needsReview else {
+                    problems.append(body.lastPathComponent + " · DRT：関連を照合できません。")
+                    continue
+                }
+                continue
+            }
             guard let policy = CompanionPolicy(library: asset.library), policy.acceptsBody(asset.file) else { continue }
             guard let context, context.folders == folders, let current = context.current(asset) else {
                 problems.append(asset.file.lastPathComponent + "：関連を照合できません。")
@@ -84,8 +96,8 @@ public struct TransferPlan: Equatable, Sendable {
     }
 
     public func verifiedFiles(targets: [Asset], context: CompanionTransferContext?,
-                              folders: LibraryFolders, original: (Asset) -> URL) -> [URL] {
-        validationIssues(targets: targets, context: context, folders: folders, original: original).isEmpty ? files : []
+                              folders: LibraryFolders, workContext: WorkTransferContext? = nil, original: (Asset) -> URL) -> [URL] {
+        validationIssues(targets: targets, context: context, folders: folders, workContext: workContext, original: original).isEmpty ? files : []
     }
 
     /// 確定済みの付属単体。別の選択、候補、消失・変化した対応は対象にしない。
@@ -97,4 +109,12 @@ public struct TransferPlan: Equatable, Sendable {
               context.current(asset)?.first(where: { $0.role == role }) == shown else { return [] }
         return [file]
     }
+    public static func verifiedWorkDRT(asset: Asset, video: URL, file: URL,
+                                       context: WorkTransferContext?, folders: LibraryFolders) -> [URL] {
+        guard let context, context.folders == folders, let shown = asset.workFileGroup(for: video),
+              !shown.relation.needsReview, shown.relation.file == file,
+              context.current(video) == shown else { return [] }
+        return [file]
+    }
+
 }

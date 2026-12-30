@@ -134,6 +134,14 @@ struct WorkCard: View {
                     if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
                     Text(item.rowTitle).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                 }
+                if let group = item.workFileGroup(for: video) {
+                    HStack(spacing: 4) {
+                        if let version = item.versions.first(where: { $0.video == video }) {
+                            Text(version.name).lineLimit(1)
+                        }
+                        Text(group.label).foregroundStyle(group.relation.needsReview ? colors.warning : colors.blue)
+                    }.font(.caption.bold())
+                }
                 Text(item.work == nil ? "未登録 · " + item.file.deletingLastPathComponent().lastPathComponent
                      : "\(item.versions.count) 版  ·  " + (item.versions.first { $0.video == video }?.history.summary ?? "履歴未登録"))
                     .lineLimit(1)
@@ -160,6 +168,7 @@ struct WorkDetails: View {
     let editVersion: (WorkVersion?) -> Void
     let item: Asset
     let colors: Palette
+    let compact: Bool
     let edit: () -> Void
 
     var body: some View {
@@ -171,9 +180,13 @@ struct WorkDetails: View {
             }
             if item.work == nil {
                 attachment("完成動画 · " + item.file.deletingLastPathComponent().lastPathComponent, item.file)
+                if let group = item.workFileGroup(for: item.file), group.relation.needsReview {
+                    Text("DRT 要確認").font(.caption.bold()).foregroundStyle(colors.warning)
+                    ForEach(group.relation.candidates, id: \.self) { attachment("候補", $0) }
+                }
             }
             if let work = item.work {
-                VersionControls(model: model, item: item, colors: colors, edit: editVersion).disabled(model.busy)
+                VersionControls(model: model, item: item, colors: colors, compact: compact, edit: editVersion).disabled(model.busy)
                 if let version = model.version(for: item) {
                     Button { openUsage(true) } label: {
                         Label("公開前チェック", systemImage: "checklist")

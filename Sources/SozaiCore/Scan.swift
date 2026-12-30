@@ -8,6 +8,8 @@ public struct ScanResult: Sendable {
     public let state: FolderState
     public private(set) var items: [Asset]
     public internal(set) var transferContext: CompanionTransferContext? = nil
+    public internal(set) var workTransferContext: WorkTransferContext? = nil
+    var workExportFiles: [URL] = []
 
     public mutating func setRejected(_ value: Bool, id: Int64) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
@@ -70,7 +72,7 @@ struct Inventory {
     }
 
     /// 付属の照合に必要なのは同じ階層だけ。通常走査と同じ対象外条件で、祖先も確認する。
-    static func readSiblings(of body: URL, in library: Library, folders: LibraryFolders) -> Self {
+    static func readSiblings(of body: URL, in library: Library, folders: LibraryFolders, timelines: Bool = false) -> Self {
         guard let root = folders.paths[library] else { return Self(state: .unconfigured, files: []) }
         let directory = body.deletingLastPathComponent()
         guard folders.owner(of: directory.path) == library else {
@@ -92,7 +94,7 @@ struct Inventory {
         } catch CocoaError.fileReadNoSuchFile {
             return Self(state: .unavailable, files: [])
         } catch { return Self(state: .unreadable, files: []) }
-        return readDirectory(directory, library: library, folders: folders, timelines: false, shallow: true)
+        return readDirectory(directory, library: library, folders: folders, timelines: timelines, shallow: true)
     }
 
     /// 設定パスと実体のパスが異なる場合は、空の正常な走査として確定しない。

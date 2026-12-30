@@ -2,7 +2,7 @@ import Foundation
 import SQLite3
 
 public enum CompanionRole: String, Codable, CaseIterable, Sendable {
-    case txt, lab, xml
+    case txt, lab, xml, drt
 
     public var label: String { rawValue.uppercased() }
 }

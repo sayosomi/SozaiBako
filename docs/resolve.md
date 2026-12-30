@@ -35,7 +35,7 @@
 
 ### 完成動画と DRT を一緒に扱う
 
-**必須・実装予定**　[操作見本の「作品」](mockups/companions.html#works) ／ [実装 Issue](https://github.com/sayosomi/SozaiBako/issues/111)
+**必須・実装済み（#111）**　[操作見本の「作品」](mockups/companions.html#works) ／ [実装 Issue](https://github.com/sayosomi/SozaiBako/issues/111)
 
 - 上の判定と「この版を編集」で確定した組を、一覧・詳細・受け渡し・[ゴミ箱への移動](spec.md#ゴミ箱に入れる)で共通に使う。手動で指定した別名の DRT や関連解除も尊重する。
 - 一覧には作品ごとに選択中の版と DRT の有無を示す。詳細にはその版の完成動画と DRT の実ファイル名を並べる。通常のドラッグは動画だけ、付属込みはその版の 2 ファイル、詳細では DRT 単体も渡せる。

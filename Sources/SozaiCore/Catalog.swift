@@ -29,6 +29,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public let author: String
     public let acquired: String
     public internal(set) var companions: [CompanionRelation] = []
+    public internal(set) var workFileGroups: [WorkFileGroup] = []
     public internal(set) var speech: SpeechContent = .notLinked
     var speechBodyStamp: ExportStamp? = nil
     public internal(set) var arrival: Arrival? = nil
@@ -320,7 +321,7 @@ extension Catalog {
 
     func inventory(_ library: Library, companionEdit: CompanionEdit? = nil) throws -> ScanResult {
         let scope = try folders()
-        let inventory = Inventory.read(library, folders: scope)
+        let inventory = Inventory.read(library, folders: scope, timelines: library == .works)
         let root = library == .materials ? scope.paths[.materials] : nil
         let policy = CompanionPolicy(library: library)
         func cached(_ state: FolderState) throws -> ScanResult {
@@ -337,7 +338,7 @@ extension Catalog {
         var bodies: [Int64: URL] = [:]
         try db.execute("BEGIN IMMEDIATE")
         do {
-            for file in inventory.files where !completed.contains(file.path) {
+            for file in inventory.files where !completed.contains(file.path) && (library != .works || MediaType(file) == .video) {
                 try Task.checkCancellation()
                 let id = try register(file, in: library)
                 current.insert(id)
@@ -360,7 +361,8 @@ extension Catalog {
         let known = try assets(in: library)
         let items = known.filter { current.contains($0.id) }
         return ScanResult(state: .ready, items: try library == .materials ? addingSpeech(items, state: .ready) : items,
-                          transferContext: policy == nil ? nil : CompanionTransferContext(folders: scope, known: known))
+                          transferContext: policy == nil ? nil : CompanionTransferContext(folders: scope, known: known),
+                          workExportFiles: library == .works ? inventory.files : [])
     }
 }
 

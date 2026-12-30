@@ -38,6 +38,18 @@ extension Catalog {
         let registered = try works()
         let versions = try versionList()
         let grouped = Dictionary(grouping: versions, by: \.work)
+        let scope = try folders()
+        let records = try Dictionary(uniqueKeysWithValues: versions.compactMap { version in
+            try exportRecord(version.id).map { (version.id, $0) }
+        })
+        let context = try WorkTransferContext(folders: scope, versions: versions, records: records)
+        let candidates = ExportCandidates.grouped(scan.workExportFiles)
+        let availablePaths = Set(scan.workExportFiles.map(\.path))
+        func group(_ video: URL) -> WorkFileGroup {
+            if scope.owner(of: video.path) != .works { return context.current(video) }
+            return context.group(for: video, candidates: candidates[ExportCandidates.key(video)],
+                                 inventoryReady: scan.state == .ready && availablePaths.contains(video.path))
+        }
         let attached = Set(versions.map(\.id))
         let available = Set(scan.items.map(\.id))
         var output = [Asset]()
@@ -46,9 +58,10 @@ extension Catalog {
                 item.work = work
                 item.versions = grouped[item.id] ?? []
             } else if !available.contains(item.id) || attached.contains(item.id) { continue }
+            item.workFileGroups = (item.versions.isEmpty ? [item.file] : item.versions.map(\.video)).map(group)
             output.append(item)
         }
-        return ScanResult(state: scan.state, items: output)
+        return ScanResult(state: scan.state, items: output, workTransferContext: context)
     }
 
     /// ほかのライブラリの原本を作品に移し替えない。編集時にはオフラインの動画も許容する。
