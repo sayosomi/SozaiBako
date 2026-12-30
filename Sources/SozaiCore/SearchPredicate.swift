@@ -5,6 +5,14 @@ struct SearchRow {
     let duration: Double?
     let info: SearchFileInfo?
     var resolution: VideoResolution? { item.take?.resolution ?? info?.resolution }
+    func hasAudioCompanion(_ key: String) -> Bool {
+        item.library == .materials && item.companions.contains { $0.role.rawValue == key && $0.file != nil }
+    }
+
+    private var speech: [String] {
+        guard hasAudioCompanion("txt"), let body = item.speech.body else { return [] }
+        return [body]
+    }
 
     func values(_ field: String?) -> [String] {
         switch field {
@@ -14,6 +22,7 @@ struct SearchRow {
         case "path": return [item.file.path]
         case "tag": return item.tagList
         case "memo": return [item.note, item.take?.label.note ?? "", item.work?.memo ?? ""]
+        case "speech": return speech
         case "author": return [item.author]
         case "source": return [item.source]
         case "work": return item.appearances.map(\.title)
@@ -29,7 +38,7 @@ struct SearchRow {
                 words += [take.label.name, take.label.note]
                 words += (take.resolution ?? .unknown).terms
             }
-            return words
+            return words + speech
         }
     }
 }
@@ -81,8 +90,9 @@ enum SearchPredicate: Sendable {
     case date(String, String)
 
     static let fields = ["type", "ext", "name", "file", "path", "tag", "memo", "author", "source", "work",
-                         "date", "duration", "size", "width", "height", "resolution", "count", "is", "has", "platform"]
-    static let presence = ["tag", "memo", "source", "author", "date", "work"]
+                         "date", "duration", "size", "width", "height", "resolution", "count", "is", "has", "platform", "speech"]
+    static let audioPresence = ["txt", "lab"]
+    static let presence = ["tag", "memo", "source", "author", "date", "work"] + audioPresence
     static let platforms: [String: Platform] = ["youtube": .youtube, "niconico": .niconico, "x": .x]
 
     init(_ key: String?, value: String, exact: Bool) throws {
@@ -131,7 +141,11 @@ enum SearchPredicate: Sendable {
         switch self {
         case .type(let type): return item.media == type
         case .state(let state): return state.matches(item)
-        case .has(let key): return row.values(key).contains { !$0.isEmpty }
+        case .has(let key):
+            if Self.audioPresence.contains(key) {
+                return row.hasAudioCompanion(key)
+            }
+            return row.values(key).contains { !$0.isEmpty }
         case .platform(let platform): return item.versions.contains { $0.checks[platform]?.needsReview == true }
         case .resolution(let size): return (row.resolution ?? .unknown) == size
         case .standard(let label): return row.resolution?.terms.contains { $0.lowercased() == label } == true
