@@ -47,6 +47,7 @@ struct TakeTile: View {
     @ObservedObject var preview: PreviewPlayer
     let revision: Int
     let drag: DragSource
+    let activate: () -> Void
     let select: () -> Void
     @StateObject private var pointer = Pointer()
     private var playing: Bool { preview.file == item.file }
@@ -64,7 +65,7 @@ struct TakeTile: View {
 
     var body: some View {
         VStack(spacing: 5) {
-            Button(action: select) {
+            Button(action: activate) {
                 Color.clear.aspectRatio(style == .grid || playing ? 16/9 : 6, contentMode: .fit)
                     .frame(maxHeight: playing ? 200 : 150)
                     .overlay {

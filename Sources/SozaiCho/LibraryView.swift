@@ -86,7 +86,6 @@ struct LibraryView: View {
         .task(id: fileRequest) {
             if let fileRequest { await model.readSearchFiles(dimensions: fileRequest.dimensions) }
         }
-        .onChange(of: model.selected.map(model.original)) { _, file in model.preview.keepOnly(file) }
         .onChange(of: panel.compact && sidebarSettings.searching) { _, covered in
             if covered { model.preview.stop() }
         }
@@ -492,16 +491,19 @@ struct LibraryView: View {
                                toggle: flags.contains(.command))
     }
 
+    private func activate(_ item: Asset, flags: NSEvent.ModifierFlags = []) {
+        input.focused = false
+        model.activateRow(item.id, compact: panel.compact, extend: flags.contains(.shift),
+                          toggle: flags.contains(.command))
+    }
+
     private func drag(_ item: Asset? = nil) -> DragSource {
-        DragSource(files: {
+        DragSource(identity: .init(library: model.library, asset: item?.id,
+                                   original: item.map(model.original), compact: panel.compact), files: {
             model.dragFailed = false
-            if model.library == .works {
-                if let item, !model.chosen.contains(where: { $0.id == item.id }) { return [model.original(item)] }
-                return model.chosen.map(model.original)
-            }
-            return model.selection.files(from: item, in: model.visible)
+            return model.selection.targets(from: item, in: model.visible).map(model.original)
         }, failure: { model.dragFailed = true }, click: { flags in
-            if let item { select(item, flags: flags) }
+            if let item { activate(item, flags: flags) }
         })
     }
 
@@ -622,7 +624,8 @@ struct LibraryView: View {
 
     private func takeCell(_ item: Asset, selected: Set<Int64>) -> some View {
         TakeTile(item: item, style: takeLayout, active: selected.contains(item.id), colors: colors,
-                 preview: model.preview, revision: model.revision, drag: drag(item)) { select(item) }
+                 preview: model.preview, revision: model.revision, drag: drag(item),
+                 activate: { activate(item) }, select: { select(item) })
     }
 
     private var collection: some View {
@@ -773,7 +776,7 @@ struct LibraryView: View {
                                 ForEach(items) { item in
                                     WorkCard(item: item, revision: model.revision, video: model.original(item),
                                              colors: colors, active: chosenIDs.contains(item.id),
-                                             preview: model.preview, drag: drag(item)) { select(item) }
+                                             preview: model.preview, drag: drag(item)) { activate(item) }
                                         .id(item.id)
                                 }
                             }
@@ -792,14 +795,12 @@ struct LibraryView: View {
                                 ForEach(items) { item in
                                     if MediaType(item.file) == .audio {
                                         SoundRow(item: item, active: chosenIDs.contains(item.id), colors: colors,
-                                                 preview: model.preview, revision: model.revision, drag: drag(item)) {
-                                            select(item)
-                                        }
+                                                 preview: model.preview, revision: model.revision, drag: drag(item),
+                                                 activate: { activate(item) }, select: { select(item) })
                                     } else if MediaType(item.file) == .video {
                                         VideoRow(item: item, active: chosenIDs.contains(item.id), colors: colors,
-                                                 preview: model.preview, revision: model.revision, drag: drag(item)) {
-                                            select(item)
-                                        }
+                                                 preview: model.preview, revision: model.revision, drag: drag(item),
+                                                 compact: panel.compact, activate: { activate(item) }, select: { select(item) })
                                     } else {
                                         row(item, active: chosenIDs.contains(item.id))
                                     }

@@ -53,12 +53,28 @@ public struct AssetSelection: Sendable {
         cleared = ids.isEmpty
     }
 
+    /// 通常クリックは選択を更新し、コンパクトの単独クリックの場合だけ現在の原本を再生対象にする。
+    /// 修飾キーによる選択操作では、同じ表示行を押しても再生を始めない。
+    public mutating func activate(_ id: Int64, in visible: [Asset], compact: Bool,
+                                  extend: Bool = false, toggle: Bool = false,
+                                  original: (Asset) -> URL) -> URL? {
+        guard let item = visible.first(where: { $0.id == id }) else { return nil }
+        select(id, in: visible, extend: extend, toggle: toggle)
+        guard compact, !extend, !toggle else { return nil }
+        let file = original(item)
+        return [.audio, .video].contains(MediaType(file)) ? file : nil
+    }
+
     /// 非表示の項目は渡さない。選択外の行を直接ドラッグしたときはその1件だけ。
-    public func files(from row: Asset?, in visible: [Asset]) -> [URL] {
+    public func targets(from row: Asset?, in visible: [Asset]) -> [Asset] {
         let chosen = items(in: visible)
         if let row, !chosen.contains(where: { $0.id == row.id }) {
-            return visible.first(where: { $0.id == row.id }).map { [$0.file] } ?? []
+            return visible.first(where: { $0.id == row.id }).map { [$0] } ?? []
         }
-        return chosen.map(\.file)
+        return chosen
+    }
+
+    public func files(from row: Asset?, in visible: [Asset]) -> [URL] {
+        targets(from: row, in: visible).map(\.file)
     }
 }
