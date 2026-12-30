@@ -178,6 +178,21 @@ extension Catalog {
         }
     }
 
+    // パスに保存した関連判断を、局所的な照合や取り込みの事前検査からも使う。
+    func companionRecord(at file: URL) throws -> (Int64, String, [CompanionRelation])? {
+        try db.query("""
+            SELECT assets.id, assets.area, companions.relations
+            FROM assets LEFT JOIN companions ON companions.asset=assets.id
+            WHERE assets.path=?
+            """, [file.path]) { row -> (Int64, String, [CompanionRelation]) in
+            guard let area = sqlite3_column_text(row, 1) else { throw CatalogError.invalidRow }
+            let records = try sqlite3_column_text(row, 2).map {
+                try JSONDecoder().decode([CompanionRelation].self, from: Data(String(cString: $0).utf8))
+            } ?? []
+            return (sqlite3_column_int64(row, 0), String(cString: area), records)
+        }.first
+    }
+
     /// コピーの直前に現在の同名候補を、通常走査と同じ判定と保存済みの判断で照合する。
     /// 未登録の本体も候補を共有し得るので含める。台帳は変更しない。
     func currentCompanion(for shown: Asset, role: CompanionRole) throws -> URL? {
@@ -192,17 +207,7 @@ extension Catalog {
         guard bodies[shown.file.path] != nil else { return nil }
         var choices: [String: [CompanionRole: CompanionChoice]] = [:]
         for file in bodies.values {
-            let result = try db.query("""
-                SELECT assets.id, assets.area, companions.relations
-                FROM assets LEFT JOIN companions ON companions.asset=assets.id
-                WHERE assets.path=?
-                """, [file.path]) { row -> (Int64, String, [CompanionRelation]) in
-                guard let area = sqlite3_column_text(row, 1) else { throw CatalogError.invalidRow }
-                let records = try sqlite3_column_text(row, 2).map {
-                    try JSONDecoder().decode([CompanionRelation].self, from: Data(String(cString: $0).utf8))
-                } ?? []
-                return (sqlite3_column_int64(row, 0), String(cString: area), records)
-            }.first
+            let result = try companionRecord(at: file)
             if file.path == shown.file.path {
                 guard let result, result.0 == shown.id, result.1 == shown.library.rawValue else { return nil }
             }

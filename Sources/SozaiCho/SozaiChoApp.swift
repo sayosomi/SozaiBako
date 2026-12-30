@@ -645,13 +645,30 @@ final class LibraryModel: ObservableObject {
         intakeNotice = nil
         Task {
             var copied = 0, existing = 0
-            batch: for file in files {
+            let entries: [IntakeEntry]
+            do { entries = try await catalog.prepareIntake(files) }
+            catch {
+                busy = false
+                errorMessage = "取り込み対象を確認できませんでした。"
+                return
+            }
+            batch: for entry in entries {
+                let file = entry.original
+                let include: Bool
+                if let audio = entry.audio, !audio.candidates.isEmpty {
+                    guard let choice = chooseAudioIntake(audio) else { break batch }
+                    switch choice {
+                    case .include: include = true
+                    case .bodyOnly: include = false
+                    case .skip: continue batch
+                    }
+                } else { include = false }
                 do {
-                    switch try await catalog.accept(file) {
+                    switch try await catalog.accept(entry, includeCompanions: include) {
                     case .existing: existing += 1
                     case .copied: copied += 1
                     case .collision:
-                        if !skip(file, reason: "同じ名前の項目があります。上書きはしません。") { break batch }
+                        if !skip(file, reason: "同じ名前の項目、または組み合わせの競合があります。上書きや混在はしません。") { break batch }
                     }
                 } catch {
                     let message: String
@@ -659,7 +676,18 @@ final class LibraryModel: ObservableObject {
                     case IntakeError.separateLibrary: message = "撮影映像や作品のファイルは素材にコピーしません。"
                     case IntakeError.recursiveCopy: message = "登録先を含むフォルダは追加できません。"
                     case IntakeError.unsupported: message = "この種類のファイルやリンクは対象外です。"
+                    case IntakeError.changed: message = "取り込み元またはコピー先が変わりました。選び直してください。"
+                    case IntakeError.ambiguousCompanions: message = "付属の組み合わせを確定できません。"
+                    case IntakeError.rollbackIncomplete: message = "途中でコピー先が変わり、追加した項目の一部を取り消せませんでした。取り込みは中止します。"
                     default: message = "コピーできません。接続と空き容量を確認してください。"
+                    }
+                    if error is CancellationError || (error as? IntakeError) == .rollbackIncomplete {
+                        let alert = NSAlert()
+                        alert.messageText = file.lastPathComponent
+                        alert.informativeText = message
+                        alert.addButton(withTitle: "中止")
+                        alert.runModal()
+                        break batch
                     }
                     if !skip(file, reason: message) { break batch }
                 }
@@ -668,6 +696,28 @@ final class LibraryModel: ObservableObject {
             intakeNotice = "コピー \(copied) 件 ・ 登録先にあり \(existing) 件"
             await reload()
         }
+    }
+
+    private enum AudioIntakeChoice { case include, bodyOnly, skip }
+
+    private func chooseAudioIntake(_ audio: AudioIntakePreview) -> AudioIntakeChoice? {
+        let panel = NSAlert()
+        panel.messageText = "音声を取り込む： " + audio.body.lastPathComponent
+        let files = ([audio.body] + audio.candidates).map(\.lastPathComponent).joined(separator: "\n")
+        panel.informativeText = (audio.needsReview
+            ? "付属の候補 \(audio.candidates.count) ファイルの組み合わせを確定できません。音声だけを取り込むか、この組をスキップできます。"
+            : "付属ファイルも含めると \(audio.fileCount) ファイル、音声だけなら 1 ファイルを取り込みます。")
+            + "\n\n" + files + "\n\n元のファイルは残ります。"
+        if !audio.needsReview { panel.addButton(withTitle: "付属込み（\(audio.fileCount) ファイル）") }
+        panel.addButton(withTitle: "音声のみ（1 ファイル）")
+        panel.addButton(withTitle: "この組をスキップ")
+        panel.addButton(withTitle: "ここで中止")
+        let result = panel.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        if !audio.needsReview && result == 0 { return .include }
+        let choice = result - (audio.needsReview ? 0 : 1)
+        if choice == 0 { return .bodyOnly }
+        if choice == 1 { return .skip }
+        return nil
     }
 
     private func skip(_ file: URL, reason: String) -> Bool {
