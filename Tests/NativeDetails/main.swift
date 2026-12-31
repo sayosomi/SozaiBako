@@ -103,8 +103,49 @@ struct NativeDetailsNavigationCheck {
         print("PASS quick grouping, drag scope, common and recent tags, filtered targets, stale selections and membership, separate Undo")
     }
 
+    static func missingMaterials() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appending(path: "sozai-missing-" + UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let originals = root.appending(path: "samples")
+        try fm.createDirectory(at: originals, withIntermediateDirectories: true)
+        let files = ["one.wav", "two.wav"].map { originals.appending(path: $0) }
+        for file in files { try Data("sample".utf8).write(to: file) }
+        let locations = StorageLocations(supportRoot: root.appending(path: "support"), cacheRoot: root.appending(path: "cache"))
+        let db = try Catalog(locations: locations)
+        var folders = LibraryFolders()
+        try folders.addMaterials([originals])
+        try await db.save(folders)
+        let model = LibraryModel(locations: locations)
+        defer { model.stopObserving() }
+        await model.open()
+        precondition(model.items.count == 2)
+        model.setup = true
+        for file in files { try fm.removeItem(at: file) }
+        let session = MissingMaterialSession()
+        session.open = true
+        await session.refresh(model)
+        precondition(session.items.count == 2 && session.selected.isEmpty)
+        session.selected = Set(session.items.map(\.id))
+        try Data("returned".utf8).write(to: files[0])
+        await session.confirm(model)
+        let untouched = try await db.assets(in: .materials)
+        precondition(untouched.count == 2 && session.error != nil && session.selected.isEmpty)
+        await session.refresh(model)
+        precondition(session.items.count == 1 && session.error == nil)
+        session.selected = [session.items[0].id]
+        await session.confirm(model)
+        let registered = try await db.assets(in: .materials)
+        precondition(registered.map(\.file.lastPathComponent) == ["one.wav"] && model.items.map(\.file.lastPathComponent) == ["one.wav"])
+        precondition(session.message != nil && session.items.isEmpty && !model.busy)
+        let view = NSHostingView(rootView: MissingMaterialSheet(model: model, session: session))
+        precondition(view.fittingSize.width >= 600)
+        print("PASS missing materials review, changed selection blocked, confirmed cleanup and list refresh")
+    }
+
     static func main() async throws {
         _ = NSApplication.shared
+        try await missingMaterials()
         try await quickImageEditing()
         // The ordinary application entry point is not linked; only a synthetic ledger and its own watched folder.
         let root = FileManager.default.temporaryDirectory.appending(path:"sozai-detail-model-" + UUID().uuidString)

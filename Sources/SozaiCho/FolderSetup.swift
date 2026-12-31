@@ -4,12 +4,15 @@ import SwiftUI
 struct FolderSetup: View {
     @ObservedObject var model: LibraryModel
     @StateObject private var backup = BackupSession()
+    @StateObject private var missing = MissingMaterialSession()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("素材のある場所").font(.title.bold())
                 Spacer()
+                Button("原本が見つからない素材…") { missing.open = true }
+                    .disabled(model.draft != model.folders || model.folders.materialPaths.isEmpty || model.catalog == nil)
                 Button { model.chooseRoot(.materials) } label: {
                     Label("フォルダを追加…", systemImage: "plus")
                 }
@@ -61,6 +64,9 @@ struct FolderSetup: View {
         .padding(24)
         .frame(minWidth: 620, idealWidth: 760, maxWidth: 830, minHeight: 460)
         .disabled(model.busy || backup.busy)
+        .sheet(isPresented: $missing.open) {
+            MissingMaterialSheet(model: model, session: missing)
+        }
         .interactiveDismissDisabled(model.busy || backup.busy || model.draft != model.folders)
     }
 

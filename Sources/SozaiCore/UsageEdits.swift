@@ -67,7 +67,7 @@ extension Catalog {
 
     /// 履歴の当時の分類は書き換えず、同じ台帳IDの現在の設定先を開く。
     public func currentUsageLibrary(asset id: Int64) throws -> Library? {
-        let rows = try db.query("SELECT area,path FROM assets WHERE id=?", [String(id)]) { row -> (Library, URL) in
+        let rows = try db.query("SELECT area,path FROM assets WHERE id=? AND id NOT IN (SELECT asset FROM unregistered_materials)", [String(id)]) { row -> (Library, URL) in
             guard let area = sqlite3_column_text(row, 0), let library = Library(rawValue: String(cString: area)),
                   let path = sqlite3_column_text(row, 1) else { throw CatalogError.invalidRow }
             return (library, URL(fileURLWithPath: String(cString: path)))

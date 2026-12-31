@@ -55,7 +55,7 @@ extension Catalog {
 
     func buildTrashPlan(_ requests: [TrashTarget], references: inout Set<TrashOwnershipReference>, ignoringIntent: String? = nil, materialGroupClaims: MaterialGroupClaims? = nil) throws -> TrashPlan {
         let scope = try folders()
-        let assets = try Library.allCases.flatMap { try self.assets(in: $0) }
+        let assets = try Library.allCases.flatMap { try self.recordedAssets(in: $0) }
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.id, $0) })
         let byPath = Dictionary(uniqueKeysWithValues: assets.map { ($0.file.path, $0) })
         let versions = try versionsWithUsage()

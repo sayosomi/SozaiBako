@@ -72,7 +72,7 @@ extension Catalog {
         let byID = Dictionary(uniqueKeysWithValues: known.map { ($0.0, ($0.1, $0.2)) })
         let old = Set(existing?.members ?? [])
         // 復元待ち原本を新しいグループへ移さない。旧所属は明示解除まで保つ。
-        let held = Set(try trashMarkers().filter { $0.library == .materials && $0.role == .body }.map(\.asset))
+        let held = try unregisteredMaterialIDs().union(trashMarkers().filter { $0.library == .materials && $0.role == .body }.map(\.asset))
         guard ids.filter({ !old.contains($0) }).allSatisfy({ byID[$0]?.0 == Library.materials.rawValue && !held.contains($0) }) else {
             throw MaterialGroupError.invalid
         }
@@ -127,6 +127,7 @@ extension Catalog {
                 try validateNewMembers(members, existing: expected, records: current)
                 let eligible = Set(try db.query("SELECT id FROM assets WHERE area='materials'") { sqlite3_column_int64($0,0) })
                     .subtracting(try trashMarkers().filter { $0.role == .body }.map(\.asset))
+                    .subtracting(try unregisteredMaterialIDs())
                 // 旧代表の所属を明示解除した場合のみ、残った有効メンバーを優先して選ぶ。
                 let chosen = representative ?? (members.contains(expected.representative) ? expected.representative
                     : members.first { eligible.contains($0) } ?? members.first)
@@ -160,7 +161,7 @@ extension Catalog {
         let records = try materialGroups()
         guard !records.isEmpty else { return scan }
         let folders = try folders()
-        let raw = try addingAppearances(ScanResult(state: scan.state, items: assets(in: .materials))).items
+        let raw = try addingAppearances(ScanResult(state: scan.state, items: recordedAssets(in: .materials))).items
         let known = Dictionary(uniqueKeysWithValues: raw.map { ($0.id, $0) })
         let shown = Dictionary(uniqueKeysWithValues: scan.items.map { ($0.id, $0) })
         let hiddenIDs = try hiddenMembers(of: records, folders: folders)
@@ -325,6 +326,7 @@ extension Catalog {
             $0.library == .materials && $0.role == .body && (ignoringIntent == nil || $0.operation != ignoringIntent)
         }.map(\.asset)
         return members.subtracting(visible).union(members.intersection(held))
+            .union(members.intersection(try unregisteredMaterialIDs()))
     }
 }
 
