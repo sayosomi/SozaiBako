@@ -220,6 +220,19 @@ final class LibraryModel: ObservableObject {
             catch { errorMessage = "タグは変更しましたが一覧を再読み込みできませんでした。" }
         }
     }
+    @Published var productionSession: ProductionSession?
+
+    func saveProduction(_ session: ProductionSession, change: ProductionChange) async throws {
+        guard !busy, let catalog, productionSession?.id == session.id, library == .materials,
+              chosen.map(\.id) == session.targets.map(\.id) else { throw ProductionError.stale }
+        busy = true
+        defer { busy = false }
+        try await catalog.changeProduction(session.targets, to: change, claims: session.claims)
+        productionSession = nil
+        busy = false
+        await reload()
+    }
+
     @Published var tags: TagSession?
     @Published var info: InfoSession?
     @Published var appearances: AppearanceSession?

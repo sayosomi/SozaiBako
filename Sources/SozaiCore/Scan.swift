@@ -56,7 +56,7 @@ public struct ScanResult: Sendable {
 }
 
 public enum MediaType: String, Codable, Sendable {
-    case image, audio, video, timeline, other
+    case image, audio, video, timeline, project, other
 
     public init(_ file: URL) {
         switch file.pathExtension.lowercased() {
@@ -64,7 +64,7 @@ public enum MediaType: String, Codable, Sendable {
         case "wav", "aiff", "aif", "mp3", "flac", "m4a", "ogg", "aac", "caf": self = .audio
         case "mov", "mp4", "m4v", "mkv", "avi", "mts", "mxf", "webm": self = .video
         case "drt": self = .timeline
-        default: self = .other
+        default: self = AudioProjectFormat(file) == nil ? .other : .project
         }
     }
 }

@@ -142,7 +142,8 @@ extension Catalog {
                     workVersion(version, target: .version(work: id, version: version.id),
                                 title: info.name + " ／ " + version.name)
                 }
-                let parts = commonEntries(info)
+                // 旧版で作品の関連ファイルに登録した編集元も、作品と一緒には移動しない。
+                let parts = commonEntries(info).filter { MediaType($0.file) != .project }
                 for mark in waitingTrash[id] ?? [] where [.cover, .subtitle, .related].contains(mark.role) {
                     issues.append(TrashIssue(mark.file, "作品共通の元の原本を復元済みか確認できません。"))
                 }

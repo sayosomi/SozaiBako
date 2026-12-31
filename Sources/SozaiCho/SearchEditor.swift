@@ -254,7 +254,7 @@ struct SearchEditor: View {
             }
             Picker("種類", selection: $model.query.type) {
                 Text("すべて").tag(nil as MediaType?)
-                ForEach([MediaType.image, .audio, .video, .timeline, .other], id: \.self) { type in
+                ForEach([MediaType.image, .audio, .video, .timeline, .project, .other], id: \.self) { type in
                     Text(type.name).tag(Optional(type))
                 }
             }

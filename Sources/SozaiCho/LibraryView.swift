@@ -8,6 +8,7 @@ extension MediaType {
         case .audio: "waveform"
         case .video: "film"
         case .timeline: "timeline.selection"
+        case .project: "doc.badge.gearshape"
         case .other: "doc"
         }
     }
@@ -127,6 +128,9 @@ struct LibraryView: View {
         .sheet(item: $model.workSession) { session in
             WorkEditor(model: model, session: session)
         }
+        .sheet(item: $model.productionSession) { session in
+            ProductionEditor(session: session, model: model).buttonStyle(.automatic)
+        }
         .sheet(item: $model.materialGroupSession) { session in
             MaterialGroupEditor(model: model, session: session)
         }
@@ -207,7 +211,7 @@ struct LibraryView: View {
     private func perform(_ action: KeyAction) {
         guard model.registration == nil, model.appearances == nil, model.historyWork == nil,
               model.info == nil, model.tags == nil, model.materialGroupSession == nil, model.groupSession == nil, model.workSession == nil, model.versionSession == nil, model.applicationOpenSession == nil, model.trashSession == nil, model.restoreTrashSession == nil,
-              !model.setup, !model.autoTagsOpen, !keys.editing, !sidebarSettings.editing else { return }
+              model.productionSession == nil, !model.setup, !model.autoTagsOpen, !keys.editing, !sidebarSettings.editing else { return }
         if model.enlarged != nil {
             if action == .back { model.enlarged = nil }
             return
@@ -381,7 +385,7 @@ struct LibraryView: View {
 
     private var compactKinds: some View {
         HStack(spacing: 4) {
-            ForEach([nil, .image, .audio, .video, .timeline] as [MediaType?], id: \.self) { type in
+            ForEach([nil, .image, .audio, .video, .timeline, .project] as [MediaType?], id: \.self) { type in
                 let active = type == model.query.type
                 Button {
                     input.focused = false
@@ -1214,7 +1218,11 @@ struct LibraryView: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.rowTitle).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                    Text(item.library == .footage && type == .image ? "写真" : type.name).font(.caption).foregroundStyle(colors.secondary)
+                    if type == .project, let source = item.audioProjects.first {
+                        Text(source.label).font(.caption).foregroundStyle(colors.secondary).lineLimit(1)
+                    } else {
+                        Text(item.library == .footage && type == .image ? "写真" : type.name).font(.caption).foregroundStyle(colors.secondary)
+                    }
                 }
                 Spacer()
                 if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
@@ -1346,6 +1354,9 @@ struct LibraryView: View {
                         if model.chosen.count > 1 { detailAction(.materialTags, "タグをまとめて編集", "tag") }
                     }
                     detailAction(.materialInfo, "素材情報を編集", "square.and.pencil")
+                    if model.library == .materials {
+                        ProductionAction(model: model, colors: colors)
+                    }
                 }
                 if !model.chosen.isEmpty && (model.selection.multiple || model.chosen.count > 1 || model.containsCollapsedGroup) {
                     if model.library == .footage {
@@ -1411,6 +1422,10 @@ struct LibraryView: View {
                     field("保存場所", item.file.deletingLastPathComponent().lastPathComponent)
                         .help(item.file.deletingLastPathComponent().path)
                     rule
+                    if model.library == .materials, let project = item.audioProjects.first {
+                        ProductionDetails(item: item, project: project, model: model, colors: colors)
+                        rule
+                    }
                     if !item.companions.isEmpty {
                         if model.library == .materials { speechDetails(item) }
                         companionDetails(item).id("file-context-companions")

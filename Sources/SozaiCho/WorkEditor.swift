@@ -198,6 +198,15 @@ struct WorkDetails: View {
                 }
                 Text("編集プロジェクト").font(.caption.bold()).foregroundStyle(colors.secondary)
                 Text(work.hasProject ? work.project : "保管先未登録").textSelection(.enabled)
+                if !item.audioProjects.isEmpty {
+                    Text("音声の編集元").font(.caption.bold()).foregroundStyle(colors.secondary)
+                    ForEach(item.audioProjects) { source in
+                        Button { Task { await model.follow(.materials, id: source.id) } } label: {
+                            Label(source.format.rawValue + " · " + source.file.lastPathComponent, systemImage: "doc")
+                                .foregroundStyle(colors.blue).lineLimit(2)
+                        }.help(source.file.path).disabled(model.busy)
+                    }
+                }
                 if !work.memo.isEmpty {
                     Text("制作メモ").font(.caption.bold()).foregroundStyle(colors.secondary)
                     Text(work.memo).textSelection(.enabled)

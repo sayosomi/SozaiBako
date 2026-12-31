@@ -36,6 +36,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public internal(set) var speech: SpeechContent = .notLinked
     var speechBodyStamp: ExportStamp? = nil
     public internal(set) var materialFolder: String? = nil
+    public internal(set) var audioProjects: [AudioProject] = []
     public internal(set) var arrival: Arrival? = nil
     public internal(set) var take: TakeInfo? = nil
     public internal(set) var work: WorkInfo? = nil
@@ -154,7 +155,7 @@ public actor Catalog {
                 ALTER TABLE assets ADD COLUMN acquired TEXT NOT NULL DEFAULT '';
                 PRAGMA user_version = 3;
                 """)
-        case 3, 4, 5, 6, 7, 8, 9, 10, 11: break
+        case 3, 4, 5, 6, 7, 8, 9, 10, 11, 12: break
         default: throw CatalogError.unsupportedVersion
         }
         if version == 4 {
@@ -241,7 +242,15 @@ public actor Catalog {
             CREATE TABLE IF NOT EXISTS material_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, representative INTEGER NOT NULL REFERENCES assets(id));
             CREATE TABLE IF NOT EXISTS material_group_members (asset INTEGER PRIMARY KEY REFERENCES assets(id), group_id TEXT NOT NULL REFERENCES material_groups(id), position INTEGER NOT NULL, UNIQUE(group_id,position));
             CREATE TABLE IF NOT EXISTS filename_tag_rules (singleton INTEGER PRIMARY KEY CHECK(singleton=1), info TEXT NOT NULL);
-            PRAGMA user_version = 11;
+            CREATE TABLE IF NOT EXISTS project_productions (
+                project INTEGER PRIMARY KEY REFERENCES assets(id), work INTEGER REFERENCES works(id),
+                draft TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE IF NOT EXISTS audio_sources (
+                audio INTEGER PRIMARY KEY REFERENCES assets(id), project INTEGER NOT NULL REFERENCES assets(id)
+            );
+            CREATE INDEX IF NOT EXISTS audio_sources_project ON audio_sources(project);
+            PRAGMA user_version = 12;
             INSERT OR IGNORE INTO versions(id,work) SELECT id,id FROM works;
             """)
         if version == 6 {
@@ -378,6 +387,7 @@ public actor Catalog {
             let book = try licenses(), overrides = try postingOverrides()
             for index in items.indices { items[index].posting = postingInfo(items[index].id, book: book, overrides: overrides) }
         }
+        if library != .footage { try attachAudioProjects(to: &items) }
         guard let policy = CompanionPolicy(library: library) else { return items }
         let related = try withCompanions(items, policy: policy)
         if library == .materials { return try withIntake(related, folders: folders()) }

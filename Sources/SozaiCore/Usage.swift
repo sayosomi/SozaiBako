@@ -131,7 +131,7 @@ extension Catalog {
                 if let values = try? file.resourceValues(forKeys: [.canonicalPathKey, .isSymbolicLinkKey, .isRegularFileKey]),
                    values.isRegularFile == true, values.isSymbolicLink != true,
                    (values.canonicalPath ?? file.standardizedFileURL.path) == path,
-                   MediaType(file) != .other, MediaType(file) != .timeline,
+                   [.audio, .video, .image].contains(MediaType(file)),
                    source.accepts(MediaType(file)), scope.includes(file), try recordedArea(file) != .works,
                    try trashIdentityAllows(file) {
                     area = source.library

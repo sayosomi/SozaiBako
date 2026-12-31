@@ -7,6 +7,7 @@ public extension MediaType {
         case .audio: "音声"
         case .video: "動画"
         case .timeline: "タイムライン"
+        case .project: "編集元"
         case .other: "その他"
         }
     }

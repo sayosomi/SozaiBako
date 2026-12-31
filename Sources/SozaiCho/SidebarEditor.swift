@@ -77,7 +77,7 @@ final class SidebarSettings: ObservableObject {
         case .searches: list = book.entries.map { .saved($0.id) }
         case .companions: list = CompanionFilter.allCases.map(SideItem.companion)
         case .library: list = [.all, .inbox(.latest), .favorites, .missing] + UsageFilter.allCases.map(SideItem.usage) + TakeMark.allCases.map(SideItem.mark) + WorkFilter.allCases.map(SideItem.work)
-        case .kinds: list = [MediaType.image, .audio, .video, .timeline].map(SideItem.kind)
+        case .kinds: list = [MediaType.image, .audio, .video, .timeline, .project].map(SideItem.kind)
         default: list = []
         }
         return layout.arranged(list, visibleOnly: !all).filter { entry in

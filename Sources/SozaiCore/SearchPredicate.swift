@@ -51,6 +51,9 @@ struct SearchRow {
         default:
             var words = [item.filename, item.media.name, item.title, item.tags,
                          item.author, item.source, item.acquired, item.note]
+            for project in item.audioProjects {
+                words += [project.file.lastPathComponent, project.format.rawValue, project.production]
+            }
             if let work = item.work {
                 words += [work.name, work.memo, work.project]
                 words += item.versions.flatMap { [$0.name, $0.video.lastPathComponent] }

@@ -141,7 +141,7 @@ extension Catalog {
 
         func accepts(_ file: URL, library: Library) -> Bool {
             let media = MediaType(file)
-            guard library != .works, [.audio, .image, .video].contains(media),
+            guard library != .works, [.audio, .image, .video, .project].contains(media),
                   let root = folders.ownerRoot(of: file.path), root.library == library, root.accepts(media),
                   folders.includes(file), !excluded.contains(file.path) else { return false }
             return true
