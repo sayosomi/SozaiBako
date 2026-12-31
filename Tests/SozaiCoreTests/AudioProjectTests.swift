@@ -146,3 +146,34 @@ func audioProjectMigration() async throws {
     #expect(restoredLine.audioProjects.first?.id == source.id)
     #expect(restoredLine.audioProjects.first?.draft == "旅の記録")
 }
+
+@Test("編集元にもフォルダとファイル名のタグを新規登録時と既存素材の確認後に適用する")
+func audioProjectFolderTags() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let root = try tmp.file("out/VOICEVOX/話者A.vvproj").deletingLastPathComponent().deletingLastPathComponent()
+    let db = try Catalog(locations: tmp.locations)
+    var scope = LibraryFolders()
+    try scope.addMaterials([root])
+    try await db.save(scope)
+    let old = try #require(try await db.scan(.materials).items.first)
+    let path = try #require(scope.materialPaths.first)
+    scope[material: path].commonTags = "自作"
+    scope[material: path].tagFirstFolder = true
+    try await db.save(scope)
+    _ = try await db.saveFilenameTagRules([FilenameTagRule(pattern: "話者A", tags: ["話者A"])], replacing: .empty)
+    _ = try tmp.file("out/VOICEVOX/話者A_新.vvproj")
+    _ = try tmp.file("out/VOICEVOX/話者A.wav")
+    let scanned = try await db.scan(.materials).items
+    #expect(scanned.count == 3)
+    let expected = ["自作", "VOICEVOX", "話者A"]
+    #expect(scanned.first { $0.id == old.id }?.tagList == [])
+    #expect(scanned.filter { $0.id != old.id }.allSatisfy { $0.tagList == expected })
+    let plan = try await db.previewFilenameTags()
+    #expect(plan.entries.map(\.id) == [old.id])
+    #expect(plan.entries.first?.additions == expected)
+    let receipt = try #require(try await db.applyFilenameTags(plan))
+    #expect(try await db.scan(.materials).items.allSatisfy { $0.tagList == expected })
+    try await db.undoEdit(receipt)
+    #expect(try await db.scan(.materials).items.first { $0.id == old.id }?.tagList == [])
+}

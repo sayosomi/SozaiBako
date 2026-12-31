@@ -376,3 +376,24 @@ func restoreExternalWorkIntoReplacedParent() async throws {
     #expect(try await f.db.scan(.works).items.first { $0.id == f.work }?.versions.map(\.id) == [f.work,f.short])
     #expect(try await f.db.lastTrashRestoreBatch() == nil)
 }
+
+@Test("親の版をゴミ箱に移した作品にも残りの版で制作作品を設定し、再読込後も同じ選択を使える")
+func productionWorkWithMovedParent() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let f = try await workTrashFixture(tmp)
+    _ = try tmp.file("materials/record.vpp")
+    let source = try #require(try await f.db.scan(.materials).items.first { $0.media == .project })
+    let plan = try await f.db.prepareTrash([.version(work: f.work, version: f.work)])
+    let moved = try await f.db.executeTrashAndScan(plan, in: .works, confirmed: true) {
+        fakeWorkTrash($0, in: f.destination)
+    }
+    #expect(moved.result.outcome == .completed)
+    let selected = try #require(try await f.db.productionWorks().first { $0.id == f.work })
+    #expect(selected.video == f.second)
+    try await f.db.changeProduction([source], to: .work(selected))
+    let updated = try #require(try await f.db.scan(.materials).items.first { $0.id == source.id })
+    let work = try #require(updated.audioProjects.first?.work)
+    #expect(work == selected)
+    try await f.db.changeProduction([updated], to: .work(work))
+}

@@ -45,13 +45,21 @@ public enum ProductionError: Error, Equatable { case stale, invalid }
 
 extension Catalog {
     public func productionWorks() throws -> [ProductionWork] {
+        try productionWorkIndex(keepUnavailable: false).values.sorted { $0.id > $1.id }
+    }
+
+    /// 先頭の有効な版を選択時と再読込時に共用する。全版の復元待ちでも既存の関連は残す。
+    private func productionWorkIndex(keepUnavailable: Bool) throws -> [Int64: ProductionWork] {
         let names = try works()
         let moved = Set(try trashMarkers().filter { $0.library == .works && $0.role == .body }.map(\.asset))
-        let versions = try rawVersions().filter { !moved.contains($0.id) }
-        return Dictionary(grouping: versions, by: \.work).compactMap { id, versions in
-            guard let name = names[id]?.name, let video = versions.first?.video else { return nil }
-            return ProductionWork(id: id, name: name, video: video)
-        }.sorted { $0.id > $1.id }
+        let versions = Dictionary(grouping: try rawVersions(), by: \.work)
+        var index = [Int64: ProductionWork]()
+        for (id, list) in versions {
+            let version = list.first { !moved.contains($0.id) } ?? (keepUnavailable ? list.first : nil)
+            guard let name = names[id]?.name, let version else { continue }
+            index[id] = ProductionWork(id: id, name: name, video: version.video)
+        }
+        return index
     }
 
     /// 台帳上の参照を表示する。親作品や原本が一時的に見えなくても関連先を別のファイルに変えない。
@@ -66,17 +74,12 @@ extension Catalog {
             return (sqlite3_column_int64(row, 0), (work, String(cString: sqlite3_column_text(row, 2))))
         }
         let titles = Dictionary(uniqueKeysWithValues: labels)
-        let works = labels.isEmpty ? [:] : try works()
-        let videos = labels.isEmpty ? [:] : try Dictionary(uniqueKeysWithValues:
-            rawVersions().filter { $0.id == $0.work }.map { ($0.work, $0.video) })
+        let works = labels.contains { $0.1.0 != nil } ? try productionWorkIndex(keepUnavailable: true) : [:]
         var projects = [Int64: AudioProject]()
         func add(_ id: Int64, file: URL) {
             guard let format = AudioProjectFormat(file) else { return }
             let (workID, draft) = titles[id] ?? (nil, "")
-            var work: ProductionWork?
-            if let workID, let name = works[workID]?.name, let video = videos[workID] {
-                work = ProductionWork(id: workID, name: name, video: video)
-            }
+            let work = workID.flatMap { works[$0] }
             projects[id] = AudioProject(id: id, file: file, format: format, work: work, draft: draft)
         }
         if items.first?.library == .works {
