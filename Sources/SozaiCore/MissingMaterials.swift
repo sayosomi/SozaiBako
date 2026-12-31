@@ -18,19 +18,26 @@ public struct MissingMaterial: Identifiable, Equatable, Sendable {
             guard parent.path != "/" else { return nil }
             parent.deleteLastPathComponent()
         }
-        guard let ancestor = readableDirectory(parent),
+        guard let ancestor = readableDirectory(parent, for: file),
               let directory = readableDirectory(URL(fileURLWithPath: root, isDirectory: true)),
               TrashFileIdentity.missing(file) else { return nil }
         return Self(id: id, file: file, root: root, directory: directory, ancestor: ancestor)
     }
 
-    fileprivate static func readableDirectory(_ folder: URL) -> TrashObjectIdentity? {
+    /// 登録先が /Volumes 自体でも、元のパスに対応するマウントが必要。
+    static func volumeCovers(_ path: String, mount: String?) -> Bool {
+        guard path.hasPrefix("/Volumes/") else { return true }
+        guard let mount, mount.hasPrefix("/Volumes/") else { return false }
+        return path == mount || path.hasPrefix(mount + "/")
+    }
+
+    fileprivate static func readableDirectory(_ folder: URL, for file: URL? = nil) -> TrashObjectIdentity? {
         var value = stat()
         guard let values = try? Inventory.checkedDirectory(folder, extraKeys: [.volumeURLKey]),
               lstat(folder.path, &value) == 0, value.st_mode & S_IFMT == S_IFDIR,
               access(folder.path, R_OK | X_OK) == 0 else { return nil }
         // 外したディスクのマウント先に空のディレクトリが残っていても対象にしない。
-        if folder.path.hasPrefix("/Volumes/"), values.volume?.path.hasPrefix("/Volumes/") != true { return nil }
+        guard volumeCovers((file ?? folder).path, mount: values.volume?.path) else { return nil }
         return TrashObjectIdentity(value)
     }
 }

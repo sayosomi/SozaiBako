@@ -254,3 +254,25 @@ func registrationEquivalentTags() async throws {
     let restored = try await db.scan(.materials).items.filter { ids.contains($0.id) }
     #expect(restored.map { $0.tags } == old.map { $0.tags })
 }
+
+@Test("解除済みの素材を含む配布セットに、出典と条件の一致する新着だけを追加できる")
+func registrationWithUnregisteredMember() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let (db, items) = try await latestBatch(tmp, count: 2)
+    var form = Registration()
+    form.grouped = true
+    form.name = "音と絵"
+    form.fields[.source] = "https://example.org/set"
+    form.termsURL = "https://example.org/terms"
+    _ = try await db.registerBatch(form, items: [items[0]])
+    try FileManager.default.removeItem(at: items[0].file)
+    let review = try await db.missingMaterials()
+    try await db.unregisterMissingMaterials(review.items, confirmed: true)
+    #expect(try await db.assets(in: .materials).allSatisfy { $0.id != items[0].id })
+    var mismatch = form
+    mismatch.fields[.source] = "https://example.org/other"
+    await #expect(throws: LicenseError.duplicateSet) { _ = try await db.registerBatch(mismatch, items: [items[1]]) }
+    _ = try await db.registerBatch(form, items: [items[1]])
+    #expect(try await db.licenses().memberships == [items[0].id: form.name, items[1].id: form.name])
+}

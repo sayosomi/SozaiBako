@@ -121,3 +121,15 @@ func missingMaterialStale() async throws {
     await #expect(throws: MissingMaterialError.stale) { try await db.unregisterMissingMaterials(shown, confirmed: true) }
     #expect(try await db.assets(in: .materials).count == 2)
 }
+
+@Test("原本の上位にある Volumes だけが読めても、外付けディスクが接続中とはみなさない")
+func missingMaterialMount() {
+    let path = "/Volumes/Sample/voices/a.wav"
+    #expect(!MissingMaterial.volumeCovers(path, mount: nil))
+    #expect(!MissingMaterial.volumeCovers(path, mount: "/"))
+    #expect(!MissingMaterial.volumeCovers(path, mount: "/Volumes/Sam"))
+    #expect(!MissingMaterial.volumeCovers(path, mount: "/Volumes/Sample 1"))
+    #expect(MissingMaterial.volumeCovers(path, mount: "/Volumes/Sample"))
+    #expect(MissingMaterial.volumeCovers("/Volumes/Sample", mount: "/Volumes/Sample"))
+    #expect(MissingMaterial.volumeCovers("/tmp/sample.wav", mount: "/"))
+}
