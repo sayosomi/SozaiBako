@@ -161,7 +161,7 @@ struct FilenameTagEditor: View {
 
     private var rules: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("新しく登録する素材・撮影写真・映像に、ファイル名からタグを追加します。既存のタグは消しません。")
+            Text("新しい素材・撮影写真・映像にファイル名からタグを追加します。素材にはフォルダ設定のタグも適用します。")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -209,7 +209,8 @@ struct FilenameTagEditor: View {
             HStack {
                 VStack(alignment:.leading, spacing: 3) {
                     Button("既存素材に適用…") { Task { await session.makePreview(model) } }
-                        .disabled(session.changed || session.saved?.rules.contains(where: \.enabled) != true)
+                        .disabled(session.changed || session.saved == nil ||
+                                  (!model.folders.hasFolderTags && session.saved?.rules.contains(where: \.enabled) != true))
                     if session.changed { Text("先にルールを保存してください").font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer()

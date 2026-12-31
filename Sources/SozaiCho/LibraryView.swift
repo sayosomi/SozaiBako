@@ -412,6 +412,19 @@ struct LibraryView: View {
                             ForEach(rows, id: \.self) { item in sideButton(item) }
                         }
                     }
+                    if model.library == .materials, !model.folders.materialPaths.isEmpty {
+                        Text("登録フォルダ").font(.caption.bold()).foregroundStyle(colors.secondary)
+                            .padding(.leading, 10).padding(.top, 10).padding(.bottom, 4)
+                        ForEach(model.folders.materialPaths, id: \.self) { path in
+                            let active = model.query.materialFolder == path
+                            let state = model.results[.materials]?.materialStates[path]
+                            let label = model.folders.displayName(for: path)
+                            sidebarButton(label, state == .ready ? "folder" : "folder.badge.questionmark",
+                                          active, model.materialCounts[path, default: 0]) {
+                                model.query.materialFolder = active ? nil : path
+                            }.help(path)
+                        }
+                    }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             Button { sidebarSettings.editing = true } label: {
@@ -494,13 +507,18 @@ struct LibraryView: View {
 
     private func sideRow(_ item: SideItem, _ icon: String, _ active: Bool, _ total: Int,
                          action: @escaping () -> Void) -> some View {
+        sidebarButton(item.label(in: model.library, book: sidebarSettings.book), icon, active, total, action: action)
+    }
+
+    private func sidebarButton(_ title: String, _ icon: String, _ active: Bool, _ total: Int,
+                               action: @escaping () -> Void) -> some View {
         Button {
             action()
             input.focused = false
         } label: {
             HStack {
                 Image(systemName: icon).frame(width: 17)
-                Text(item.label(in: model.library, book: sidebarSettings.book)).fontWeight(active ? .semibold : .regular).lineLimit(1)
+                Text(title).fontWeight(active ? .semibold : .regular).lineLimit(1)
                 Spacer(minLength: 1)
                 Text("\(total)").font(.caption).monospacedDigit()
             }
@@ -706,6 +724,15 @@ struct LibraryView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .onChange(of: input.cursor) { _, index in reader.scrollTo(index) }
                 }
+            }
+            if let path = model.query.materialFolder {
+                let removed = !model.folders.materialPaths.contains(path)
+                Button { model.query.materialFolder = nil } label: {
+                    HStack {
+                        Label(model.folders.displayName(for: path) + (removed ? "（登録解除済み）" : ""), systemImage: "folder")
+                        Image(systemName: "xmark.circle.fill")
+                    }.lineLimit(1).foregroundStyle(colors.blue)
+                }.help(path + " の絞り込みを解除")
             }
             SearchChips(query: $model.query, colors: colors)
         }
@@ -1117,6 +1144,13 @@ struct LibraryView: View {
     private var warning: String? {
         if model.dragFailed { return model.dragFailureReason ?? "渡せない原本があります。接続と保存場所を確認してください。" }
         if let message = model.errorMessage { return message }
+        if model.library == .materials, let result = model.results[.materials] {
+            let missing = model.folders.materialPaths.filter { result.materialStates[$0] != .ready }
+            if !missing.isEmpty {
+                return missing.map { model.folders.displayName(for: $0) }.joined(separator: "・")
+                    + "：接続または読み取り不可。台帳の記録を表示しています。"
+            }
+        }
         if model.library == .footage, let result = model.results[.footage] {
             let missing = [FolderRoot.footage, .photos].filter {
                 result.state(for: $0) == .unavailable || result.state(for: $0) == .unreadable

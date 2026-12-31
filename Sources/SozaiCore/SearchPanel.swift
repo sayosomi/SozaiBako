@@ -21,6 +21,7 @@ struct SearchPanel: Codable, Sendable {
     var shorterThan: Double?
     var resolutions: Set<VideoResolution>?
     var sort: LibrarySort?
+    var materialFolder: String?
     var workFilter: WorkFilter?
     var usage: UsageFilter?
     var needsLicense: Bool?

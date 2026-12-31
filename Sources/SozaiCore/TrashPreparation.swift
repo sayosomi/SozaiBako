@@ -76,7 +76,7 @@ extension Catalog {
 
         func materialOrTake(_ asset: Asset, target: TrashTarget) throws {
             let inventory = Inventory.readSiblings(of: asset.file, in: asset.library, folders: scope)
-            if inventory.state != .ready || !inventory.files.contains(asset.file) {
+            if inventory.state != .ready || !scope.includes(asset.file) || !inventory.files.contains(asset.file) {
                 issues.append(TrashIssue(asset.file, "本体の保管先または原本を確認できません。"))
             }
             if let pending = waitingTrash[asset.id], !pending.isEmpty {

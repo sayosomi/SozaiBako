@@ -150,7 +150,7 @@ extension CompanionPolicy {
     func currentRelations(for shown: Asset, folders: LibraryFolders,
                           record: (URL) throws -> (Int64, String, [CompanionRelation])?) rethrows -> [CompanionRelation]? {
         let inventory = Inventory.readSiblings(of: shown.file, in: shown.library, folders: folders)
-        guard inventory.state == .ready else { return nil }
+        guard inventory.state == .ready, folders.includes(shown.file) else { return nil }
         let bodies = Dictionary(uniqueKeysWithValues: inventory.files.filter {
             canShareCandidates(shown.file, $0)
         }.map { ($0.path, $0) })

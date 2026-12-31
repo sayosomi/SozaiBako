@@ -163,12 +163,12 @@ extension Catalog {
         let raw = try addingAppearances(ScanResult(state: scan.state, items: assets(in: .materials))).items
         let known = Dictionary(uniqueKeysWithValues: raw.map { ($0.id, $0) })
         let shown = Dictionary(uniqueKeysWithValues: scan.items.map { ($0.id, $0) })
-        let held = Set(try trashMarkers().filter { $0.library == .materials && $0.role == .body }.map(\.asset))
+        let hiddenIDs = try hiddenMembers(of: records, folders: folders)
         var result = scan
         result.materialGroups = records.map { record in
             let members = record.members.compactMap { shown[$0] ?? known[$0] }
-            let hidden = Set(record.members.filter { known[$0] == nil || held.contains($0) })
-            let unavailable = Set(record.members.filter { shown[$0] == nil || scan.state != .ready })
+            let hidden = hiddenIDs.intersection(record.members)
+            let unavailable = Set(record.members.filter { shown[$0].map(scan.isReady) != true })
             return MaterialGroupSnapshot(record: record, members: members, hidden: hidden, unavailable: unavailable,
                 inScope: members.contains { !hidden.contains($0.id) && (shown[$0.id] != nil || folders.owner(of: $0.file.path) == .materials) })
         }
@@ -303,12 +303,28 @@ extension Catalog {
     func currentMaterialGroupClaims(_ expected: MaterialGroupClaims, ignoringIntent: String? = nil) throws -> MaterialGroupClaims {
         let records = try materialGroups().filter { !expected.ids.isDisjoint(with: $0.members) }
             .sorted { $0.id.uuidString < $1.id.uuidString }
+        return try MaterialGroupClaims(ids: expected.ids, records: records,
+            hidden: hiddenMembers(of: records, folders: folders(), ignoringIntent: ignoringIntent))
+    }
+
+    /// 一覧と編集・移動直前の所属確認で、解除済みや除外中の原本を同じように扱う。
+    private func hiddenMembers(of records: [MaterialGroup], folders: LibraryFolders,
+                               ignoringIntent: String? = nil) throws -> Set<Int64> {
         let members = Set(records.flatMap(\.members))
-        let raw = Set(try db.query("SELECT id FROM assets WHERE area='materials'") { sqlite3_column_int64($0, 0) })
-        let held = Set(try trashMarkers().filter {
+        guard !members.isEmpty else { return [] }
+        let visible = try db.query("SELECT id, path FROM assets WHERE area='materials'") { row -> Int64? in
+            let id = sqlite3_column_int64(row, 0)
+            guard members.contains(id) else { return nil }
+            let path = String(cString: sqlite3_column_text(row, 1))
+            guard let (root, base) = folders.location(of: path), root == .materials,
+                  folders[material: base].includes(URL(fileURLWithPath: path, isDirectory: false), in: base)
+            else { return nil }
+            return id
+        }.compactMap { $0 }
+        let held = try trashMarkers().filter {
             $0.library == .materials && $0.role == .body && (ignoringIntent == nil || $0.operation != ignoringIntent)
-        }.map(\.asset))
-        return MaterialGroupClaims(ids: expected.ids, records: records, hidden: members.subtracting(raw).union(members.intersection(held)))
+        }.map(\.asset)
+        return members.subtracting(visible).union(members.intersection(held))
     }
 }
 

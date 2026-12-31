@@ -124,6 +124,9 @@ extension LibraryModel {
         // 管理先の走査が失敗したときは、古い台帳表示からその管理先のファイルを開かない。
         var unavailable = Set(files.filter { file in
             guard let root = folders.ownerRoot(of: file.path), root.library == library else { return false }
+            if root == .materials, let path = folders.location(of: file.path)?.path {
+                return results[library]?.materialStates[path] != .ready
+            }
             return results[library]?.state(for: root) != .ready
         })
         if library == .materials, let materialProjection {

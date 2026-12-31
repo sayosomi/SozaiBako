@@ -55,10 +55,11 @@ struct IntakeDestination {
     func reserve(_ source: URL, directory: Bool) throws -> URL {
         let final = folder.appendingPathComponent(source.lastPathComponent, isDirectory: directory)
         let end = key(final.path)
-        for (other, path) in folders.rootPaths where other != .materials {
+        for path in folders.allPaths where path != folder.path {
             let reserved = key(path)
             if reserved == end || reserved.hasPrefix(end + "/") { throw IntakeError.separateLibrary }
         }
+        if !directory, MediaType(final) != .other, !folders.includes(final) { throw IntakeError.unsupported }
         return final
     }
 
@@ -90,15 +91,16 @@ extension Catalog {
     public func accept(_ original: URL) throws -> IntakeResult {
         try Task.checkCancellation()
         let folders = try folders()
-        let destination = try IntakeDestination(folders)
         let fm = FileManager.default
         let source = try IntakeSource(original)
         let path = source.file.path
         if let owner = folders.owner(of: path) {
             guard owner == .materials else { throw IntakeError.separateLibrary }
+            guard source.directory || folders.includes(source.file) else { throw IntakeError.unsupported }
             return .existing
         }
-        if source.directory, folders.rootPaths.values.contains(where: { $0.hasPrefix(path == "/" ? path : path + "/") }) {
+        let destination = try IntakeDestination(folders)
+        if source.directory, folders.allPaths.contains(where: { $0.hasPrefix(path == "/" ? path : path + "/") }) {
             throw IntakeError.recursiveCopy
         }
         if !source.directory, CompanionPolicy.audio.acceptsBody(source.file) {

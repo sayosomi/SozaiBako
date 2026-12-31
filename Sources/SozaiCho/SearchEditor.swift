@@ -241,6 +241,17 @@ struct SearchEditor: View {
 
     @ViewBuilder private var filters: some View {
         if model.library == .materials {
+            if !model.folders.materialPaths.isEmpty || model.query.materialFolder != nil {
+                Picker("場所", selection: $model.query.materialFolder) {
+                    Text("すべて").tag(nil as String?)
+                    if let current = model.query.materialFolder, !model.folders.materialPaths.contains(current) {
+                        Text("登録解除済み").tag(Optional(current))
+                    }
+                    ForEach(model.folders.materialPaths, id: \.self) { path in
+                        Text(model.folders.displayName(for: path)).tag(Optional(path)).help(path)
+                    }
+                }
+            }
             Picker("種類", selection: $model.query.type) {
                 Text("すべて").tag(nil as MediaType?)
                 ForEach([MediaType.image, .audio, .video, .timeline, .other], id: \.self) { type in
