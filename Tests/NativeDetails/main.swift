@@ -75,6 +75,25 @@ struct NativeDetailsNavigationCheck {
         precondition(model.quickTagTarget?.common == ["海"] && model.undoStack.count == 1)
         await model.undoEdit()
         precondition(model.visible.count == 4 && model.undoStack.isEmpty && model.chosen.isEmpty)
+        // サイズ情報の再取得中は空一覧になる。完了時に同じ組だけを自動選択する。
+        for changeQuery in [false, true] {
+            model.query.expression = "type:image size:>1B"
+            await model.readSearchFiles(dimensions: false)
+            model.selection.selectGroup(model.visible.filter { $0.id != ids[3] })
+            let accepted = await model.groupImages(model.quickGroupImages, representative: ids[1])
+            precondition(accepted && model.searchProgress != nil && model.chosen.isEmpty)
+            if changeQuery { model.query.expression = "size:>2B" }
+            await model.readSearchFiles(dimensions: false)
+            precondition(model.searchProgress == nil && model.visible.count == 2)
+            if changeQuery {
+                precondition(model.chosen.isEmpty)
+            } else {
+                precondition(model.chosenRows.map(\.id) == [ids[1]] && model.quickTagTarget?.assets.count == 3)
+            }
+            model.query.expression = ""
+            await model.undoEdit()
+            precondition(model.visible.count == 4 && model.chosen.isEmpty)
+        }
         model.selection.selectGroup(model.visible)
         let beforeExternal = model.quickTagTarget!
         _ = try await db.createMaterialGroup(members: [ids[0], ids[1]], representative: ids[1])

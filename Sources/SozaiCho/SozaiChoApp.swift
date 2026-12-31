@@ -119,6 +119,7 @@ final class LibraryModel: ObservableObject {
     }
 
     private func invalidateSearchData(reset: Bool = false) {
+        pendingImageGroup = nil
         durationRevision += 1
         tagOptions = nil
         loadedSizes = false
@@ -146,7 +147,10 @@ final class LibraryModel: ObservableObject {
         sidebarCounts.count(item, book: book)
     }
     @Published var query = LibraryQuery() {
-        didSet { updateList() }
+        didSet {
+            if query != oldValue { pendingImageGroup = nil }
+            updateList()
+        }
     }
     @Published private(set) var visible: [Asset] = []
     @Published private(set) var materialProjection: MaterialGroupProjection?
@@ -170,8 +174,12 @@ final class LibraryModel: ObservableObject {
         selection.select(visible[next].id, in: visible, extend: action.extendsSelection)
         revealID = visible[next].id
     }
+    private var pendingImageGroup: MaterialGroup?
     @Published var selection = AssetSelection() {
-        didSet { updateSelection() }
+        didSet {
+            pendingImageGroup = nil
+            updateSelection()
+        }
     }
     private(set) var chosen: [Asset] = []
     @Published var dragFailed = false
@@ -613,6 +621,10 @@ final class LibraryModel: ObservableObject {
         // 長さなどを読み込み中の仮の空一覧では選択を落とさない。
         if searchProgress == nil, next.reconcile(in: visible) { selection = next }
         else { updateSelection() }
+        if let group = pendingImageGroup, searchProgress == nil {
+            pendingImageGroup = nil
+            _ = selectCreatedGroup(group)
+        }
     }
 
     var chosenRows: [Asset] { selection.items(in: visible) }
@@ -676,23 +688,37 @@ final class LibraryModel: ObservableObject {
         guard !busy, let catalog, images.contains(where: { $0.id == representative }),
               images == quickGroupImages, materialGroupSession == nil else { return false }
         let ids = images.map(\.id)
+        let originalQuery = query
         preview.stop()
         busy = true
         defer { busy = false }
         do {
             let receipt = try await catalog.createMaterialGroup(members: ids, representative: representative)
             await finishMaterialGroupMutation(receipt, label: "\(ids.count) 枚をグループ化")
-            // 検索や所属が変わった場合、別の組や編集対象には選択を移さない。
-            guard let projection = materialProjection, let group = projection.headers[representative],
-                  group.record.members == ids, group.record.representative == representative,
-                  let hits = projection.collapsed[representative], Set(hits.map(\.id)) == Set(ids) else { return false }
-            selection.select(representative, in: visible)
-            revealID = representative
-            return true
+            guard library == .materials, query == originalQuery, errorMessage == nil,
+                  let group = results[.materials]?.materialGroups.first(where: {
+                      $0.record.representative == representative && $0.record.members == ids
+                  })?.record else { return false }
+            // サイズ・寸法・長さの再取得中は既存の検索処理に任せ、一覧の確定時だけ再選択する。
+            if searchProgress != nil {
+                pendingImageGroup = group
+                return true
+            }
+            return selectCreatedGroup(group)
         } catch {
             reportFileActionError("グループを作成できませんでした。再読み込みして選び直してください。")
             return false
         }
+    }
+
+    private func selectCreatedGroup(_ group: MaterialGroup) -> Bool {
+        let id = group.representative
+        guard chosenRows.isEmpty, let projection = materialProjection,
+              projection.headers[id]?.record == group, let hits = projection.collapsed[id],
+              Set(hits.map(\.id)) == Set(group.members) else { return false }
+        selection.select(id, in: visible)
+        revealID = id
+        return true
     }
 
     func saveMaterialGroup(_ session: MaterialGroupSession, dissolve: Bool = false) async {
