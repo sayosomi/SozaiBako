@@ -211,6 +211,19 @@ final class LibraryModel: ObservableObject {
         autoTagsOpen = true
     }
 
+    func unregisterMissingMaterials(_ selected: [MissingMaterial]) async throws {
+        guard let catalog, setup, draft == folders, !busy, !selected.isEmpty else { throw MissingMaterialError.stale }
+        busy = true
+        defer { busy = false }
+        try await catalog.unregisterMissingMaterials(selected, confirmed: true)
+        revision += 1
+        let ids = Set(selected.map(\.id))
+        results[.materials]?.removeUnregisteredMaterials(ids)
+        removeMovedFromDraft(ids)
+        do { results[.materials] = try await catalog.scan(.materials) }
+        catch { setupError = "登録を解除しました。一覧の更新に失敗したため、再読み込みしてください。" }
+    }
+
     func applyFilenameTags(_ plan: FilenameTagPreview) async throws {
         guard let catalog, !busy, autoTagsOpen else { throw FilenameTagError.stale }
         busy = true

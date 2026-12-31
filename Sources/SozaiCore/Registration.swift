@@ -145,7 +145,7 @@ extension Catalog {
                     // 同じセットの残りを登録する場合も、条件・出典の異なるセットに混ぜない。
                     let members = Set(book.memberships.filter { $0.value == group }.keys)
                     let combined = members.union(items.map(\.id))
-                    let sources = try assets(in: .materials).filter { combined.contains($0.id) }
+                    let sources = try recordedAssets(in: .materials).filter { combined.contains($0.id) }
                     guard !members.isEmpty, sources.count == combined.count,
                           sources.allSatisfy({ $0.source == sources.first?.source && $0.author == sources.first?.author }),
                           existing.state == .unknown, existing.clauses == record.clauses, existing.date.isEmpty

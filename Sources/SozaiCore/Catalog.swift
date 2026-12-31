@@ -155,7 +155,7 @@ public actor Catalog {
                 ALTER TABLE assets ADD COLUMN acquired TEXT NOT NULL DEFAULT '';
                 PRAGMA user_version = 3;
                 """)
-        case 3, 4, 5, 6, 7, 8, 9, 10, 11, 12: break
+        case 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13: break
         default: throw CatalogError.unsupportedVersion
         }
         if version == 4 {
@@ -250,7 +250,13 @@ public actor Catalog {
                 audio INTEGER PRIMARY KEY REFERENCES assets(id), project INTEGER NOT NULL REFERENCES assets(id)
             );
             CREATE INDEX IF NOT EXISTS audio_sources_project ON audio_sources(project);
-            PRAGMA user_version = 12;
+            CREATE TABLE IF NOT EXISTS unregistered_materials (asset INTEGER PRIMARY KEY REFERENCES assets(id));
+            -- register は原本を確認してから既存パスの area を更新する。情報編集だけでは復帰させない。
+            CREATE TRIGGER IF NOT EXISTS reregister_material AFTER UPDATE OF area ON assets
+            BEGIN
+                DELETE FROM unregistered_materials WHERE asset=NEW.id;
+            END;
+            PRAGMA user_version = 13;
             INSERT OR IGNORE INTO versions(id,work) SELECT id,id FROM works;
             """)
         if version == 6 {
@@ -370,6 +376,14 @@ public actor Catalog {
     }
 
     public func assets(in library: Library) throws -> [Asset] {
+        let items = try recordedAssets(in: library)
+        guard library == .materials else { return items }
+        let inactive = try unregisteredMaterialIDs()
+        return inactive.isEmpty ? items : items.filter { !inactive.contains($0.id) }
+    }
+
+    /// 過去の投稿情報と編集元の参照、付属の共有検査には登録を解除した記録も使う。
+    func recordedAssets(in library: Library) throws -> [Asset] {
         var items = try db.query("SELECT id, path, source, note, favorite, title, tags, author, acquired FROM assets WHERE area=? ORDER BY id",
                      [library.rawValue]) { row in
             func text(_ column: Int32) throws -> String {

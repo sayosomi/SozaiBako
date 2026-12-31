@@ -132,7 +132,7 @@ extension Catalog {
         var seen = Set<Int64>()
         let targets = ordered.filter { seen.insert($0).inserted }
         guard Set(targets) == ids else { throw PostError.stale }
-        let items = try assets(in: .materials) + assets(in: .footage)
+        let items = try recordedAssets(in: .materials) + assets(in: .footage)
         let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
         let result = targets.compactMap { byID[$0] }
         guard result.count == targets.count else { throw PostError.stale }

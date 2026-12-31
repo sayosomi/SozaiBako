@@ -44,6 +44,11 @@ public struct ScanResult: Sendable {
         }
     }
 
+    public mutating func removeUnregisteredMaterials(_ ids: Set<Int64>) {
+        materialGroups = materialGroups.map { $0.removingMoved(ids) }
+        items.removeAll { ids.contains($0.id) }
+    }
+
     public mutating func setRejected(_ value: Bool, id: Int64) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         items[index].take?.rejected = value
@@ -165,8 +170,8 @@ struct Inventory {
 
     /// 設定パスと実体のパスが異なる場合は、空の正常な走査として確定しない。
     /// URL のキャッシュを避け、祖先のリンク置換も通常走査と付属の局所走査で同じように拒否する。
-    private static func checkedDirectory(_ directory: URL,
-                                         extraKeys: Set<URLResourceKey> = []) throws -> URLResourceValues? {
+    static func checkedDirectory(_ directory: URL,
+                                 extraKeys: Set<URLResourceKey> = []) throws -> URLResourceValues? {
         let current = URL(fileURLWithPath: directory.path, isDirectory: true)
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .canonicalPathKey]
         let values = try current.resourceValues(forKeys: keys.union(extraKeys))
