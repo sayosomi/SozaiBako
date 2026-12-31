@@ -6,8 +6,87 @@ import SwiftUI
 @main
 @MainActor
 struct NativeDetailsNavigationCheck {
+    static func quickImageEditing() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "sozai-quick-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let originals = root.appending(path: "images")
+        try FileManager.default.createDirectory(at: originals, withIntermediateDirectories: true)
+        for name in ["a.png", "b.png", "c.png", "d.png"] {
+            try Data("sample".utf8).write(to: originals.appending(path: name))
+        }
+        let locations = StorageLocations(supportRoot: root.appending(path: "support"), cacheRoot: root.appending(path: "cache"))
+        let db = try Catalog(locations: locations)
+        var folders = LibraryFolders()
+        try folders.addMaterials([originals])
+        try await db.save(folders)
+        let ids = try await db.scan(.materials).items.map(\.id).sorted()
+        try await db.edit([ids[0]], changes: [.tags: "海, 朝"])
+        try await db.edit([ids[1], ids[2]], changes: [.tags: "海"])
+        try await db.edit([ids[3]], changes: [.tags: "旅"])
+        let model = LibraryModel(locations: locations)
+        defer { model.stopObserving() }
+        await model.open()
+        model.query.type = .image
+        model.toggleMultipleSelection()
+        let images = model.visible.filter { $0.id != ids[3] }
+        model.selection.selectGroup(images)
+        let shown = model.quickGroupImages
+        precondition(shown.count == 3)
+        model.selection.selectGroup(Array(images.prefix(2)))
+        let stale = await model.groupImages(shown, representative: ids[1])
+        precondition(!stale && model.undoStack.isEmpty)
+        model.selection.selectGroup(images)
+        let created = await model.groupImages(model.quickGroupImages, representative: ids[1])
+        precondition(created && model.chosenRows.map(\.id) == [ids[1]] && model.quickGroupImages.isEmpty)
+        precondition(model.operationTargets(dragging: true).map(\.id) == [ids[1]])
+        // サムネイルのボタンだけがクリックを受け、残りは従来通りドラッグできる。
+        let drag = DragSource(identity: .init(library: .materials, asset: ids[1], original: images[1].file,
+            compact: false, multiple: true), files: { [] }, failure: {})
+        let host = NSHostingView(rootView: Color.gray.frame(width: 160, height: 190).overlay { drag }
+            .modifier(GroupImageAction(compact: false, group: {})))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 160, height: 190),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        precondition(host.hitTest(NSPoint(x: 19, y: 40)) === host)
+        precondition(host.hitTest(NSPoint(x: 19, y: 150)) is FileDragView)
+        let target = model.quickTagTarget!
+        precondition(target.assets.count == 3 && target.common == ["海"] && model.materialGroupSession == nil)
+        let history = try await db.recentTags(for: target.assets)
+        precondition(target.suggestions(history).first == "旅" && !target.suggestions(history).contains("海"))
+        let view = NSHostingView(rootView: QuickTags(target: target, model: model, colors: Palette(scheme: .light)))
+        view.frame = NSRect(x: 0, y: 0, width: 210, height: 220)
+        view.layoutSubtreeIfNeeded()
+        precondition(view.fittingSize.width <= 210)
+        let added = await model.addQuickTags(["旅"], to: target)
+        precondition(added && model.quickTagTarget?.common == ["海", "旅"] && model.tags == nil)
+        precondition(!model.hasTagsToRepeat)
+        precondition(model.undoStack.count == 2 && model.chosen.first { $0.id == ids[0] }?.tagList == ["海", "朝", "旅"])
+        let beforeSearch = model.quickTagTarget!
+        model.query.expression = "tag:=朝"
+        let rejected = await model.addQuickTags(["対象外"], to: beforeSearch)
+        precondition(!rejected && model.quickTagTarget?.assets.map(\.id) == [ids[0]])
+        let selected = await model.addQuickTags(TagText.input("海  空  光")!, to: model.quickTagTarget!)
+        precondition(selected && model.chosen.first?.tagList == ["海", "朝", "旅", "空", "光"])
+        precondition(model.items.filter { $0.id != ids[0] }.allSatisfy { !$0.tagList.contains("空") })
+        await model.undoEdit()
+        model.query.expression = ""
+        await model.undoEdit()
+        precondition(model.quickTagTarget?.common == ["海"] && model.undoStack.count == 1)
+        await model.undoEdit()
+        precondition(model.visible.count == 4 && model.undoStack.isEmpty && model.chosen.isEmpty)
+        model.selection.selectGroup(model.visible)
+        let beforeExternal = model.quickTagTarget!
+        _ = try await db.createMaterialGroup(members: [ids[0], ids[1]], representative: ids[1])
+        let changed = await model.addQuickTags(["古い選択"], to: beforeExternal)
+        let final = try await db.scan(.materials).items
+        precondition(!changed && final.allSatisfy { !$0.tagList.contains("古い選択") })
+        print("PASS quick grouping, drag scope, common and recent tags, filtered targets, stale selections and membership, separate Undo")
+    }
+
     static func main() async throws {
         _ = NSApplication.shared
+        try await quickImageEditing()
         // The ordinary application entry point is not linked; only a synthetic ledger and its own watched folder.
         let root = FileManager.default.temporaryDirectory.appending(path:"sozai-detail-model-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }

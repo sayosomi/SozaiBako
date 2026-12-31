@@ -449,26 +449,57 @@ final class LibraryModel: ObservableObject {
         editMessage = label
     }
 
+    var hasTagsToRepeat: Bool {
+        guard !repeated.adding.isEmpty else { return false }
+        return chosen.contains { asset in
+            let tags = asset.tagList
+            return repeated.adding.contains { !TagText.contains(tags, equivalentTo: $0) }
+        }
+    }
+
     func saveTags(_ session: TagSession? = nil) async {
-        guard session === tags, let catalog, !busy, library == .materials else { return }
-        let edit = session?.edit ?? repeated
-        let assets = session?.assets ?? chosen
+        guard session === tags else { return }
+        _ = await commitTags(session?.edit ?? repeated, to: session?.assets ?? chosen,
+            claims: session?.materialGroupClaims ?? materialProjection?.claims(for: chosenRows), session: session)
+    }
+
+    var quickTagTarget: QuickTagTarget? {
+        guard library == .materials, let projection = materialProjection, !chosen.isEmpty,
+              selection.multiple || chosen.count > 1 || containsCollapsedGroup else { return nil }
+        return QuickTagTarget(assets: chosen, claims: projection.claims(for: chosenRows))
+    }
+
+    func addQuickTags(_ names: [String], to target: QuickTagTarget) async -> Bool {
+        guard !names.isEmpty, target == quickTagTarget, tags == nil, info == nil else { return false }
+        let choices = TagChoices(target.assets, among: items)
+        var edit = TagEdit()
+        edit.addTags(names.map(choices.canonical))
+        return await commitTags(edit, to: target.assets, claims: target.claims)
+    }
+
+    private func commitTags(_ edit: TagEdit, to assets: [Asset], claims: MaterialGroupClaims?,
+                            session: TagSession? = nil) async -> Bool {
+        guard let catalog, !busy, library == .materials else { return false }
         busy = true
         defer { busy = false }
         do {
-            guard let receipt = try await catalog.applyTags(edit, to: assets, materialGroupClaims: session?.materialGroupClaims ?? materialProjection?.claims(for: chosenRows)) else {
+            guard let receipt = try await catalog.applyTags(edit, to: assets, materialGroupClaims: claims) else {
                 editMessageIsFilenameTag = false
                 editMessage = "すべてのタグが付いています"
-                return
+                return true
             }
-            remember(receipt, "\(receipt.count) 件のタグを変更")
+            let label = edit.removing.isEmpty && edit.adding.count == 1
+                ? "\(receipt.count) 件に「\(edit.adding[0])」を追加" : "\(receipt.count) 件のタグを変更"
+            remember(receipt, label)
             repeated = edit.additionsOnly
             tags = nil
             busy = false
             await reload()
+            return true
         } catch {
             let error = "保存できませんでした。最新の一覧からやり直してください。"
             if let session { session.error = error } else { editMessageIsFilenameTag = false; editMessage = error }
+            return false
         }
     }
 
@@ -632,6 +663,36 @@ final class LibraryModel: ObservableObject {
         default: break
         }
         preview.stop()
+    }
+
+    var quickGroupImages: [Asset] {
+        guard library == .materials, query.type == .image, chosen.count > 1,
+              let projection = materialProjection, projection.canCreate(chosen),
+              chosen.allSatisfy({ !originalUnavailable($0) }) else { return [] }
+        return chosen
+    }
+
+    func groupImages(_ images: [Asset], representative: Int64) async -> Bool {
+        guard !busy, let catalog, images.contains(where: { $0.id == representative }),
+              images == quickGroupImages, materialGroupSession == nil else { return false }
+        let ids = images.map(\.id)
+        preview.stop()
+        busy = true
+        defer { busy = false }
+        do {
+            let receipt = try await catalog.createMaterialGroup(members: ids, representative: representative)
+            await finishMaterialGroupMutation(receipt, label: "\(ids.count) 枚をグループ化")
+            // 検索や所属が変わった場合、別の組や編集対象には選択を移さない。
+            guard let projection = materialProjection, let group = projection.headers[representative],
+                  group.record.members == ids, group.record.representative == representative,
+                  let hits = projection.collapsed[representative], Set(hits.map(\.id)) == Set(ids) else { return false }
+            selection.select(representative, in: visible)
+            revealID = representative
+            return true
+        } catch {
+            reportFileActionError("グループを作成できませんでした。再読み込みして選び直してください。")
+            return false
+        }
     }
 
     func saveMaterialGroup(_ session: MaterialGroupSession, dissolve: Bool = false) async {
