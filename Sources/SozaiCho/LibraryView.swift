@@ -917,6 +917,7 @@ struct LibraryView: View {
         let items = model.visible
         let selected = model.selectedRow?.id
         let chosenIDs = Set(model.chosenRows.map(\.id))
+        let groupImages = model.quickGroupImages
         return VStack(alignment: .leading, spacing: panel.compact ? 9 : 14) {
             searchBar.padding(.top, 12)
             if panel.compact && model.library == .materials { compactKinds }
@@ -1091,7 +1092,20 @@ struct LibraryView: View {
                         } else if model.query.type == .image {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: panel.compact ? 92 : 140), spacing: 12)], spacing: 14) {
                                 ForEach(items) { item in
-                                    materialCell(item, active: chosenIDs.contains(item.id), grid: true)
+                                    if chosenIDs.contains(item.id), !groupImages.isEmpty {
+                                        materialCell(item, active: true, grid: true)
+                                            .modifier(GroupImageAction(compact: panel.compact) {
+                                                Task {
+                                                    if await model.groupImages(groupImages, representative: item.id) {
+                                                        sidebarSettings.searching = false
+                                                        if panel.compact { panel.details = true } else { model.showsDetails = true }
+                                                    }
+                                                }
+                                            })
+                                            .disabled(model.busy)
+                                    } else {
+                                        materialCell(item, active: chosenIDs.contains(item.id), grid: true)
+                                    }
                                 }
                             }
                             .scrollTargetLayout()
@@ -1348,7 +1362,15 @@ struct LibraryView: View {
                 Text(model.library.title + "の詳細").font(.headline)
                 if !model.chosen.isEmpty && model.library != .works {
                     if model.library == .materials {
-                        if !model.repeated.adding.isEmpty {
+                        if let target = model.quickTagTarget {
+                            QuickTags(target: target, model: model, colors: colors)
+                                .id(target.assets.map(\.id))
+                            if model.chosenRows.count == 1, model.containsCollapsedGroup, let row = model.selectedRow {
+                                Label("ドラッグは代表の1件 · " + row.displayName, systemImage: "square.stack")
+                                    .font(.caption).foregroundStyle(colors.secondary).lineLimit(2)
+                            }
+                        }
+                        if model.hasTagsToRepeat {
                             detailAction(.repeatTags, "追加  " + model.repeated.adding.joined(separator: "・"), "arrow.uturn.forward")
                         }
                         if model.chosen.count > 1 { detailAction(.materialTags, "タグをまとめて編集", "tag") }
