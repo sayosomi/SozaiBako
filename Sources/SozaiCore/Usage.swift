@@ -132,7 +132,7 @@ extension Catalog {
                    values.isRegularFile == true, values.isSymbolicLink != true,
                    (values.canonicalPath ?? file.standardizedFileURL.path) == path,
                    MediaType(file) != .other, MediaType(file) != .timeline,
-                   source.accepts(MediaType(file)), try recordedArea(file) != .works,
+                   source.accepts(MediaType(file)), scope.includes(file), try recordedArea(file) != .works,
                    try trashIdentityAllows(file) {
                     area = source.library
                     id = try register(file, in: source.library, tagOperation: &tagOperation)

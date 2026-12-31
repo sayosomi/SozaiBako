@@ -18,15 +18,17 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
     private var controls = [SearchPanel.Control?]()
     public private(set) var problem: String?
     public var sort: LibrarySort?
+    public var materialFolder: String?
 
     public init() {}
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.expression == rhs.expression && lhs.sort == rhs.sort
+        lhs.expression == rhs.expression && lhs.sort == rhs.sort && lhs.materialFolder == rhs.materialFolder
     }
 
     public init(from decoder: Decoder) throws {
         let saved = try SearchPanel(from: decoder)
+        materialFolder = saved.materialFolder
         sort = saved.sort
         if let source = saved.expression {
             expression = source
@@ -37,6 +39,7 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
 
     public func encode(to encoder: Encoder) throws {
         var saved = panel
+        saved.materialFolder = materialFolder
         saved.sort = sort
         saved.expression = expression
         saved.text = text
@@ -205,10 +208,11 @@ public struct LibraryQuery: Equatable, Codable, Sendable {
     public func results(in items: [Asset], durations: [Int64: Double] = [:],
                         files: [Int64: SearchFileInfo] = [:], activeVersions: [Int64: Int64] = [:]) -> [Asset] {
         guard problem == nil else { return [] }
-        if tree == nil && sort == nil && items.first?.library != .works { return items }
+        if tree == nil && materialFolder == nil && sort == nil && items.first?.library != .works { return items }
         let includeCandidates = contains { if case .state(.candidate) = $0 { return true }; return false }
         func duration(_ item: Asset) -> Double? { item.take?.duration ?? durations[item.id] }
         let matches = items.filter { item in
+            if let materialFolder, item.materialFolder != materialFolder { return false }
             if item.library == .works && item.work == nil && !includeCandidates { return false }
             return tree?.matches(SearchRow(item: item, duration: duration(item), info: files[item.id], activeVersion: activeVersions[item.id])) ?? true
         }

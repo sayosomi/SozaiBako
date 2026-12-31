@@ -57,13 +57,18 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var results: [Library: ScanResult] = [:] {
         didSet {
-            arrivals = results[.materials]?.items.filter(InboxFilter.latest.matches) ?? []
+            let materials = results[.materials]?.items ?? []
+            arrivals = materials.filter(InboxFilter.latest.matches)
+            materialCounts = materials.reduce(into: [:]) { counts, item in
+                if let path = item.materialFolder { counts[path, default: 0] += 1 }
+            }
             invalidateSearchData()
             takeGroups = library == .footage ? TakeGroup.organize(items) : []
             updateList()
         }
     }
     private var arrivals = [Asset]()
+    private(set) var materialCounts = [String: Int]()
     private(set) var batchItems = [Asset]()
     @Published var registration: RegistrationSession?
     @Published var paused: RegistrationSession?
@@ -528,8 +533,9 @@ final class LibraryModel: ObservableObject {
             lastMaterialProjection = projection
             visible = projection.rows
             // 折りたたみ中も、代表の代わりに検索に一致した新着の原本を選ぶ。
-            batchItems = query.filtersInbox || arrivals.first?.arrival?.notify == true
-                ? arrivals.filter { projection.matching.contains($0.id) } : []
+            batchItems = arrivals.filter {
+                (query.filtersInbox || $0.arrival?.notify == true) && projection.matching.contains($0.id)
+            }
             // 同じ折りたたみグループの代表が復元・変更されたときは選択した組を保持する。
             if let previous {
                 var changed = false
@@ -855,7 +861,7 @@ final class LibraryModel: ObservableObject {
 
     func originalUnavailable(_ item: Asset) -> Bool {
         if materialProjection?.isUnavailable(item) == true { return true }
-        return item.library == .footage && results[.footage]?.isReady(item) != true
+        return item.library != .works && results[item.library]?.isReady(item) != true
     }
 
     func canReadOriginal(_ item: Asset) -> Bool {
@@ -1250,11 +1256,12 @@ final class LibraryModel: ObservableObject {
     }
 
     func deferIntake() async {
-        guard !busy, let catalog, let entry = arrivals.first?.arrival else { return }
+        guard !busy, let catalog else { return }
+        let entries = Dictionary(grouping: batchItems, by: \.materialFolder).values.compactMap { $0.first?.arrival }
         busy = true
         defer { busy = false }
         do {
-            try await catalog.deferIntake(entry)
+            for entry in entries { try await catalog.deferIntake(entry) }
             busy = false
             await reload()
         } catch {
@@ -1268,14 +1275,16 @@ final class LibraryModel: ObservableObject {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
-        panel.prompt = "選択"
+        panel.allowsMultipleSelection = root == .materials
+        panel.prompt = root == .materials ? "追加" : "選択"
         panel.title = root.title + "のフォルダを選択"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.urls.first else { return }
         do {
-            try draft.chooseRoot(url, for: root)
+            if root == .materials { try draft.addMaterials(panel.urls) }
+            else { try draft.chooseRoot(url, for: root) }
             setupError = nil
         } catch FolderError.duplicateDirectory {
-            setupError = "別の種類に設定したフォルダです。種類ごとに別の場所を選んでください。"
+            setupError = "登録済みのフォルダが含まれています。追加する場所だけを選んでください。"
         } catch {
             setupError = "選択したフォルダを開けませんでした。"
         }
@@ -1293,6 +1302,7 @@ final class LibraryModel: ObservableObject {
             editMessage = nil
             editMessageIsFilenameTag = false
             folders = draft
+            if let path = query.materialFolder, !folders.materialPaths.contains(path) { query.materialFolder = nil }
             observe()
             revision += 1
             results = [:]

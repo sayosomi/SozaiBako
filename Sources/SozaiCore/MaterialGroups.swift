@@ -167,8 +167,11 @@ extension Catalog {
         var result = scan
         result.materialGroups = records.map { record in
             let members = record.members.compactMap { shown[$0] ?? known[$0] }
-            let hidden = Set(record.members.filter { known[$0] == nil || held.contains($0) })
-            let unavailable = Set(record.members.filter { shown[$0] == nil || scan.state != .ready })
+            let hidden = Set(record.members.filter { id in
+                guard let item = known[id], item.materialFolder != nil else { return true }
+                return held.contains(id) || !folders.includes(item.file)
+            })
+            let unavailable = Set(record.members.filter { shown[$0].map(scan.isReady) != true })
             return MaterialGroupSnapshot(record: record, members: members, hidden: hidden, unavailable: unavailable,
                 inScope: members.contains { !hidden.contains($0.id) && (shown[$0.id] != nil || folders.owner(of: $0.file.path) == .materials) })
         }

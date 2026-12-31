@@ -50,22 +50,25 @@ extension Catalog {
         }
     }
 
-    func withIntake(_ items: [Asset], root: String) throws -> [Asset] {
+    func withIntake(_ items: [Asset], folders: LibraryFolders) throws -> [Asset] {
         let rows = try db.query("""
-            SELECT asset, folder, batch, batch=latest, notify
+            SELECT asset, folder, batch, batch=latest, notify, path
             FROM inbox JOIN inbox_roots ON inbox_roots.id=folder
-            WHERE path=? AND batch!=''
-            """, [root]) { row in
+            WHERE batch!=''
+            """) { row in
             let latest = sqlite3_column_int(row, 3) != 0
             let entry = Arrival(folder: sqlite3_column_int64(row, 1), batch: String(cString: sqlite3_column_text(row, 2)),
                                 latest: latest, notify: latest && sqlite3_column_int(row, 4) != 0)
-            return (sqlite3_column_int64(row, 0), entry)
+            return (String(cString: sqlite3_column_text(row, 5)), sqlite3_column_int64(row, 0), entry)
         }
-        guard !rows.isEmpty else { return items }
-        let index = Dictionary(uniqueKeysWithValues: rows)
+        var index = [String: [Int64: Arrival]]()
+        for (root, id, entry) in rows { index[root, default: [:]][id] = entry }
         return items.map { asset in
             var item = asset
-            item.arrival = index[item.id]
+            if let location = folders.location(of: item.file.path), location.root == .materials {
+                item.materialFolder = location.path
+                item.arrival = index[location.path]?[item.id]
+            }
             return item
         }
     }

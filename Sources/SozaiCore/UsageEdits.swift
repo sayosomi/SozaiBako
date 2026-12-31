@@ -72,8 +72,9 @@ extension Catalog {
                   let path = sqlite3_column_text(row, 1) else { throw CatalogError.invalidRow }
             return (library, URL(fileURLWithPath: String(cString: path)))
         }
-        guard let (previous, file) = rows.first, previous != .works,
-              let source = try folders().ownerRoot(of: file.path), source.library != .works,
+        let scope = try folders()
+        guard let (previous, file) = rows.first, previous != .works, scope.includes(file),
+              let source = scope.ownerRoot(of: file.path), source.library != .works,
               source.accepts(MediaType(file)) else { return nil }
         return source.library
     }
@@ -132,6 +133,8 @@ extension Catalog {
             result.reviewState = book.effective(.asset(item.id))?.state ?? .unknown
             result.appearances = (index[item.id] ?? []).sorted { $0.date > $1.date }
             return result
-        }, transferContext: scan.transferContext, trashConflicts: scan.trashConflicts, rootStates: scan.rootStates)
+        }, transferContext: scan.transferContext, trashConflicts: scan.trashConflicts,
+           materialGroups: scan.materialGroups, rootStates: scan.rootStates,
+           materialStates: scan.materialStates)
     }
 }

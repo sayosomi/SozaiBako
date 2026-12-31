@@ -35,6 +35,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public internal(set) var workTrashPending: [URL] = []
     public internal(set) var speech: SpeechContent = .notLinked
     var speechBodyStamp: ExportStamp? = nil
+    public internal(set) var materialFolder: String? = nil
     public internal(set) var arrival: Arrival? = nil
     public internal(set) var take: TakeInfo? = nil
     public internal(set) var work: WorkInfo? = nil
@@ -259,15 +260,16 @@ public actor Catalog {
 
     public func folders() throws -> LibraryFolders {
         do {
-            return try JSONDecoder().decode(LibraryFolders.self, from: Data(contentsOf: settings))
+            let result = try JSONDecoder().decode(LibraryFolders.self, from: Data(contentsOf: settings))
+            try result.validate()
+            return result
         } catch CocoaError.fileReadNoSuchFile {
             return LibraryFolders()
         }
     }
 
     public func save(_ folders: LibraryFolders) throws {
-        let paths = Array(folders.rootPaths.values)
-        guard Set(paths).count == paths.count else { throw FolderError.duplicateDirectory }
+        try folders.validate()
         try JSONEncoder().encode(folders).write(to: settings, options: .atomic)
     }
 
@@ -298,9 +300,9 @@ public actor Catalog {
             let context = try tagOperation.context ?? automaticTagContext()
             tagOperation.context = context
             let original = URL(fileURLWithPath: path)
-            if !context.matcher.entries.isEmpty, context.accepts(original, library: library),
+            if context.enabled, context.accepts(original, library: library),
                try recordedArea(original) == nil {
-                tags = TagText.storage(try context.matcher.additions(original.lastPathComponent, budget: &tagOperation.budget))
+                tags = TagText.storage(try context.additions(original, budget: &tagOperation.budget))
             }
         }
         let ids = try db.query("""
@@ -378,9 +380,7 @@ public actor Catalog {
         }
         guard let policy = CompanionPolicy(library: library) else { return items }
         let related = try withCompanions(items, policy: policy)
-        if library == .materials, let root = try folders().paths[.materials] {
-            return try withIntake(related, root: root)
-        }
+        if library == .materials { return try withIntake(related, folders: folders()) }
         return related
     }
 }
@@ -423,12 +423,17 @@ extension Catalog {
                                nested: Bool = false, tagOperation: inout AutomaticTagOperation) throws -> ScanResult {
         let library = source.library
         let inventory = Inventory.readRoot(source, folders: scope, timelines: library == .works)
-        let root = library == .materials ? scope.paths[.materials] : nil
+        // 正常な場所は一括登録し、未接続の場所だけを台帳から補う。
+        let states = inventory.materialStates
         let policy = source == .photos ? nil : CompanionPolicy(library: library)
-        func cached(_ state: FolderState) throws -> ScanResult {
+        func cached(_ state: FolderState, missingOnly: Bool = false) throws -> ScanResult {
             let marks = try trashMarkers()
             let moved = Set(marks.filter { $0.role == .body }.map(\.asset))
-            let known = try assets(in: library).filter { scope.ownerRoot(of: $0.file.path) == source && source.accepts($0.media) && !moved.contains($0.id) }.map { asset in
+            let known = try assets(in: library).filter { item in
+                guard let location = scope.location(of: item.file.path), location.root == source,
+                      source.accepts(item.media), !moved.contains(item.id), scope.includes(item.file) else { return false }
+                return !missingOnly || states[location.path] != .ready
+            }.map { asset in
                 var item = asset
                 item.companions = asset.companions.map { relation in
                     guard let marker = marks.first(where: { $0.asset == asset.id && $0.companion == relation.role }) else { return relation }
@@ -438,7 +443,8 @@ extension Catalog {
                 return item
             }
             return ScanResult(state: state, items: try library == .materials ? addingSpeech(known, state: state) : known,
-                              rootStates: [source: state])
+                              rootStates: [source: state], materialStates: missingOnly ? states :
+                                states.mapValues { $0 == .ready ? state : $0 })
         }
         guard inventory.state == .ready else {
             if companionEdit != nil { throw CompanionError.unavailable }
@@ -447,6 +453,7 @@ extension Catalog {
 
         let completed = library == .materials ? Set(try rawVersions().compactMap { $0.drt?.path }) : []
         var current = Set<Int64>()
+        var perFolder = [String: Set<Int64>]()
         var bodies: [Int64: URL] = [:]
         var conflicts: [URL] = []
         var availableWorkFiles: [URL] = []
@@ -462,12 +469,17 @@ extension Catalog {
                 try Task.checkCancellation()
                 let id = try register(file, in: library, tagOperation: &tagOperation)
                 current.insert(id)
+                if library == .materials, let location = scope.location(of: file.path) {
+                    perFolder[location.path, default: []].insert(id)
+                }
                 if policy?.acceptsBody(file) == true { bodies[id] = file }
             }
             if let policy {
                 try updateCompanions(policy: policy, bodies: bodies, files: filtered.companions, edit: companionEdit, waiting: filtered.waiting)
             }
-            if let root { try trackIntake(root: root, ids: current) }
+            for (root, state) in states where state == .ready {
+                try trackIntake(root: root, ids: perFolder[root] ?? [])
+            }
             try finishTrashReconciliation(filtered.restored)
             try Task.checkCancellation()
             try db.execute(nested ? "RELEASE inventory_root" : "COMMIT")
@@ -487,9 +499,13 @@ extension Catalog {
             item.companionInventoryReady = true
             return item
         }
-        return ScanResult(state: .ready, items: try library == .materials ? addingSpeech(items, state: .ready) : items,
+        var visible = try library == .materials ? addingSpeech(items, state: .ready) : items
+        if states.values.contains(where: { $0 != .ready }) {
+            visible += try cached(.unavailable, missingOnly: true).items
+        }
+        return ScanResult(state: .ready, items: visible,
                           transferContext: policy == nil ? nil : CompanionTransferContext(folders: scope, known: known),
-                          workExportFiles: availableWorkFiles, trashConflicts: conflicts, rootStates: [source: .ready])
+                          workExportFiles: availableWorkFiles, trashConflicts: conflicts, rootStates: [source: .ready], materialStates: states)
     }
 }
 

@@ -101,11 +101,13 @@ struct RegistrationReceipt: Sendable {
 extension Catalog {
     // 別の取り込み後にも下書きを再開できる。対象のフォルダ・取込回・原本は保存と取消の両方で照合する。
     private func validateBatch(_ items: [Asset], undo: Bool = false) throws {
-        guard let root = try folders().paths[.materials], Set(items.map(\.id)).count == items.count
+        let scope = try folders()
+        guard Set(items.map(\.id)).count == items.count
         else { throw RegistrationError.outdated }
         for item in items {
             try Task.checkCancellation()
-            guard item.library == .materials, let entry = item.arrival else { throw RegistrationError.outdated }
+            guard item.library == .materials, let entry = item.arrival,
+                  let (type, root) = scope.location(of: item.file.path), type == .materials, scope.includes(item.file) else { throw RegistrationError.outdated }
             let rows = try db.query("""
                 SELECT asset FROM inbox JOIN inbox_roots ON folder=inbox_roots.id JOIN assets ON asset=assets.id
                 WHERE folder=? AND asset=? AND batch=? AND inbox_roots.path=? AND area='materials' AND assets.path=?

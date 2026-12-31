@@ -127,11 +127,23 @@ extension Catalog {
         let matcher: FilenameTagMatcher
         let folders: LibraryFolders
         let excluded: Set<String>
+        var enabled: Bool { !matcher.entries.isEmpty || folders.hasFolderTags }
+
+        func additions(_ file: URL, existing: [String] = [], budget: inout Int) throws -> [String] {
+            var result = [String]()
+            if let location = folders.location(of: file.path), location.root == .materials {
+                let options = folders[material: location.path]
+                result = options.tags(for: file, in: location.path).filter { !TagText.contains(existing, equivalentTo: $0) }
+                if !options.useFilenameRules { return result }
+            }
+            return try result + matcher.additions(file.lastPathComponent, existing: existing + result, budget: &budget)
+        }
+
         func accepts(_ file: URL, library: Library) -> Bool {
             let media = MediaType(file)
             guard library != .works, [.audio, .image, .video].contains(media),
                   let root = folders.ownerRoot(of: file.path), root.library == library, root.accepts(media),
-                  !excluded.contains(file.path) else { return false }
+                  folders.includes(file), !excluded.contains(file.path) else { return false }
             return true
         }
     }
@@ -146,7 +158,7 @@ extension Catalog {
         let matcher = try FilenameTagMatcher(settings?.rules ?? filenameTagRules().rules)
         let scope = try scope ?? folders()
         var excluded = Set<String>()
-        if !matcher.entries.isEmpty {
+        if !matcher.entries.isEmpty || scope.hasFolderTags {
             let versions = try rawVersions()
             let paths = versions.flatMap { [$0.video] + [$0.drt].compactMap { $0 } }
                 + (try works().values.flatMap { [$0.cover].compactMap { $0 } + $0.subtitles + $0.related })
@@ -165,19 +177,19 @@ extension Catalog {
         let context = try automaticTagContext(settings: settings)
         var entries = [FilenameTagPreview.Entry]()
         var budget = FilenameTagMatcher.operationBudget
-        guard !context.matcher.entries.isEmpty else {
+        guard context.enabled else {
             return FilenameTagPreview(entries: [], settings: settings, folders: context.folders)
         }
         let marked = Set(try trashMarkers().map(\.file.path))
         for root in [FolderRoot.materials, .footage, .photos] where context.folders.path(for: root) != nil {
             let inventory = Inventory.readRoot(root, folders: context.folders)
-            guard inventory.state == .ready else { throw FilenameTagError.unavailable }
+            guard inventory.state == .ready, inventory.materialStates.values.allSatisfy({ $0 == .ready }) else { throw FilenameTagError.unavailable }
             let files = Set(inventory.files.map(\.path))
             let known = try assets(in: root.library)
             for asset in known where context.folders.ownerRoot(of: asset.file.path) == root
                 && files.contains(asset.file.path) && context.accepts(asset.file, library: asset.library) {
                 try Task.checkCancellation()
-                let additions = try context.matcher.additions(asset.file.lastPathComponent, existing: asset.tagList, budget: &budget)
+                let additions = try context.additions(asset.file, existing: asset.tagList, budget: &budget)
                 guard !additions.isEmpty else { continue }
                 guard !marked.contains(asset.file.path), try trashIdentityAllows(asset.file) else { throw FilenameTagError.stale }
                 guard let identity = try? TrashFileIdentity.read(asset.file) else { throw FilenameTagError.unavailable }

@@ -29,7 +29,8 @@ final class FolderWatch {
             FSEventStreamRelease(stream)
             self.stream = nil
         }
-        guard let path = folders.path(for: root) else { return true }
+        let paths = root == .materials ? folders.materialPaths : [folders.path(for: root)].compactMap { $0 }
+        guard !paths.isEmpty else { return true }
         let handler = Handler(folders, root: root, changed: changed)
         var context = FSEventStreamContext(
             version: 0, info: Unmanaged.passUnretained(handler).toOpaque(),
@@ -54,7 +55,7 @@ final class FolderWatch {
                         break
                     }
                 }
-            }, &context, [path] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
+            }, &context, paths as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
             0.65, FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagWatchRoot))
         }
         guard let created else { return false }
