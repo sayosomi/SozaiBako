@@ -163,9 +163,7 @@ extension Catalog {
                 guard !changed.isEmpty else { throw RegistrationError.unchanged }
                 affected = items.filter { changed.contains($0.id) }
             }
-            for item in affected where item.arrival?.notify == true {
-                if let entry = item.arrival { try deferIntake(entry); break }
-            }
+            try deferIntake(for: affected)
         }
         let registration = RegistrationReceipt(items: affected, group: group, revision: revision, created: created)
         return EditReceipt(changes: changes, registration: registration, posting: postingReceipts)

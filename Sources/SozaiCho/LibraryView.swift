@@ -726,9 +726,10 @@ struct LibraryView: View {
                 }
             }
             if let path = model.query.materialFolder {
+                let removed = !model.folders.materialPaths.contains(path)
                 Button { model.query.materialFolder = nil } label: {
                     HStack {
-                        Label(model.folders.displayName(for: path), systemImage: "folder")
+                        Label(model.folders.displayName(for: path) + (removed ? "（登録解除済み）" : ""), systemImage: "folder")
                         Image(systemName: "xmark.circle.fill")
                     }.lineLimit(1).foregroundStyle(colors.blue)
                 }.help(path + " の絞り込みを解除")

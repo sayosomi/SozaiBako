@@ -197,7 +197,8 @@ struct Inventory {
             errorHandler: { _, _ in failed = true; return false }
         ) else { return Self(state: .unreadable, files: []) }
 
-        let rules = source == .materials ? folders[material: root] : nil
+        // 同階層の共有・付属・移動前の検証では、一覧から除外した本体も保護する。
+        let rules = source == .materials && !shallow ? folders[material: root] : nil
         var found: [URL] = []
         var companions: [URL] = []
         do {

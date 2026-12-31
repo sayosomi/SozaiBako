@@ -12,7 +12,7 @@ public enum InboxFilter: String, Codable, Sendable {
     }
 }
 
-public struct Arrival: Equatable, Sendable {
+public struct Arrival: Hashable, Sendable {
     let folder: Int64
     let batch: String
     public let latest: Bool
@@ -70,6 +70,12 @@ extension Catalog {
                 item.arrival = index[location.path]?[item.id]
             }
             return item
+        }
+    }
+
+    public func deferIntake(for items: [Asset]) throws {
+        for entry in Set(items.compactMap(\.arrival)) where entry.notify {
+            try deferIntake(entry)
         }
     }
 

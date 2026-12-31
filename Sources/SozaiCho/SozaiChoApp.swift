@@ -1257,11 +1257,10 @@ final class LibraryModel: ObservableObject {
 
     func deferIntake() async {
         guard !busy, let catalog else { return }
-        let entries = Dictionary(grouping: batchItems, by: \.materialFolder).values.compactMap { $0.first?.arrival }
         busy = true
         defer { busy = false }
         do {
-            for entry in entries { try await catalog.deferIntake(entry) }
+            try await catalog.deferIntake(for: batchItems)
             busy = false
             await reload()
         } catch {
@@ -1302,7 +1301,6 @@ final class LibraryModel: ObservableObject {
             editMessage = nil
             editMessageIsFilenameTag = false
             folders = draft
-            if let path = query.materialFolder, !folders.materialPaths.contains(path) { query.materialFolder = nil }
             observe()
             revision += 1
             results = [:]

@@ -124,6 +124,8 @@ func materialLocationLifecycle() async throws {
     var form = Registration()
     form.fields[.note] = "新着"
     _ = try await db.registerBatch(form, items: arrivals)
+    let registered = try await db.scan(.materials).items.filter(InboxFilter.latest.matches)
+    #expect(registered.count == 2 && registered.allSatisfy { $0.arrival?.notify == false })
     let disconnected = tmp.root.appending(path: "offline")
     try FileManager.default.moveItem(at: dirB, to: disconnected)
     _ = try tmp.file("one/live.jpg")
@@ -163,11 +165,45 @@ func materialLocationGroupScope() async throws {
     _ = try await db.createMaterialGroup(members: initial.items.map(\.id), representative: cover.id)
     scope[material: path].exclusions = "cover.png"
     try await db.save(scope)
-    #expect(try await db.scan(.materials).materialGroups.first?.active.map(\.filename) == ["b.png"])
+    let filtered = try await db.scan(.materials)
+    let projection = MaterialGroupProjection(items: filtered.items, groups: filtered.materialGroups, query: LibraryQuery())
+    #expect(projection.rows.map(\.filename) == ["b.png"])
+    let claims = projection.claims(for: projection.rows)
+    try await db.setMaterialFavorites(projection.rows, value: true, materialGroupClaims: claims)
     scope.removeMaterial(path)
     try await db.save(scope)
     #expect(try await db.scan(.materials).materialGroups.first?.active.map(\.filename) == ["b.png"])
     try scope.addMaterials([root])
     try await db.save(scope)
-    #expect(try await db.scan(.materials).materialGroups.first?.representative?.id == cover.id)
+    await #expect(throws: MaterialGroupError.stale) { try await db.verifyMaterialGroupClaims(claims) }
+    let restored = try await db.scan(.materials)
+    #expect(restored.materialGroups.first?.representative?.id == cover.id)
+    #expect(restored.items.filter(\.favorite).map(\.filename) == ["b.png"])
+}
+
+@Test("対象外の未登録音声も作品共通ファイルと付属の共有確認では保護する")
+func materialLocationExcludedTrashSafety() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let db = try Catalog(locations: tmp.locations)
+    let video = try tmp.file("finished/item.mov")
+    let body = try tmp.file("mixed/sample.wav")
+    let text = try tmp.file("mixed/sample.txt")
+    let extra = try tmp.file("mixed/other.wav")
+    let root = body.deletingLastPathComponent()
+    var scope = LibraryFolders()
+    try scope.addMaterials([root])
+    scope[material: try actualPath(root)].extensions = "png"
+    try scope.choose(video.deletingLastPathComponent(), for: .works)
+    try await db.save(scope)
+    #expect(try await db.scan(.materials).items.isEmpty)
+    var info = WorkInfo(video: video)
+    let shared = try [text, extra].map { URL(fileURLWithPath: try actualPath($0)) }
+    info.related = shared
+    let work = try await db.saveWork(video: video, info: info)
+    let plan = try await db.prepareTrash([.work(work)])
+    #expect(!plan.canExecute)
+    #expect(Set(plan.sharing.filter(\.includesUnselected).map(\.file)) == Set(shared))
+    let nearby = TrashNeighborhood.read(shared[0], area: .materials, folders: scope)
+    #expect(try nearby?.members.contains(actualPath(body)) == true)
 }
