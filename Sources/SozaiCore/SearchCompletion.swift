@@ -51,7 +51,7 @@ public extension LibraryQuery {
         let options: [String]
         switch key {
         case "creditrequired": options = ["yes", "no"]
-        case "type": options = ["image", "audio", "video", "timeline", "other"]
+        case "type": options = ["image", "audio", "video", "timeline", "project", "other"]
         case "is": options = SearchState.allCases.filter { $0.available(in: library) }.map(\.rawValue)
         case "has":
             options = SearchPredicate.metadataPresence.filter {

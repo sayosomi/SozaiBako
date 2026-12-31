@@ -315,7 +315,7 @@ func materialGroupMigrationBackup() async throws {
     try connection.execute("DROP TABLE material_group_members; DROP TABLE material_groups; PRAGMA user_version=9;")
     let migrated = try Catalog(locations:tmp.locations)
     #expect(try await migrated.materialGroups().isEmpty)
-    #expect(try connection.query("PRAGMA user_version"){sqlite3_column_int($0,0)} == [11])
+    #expect(try connection.query("PRAGMA user_version"){sqlite3_column_int($0,0)} == [12])
     _ = try await migrated.createMaterialGroup(members:[a.id,b.id],representative:b.id,name:"グループ")
     let before = try await migrated.materialGroups()
     let backup = tmp.root.appending(path:"backup",directoryHint:.isDirectory)
