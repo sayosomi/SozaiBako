@@ -120,7 +120,7 @@ extension LibraryModel {
         return true
     }
 
-    func fileOpeningPlan(_ files: [URL], library: Library) -> FileOpeningPlan {
+    func fileOpeningPlan(_ files: [URL], library: Library, rows: [Int64] = []) -> FileOpeningPlan {
         // 管理先の走査が失敗したときは、古い台帳表示からその管理先のファイルを開かない。
         var unavailable = Set(files.filter { file in
             guard let root = folders.ownerRoot(of: file.path), root.library == library else { return false }
@@ -133,7 +133,9 @@ extension LibraryModel {
             let blocked = Set(materialProjection.groups.flatMap(\.members).filter(materialProjection.isUnavailable).map(\.file))
             unavailable.formUnion(files.filter { blocked.contains($0) })
         }
-        return FileOpeningPlan(files: files, unavailable: unavailable)
+        let group = rows.count == 1 && materialProjection?.collapsed[rows[0]] != nil
+            ? materialProjection?.headers[rows[0]] : nil
+        return FileOpeningPlan(files: files, unavailable: unavailable, collapsedGroup: group)
     }
 
     func detailFileMenu(_ item: Asset, file: URL, kind: DetailFileKind) -> FileMenuPresentation? {

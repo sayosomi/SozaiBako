@@ -225,12 +225,16 @@ extension Catalog {
                     candidates: relation.candidates, file: nil, needsReview: true, awaitingRestore: expected)
             }
             guard records[id] != relations else { continue }
-            let json = String(decoding: try JSONEncoder().encode(relations), as: UTF8.self)
-            _ = try db.query("""
-                INSERT INTO companions(asset,relations) VALUES(?,?)
-                ON CONFLICT(asset) DO UPDATE SET relations=excluded.relations
-                """, [String(id), json]) { _ in () }
+            try saveCompanionRecord(relations, id: id)
         }
+    }
+
+    func saveCompanionRecord(_ relations: [CompanionRelation], id: Int64) throws {
+        let json = String(decoding: try JSONEncoder().encode(relations), as: UTF8.self)
+        _ = try db.query("""
+            INSERT INTO companions(asset,relations) VALUES(?,?)
+            ON CONFLICT(asset) DO UPDATE SET relations=excluded.relations
+            """, [String(id), json]) { _ in () }
     }
 
     // パスに保存した関連判断を、局所的な照合や取り込みの事前検査からも使う。

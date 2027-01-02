@@ -267,3 +267,23 @@ func fileOpeningChangeDuringBatch() async throws {
     #expect(report.succeeded == 1 && report.failures.map(\.file) == [second])
     #expect(workspace.opened.map(\.file) == [first])
 }
+
+@MainActor
+@Test("Finder ではグループ全体だけをフォルダで示し、一部一致のときは素材で示す")
+func groupFolderFinder() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    _ = try tmp.file("materials/空/a.png")
+    _ = try tmp.file("materials/空/b.png")
+    let db = try Catalog(locations: tmp.locations)
+    var folders = LibraryFolders()
+    try folders.choose(tmp.root.appending(path: "materials"), for: .materials)
+    try await db.save(folders)
+    let group = try #require(try await db.scan(.materials).materialGroups.first)
+    let files = group.members.map(\.file)
+    let workspace = FakeFileOpeningWorkspace()
+    _ = await FileOpeningPlan(files: files, collapsedGroup: group).perform(.finder, using: workspace)
+    _ = await FileOpeningPlan(files: [files[0]], collapsedGroup: group).perform(.finder, using: workspace)
+    _ = await FileOpeningPlan(files: files).perform(.finder, using: workspace)
+    #expect(workspace.revealed == [[files[0].deletingLastPathComponent()], [files[0]], files])
+}

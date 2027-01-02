@@ -60,8 +60,8 @@ extension Catalog {
         return name
     }
 
-    private func validateNewMembers(_ ids: [Int64], existing: MaterialGroup? = nil,
-                                    records: [MaterialGroup]) throws {
+    func validateNewMembers(_ ids: [Int64], existing: MaterialGroup? = nil,
+                            records: [MaterialGroup]) throws {
         guard Set(ids).count == ids.count else { throw MaterialGroupError.invalid }
         let occupied = Set(records.filter { $0.id != existing?.id }.flatMap(\.members))
         guard occupied.isDisjoint(with: ids) else { throw MaterialGroupError.alreadyGrouped }
@@ -82,7 +82,7 @@ extension Catalog {
         if existing == nil { guard types.count == 1, ids.allSatisfy({ byID[$0] != nil }) else { throw MaterialGroupError.invalid } }
     }
 
-    private func storeGroup(_ group: MaterialGroup?, id: UUID) throws {
+    func storeGroup(_ group: MaterialGroup?, id: UUID) throws {
         _ = try db.query("DELETE FROM material_group_members WHERE group_id=?", [id.uuidString]) { _ in () }
         _ = try db.query("DELETE FROM material_groups WHERE id=?", [id.uuidString]) { _ in () }
         guard let group else { return }
@@ -93,6 +93,42 @@ extension Catalog {
         for (position, member) in group.members.enumerated() {
             _ = try db.query("INSERT INTO material_group_members(asset,group_id,position) VALUES(?,?,?)",
                              [String(member), id.uuidString, String(position)]) { _ in () }
+        }
+    }
+
+    /// Finder とアプリからの取り込みを同じ走査で扱う。直下の単品と、明示的に外した既存素材は巻き込まない。
+    func groupArrivals(_ arrivals: Set<Int64>, files: [Int64: URL], root: String) throws {
+        guard !arrivals.isEmpty else { return }
+        struct Bucket: Hashable {
+            let folder: URL
+            let type: MediaType
+        }
+        let buckets = Dictionary(grouping: files) { entry in
+            Bucket(folder: entry.value.deletingLastPathComponent(), type: MediaType(entry.value))
+        }
+        let groups = try materialGroups()
+        let owners = Dictionary(uniqueKeysWithValues: groups.flatMap { group in group.members.map { ($0, group) } })
+        for (bucket, entries) in buckets where bucket.folder.path != root && entries.count > 1 {
+            let new = entries.filter { arrivals.contains($0.key) && owners[$0.key] == nil }
+                .sorted { $0.value.lastPathComponent.localizedStandardCompare($1.value.lastPathComponent) == .orderedAscending }
+                .map(\.key)
+            guard !new.isEmpty else { continue }
+            let ids = entries.map(\.key)
+            let name = bucket.folder.lastPathComponent
+            let existing = ids.compactMap { owners[$0] }
+            if let group = existing.first {
+                guard group.name == name, existing.allSatisfy({ $0.id == group.id }),
+                      group.members.allSatisfy({ files[$0]?.deletingLastPathComponent() == bucket.folder }) else { continue }
+                try storeGroup(MaterialGroup(id: group.id, name: name, representative: group.representative,
+                                             members: group.members + new), id: group.id)
+            } else {
+                // Finder のコピー途中で先に1件だけ検出した場合も次の走査でまとめる。
+                let previous = ids.filter { !arrivals.contains($0) }
+                guard previous.count <= 1 else { continue }
+                let members = previous + new
+                let group = MaterialGroup(id: UUID(), name: name, representative: members[0], members: members)
+                try storeGroup(group, id: group.id)
+            }
         }
     }
 

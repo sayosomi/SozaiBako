@@ -477,7 +477,7 @@ extension Catalog {
 
         let completed = library == .materials ? Set(try rawVersions().compactMap { $0.drt?.path }) : []
         var current = Set<Int64>()
-        var perFolder = [String: Set<Int64>]()
+        var perFolder = [String: [Int64: URL]]()
         var bodies: [Int64: URL] = [:]
         var conflicts: [URL] = []
         var availableWorkFiles: [URL] = []
@@ -494,7 +494,7 @@ extension Catalog {
                 let id = try register(file, in: library, tagOperation: &tagOperation)
                 current.insert(id)
                 if library == .materials, let location = scope.location(of: file.path) {
-                    perFolder[location.path, default: []].insert(id)
+                    perFolder[location.path, default: [:]][id] = file
                 }
                 if policy?.acceptsBody(file) == true { bodies[id] = file }
             }
@@ -502,7 +502,9 @@ extension Catalog {
                 try updateCompanions(policy: policy, bodies: bodies, files: filtered.companions, edit: companionEdit, waiting: filtered.waiting)
             }
             for (root, state) in states where state == .ready {
-                try trackIntake(root: root, ids: perFolder[root] ?? [])
+                let materials = perFolder[root] ?? [:]
+                let arrivals = try trackIntake(root: root, ids: Set(materials.keys))
+                try groupArrivals(arrivals, files: materials, root: root)
             }
             try finishTrashReconciliation(filtered.restored)
             try Task.checkCancellation()

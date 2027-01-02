@@ -6,6 +6,74 @@ import SwiftUI
 @main
 @MainActor
 struct NativeDetailsNavigationCheck {
+    static func groupCards() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appending(path: "sozai-cards-" + UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let originals = root.appending(path: "images")
+        try fm.createDirectory(at: originals, withIntermediateDirectories: true)
+        for file in ["a.png", "b.png", "c.png"] {
+            try Data("sample".utf8).write(to: originals.appending(path: file))
+        }
+        let locations = StorageLocations(supportRoot: root.appending(path: "support"), cacheRoot: root.appending(path: "cache"))
+        let db = try Catalog(locations: locations)
+        var folders = LibraryFolders()
+        try folders.addMaterials([originals])
+        try await db.save(folders)
+        let model = LibraryModel(locations: locations)
+        defer { model.stopObserving() }
+        await model.open()
+        let members = Array(model.items.prefix(2)), single = model.items[2]
+        let session = MaterialGroupSession(create: members)
+        model.materialGroupSession = session
+        session.name = "山の四季"
+        await model.saveMaterialGroup(session)
+        let plan = session.folderPlan!
+        precondition(!fm.fileExists(atPath: plan.directory.path))
+        precondition(NSHostingView(rootView: MaterialGroupEditor(model: model, session: session)).fittingSize.width >= 460)
+        await model.confirmGroupFolder(session, plan: plan)
+        precondition(model.materialGroupSession == nil && model.visible.count == 2)
+        let group = model.materialProjection!.groups[0]
+        precondition(group.members.allSatisfy { $0.file.deletingLastPathComponent() == plan.directory })
+        let representative = group.representative!
+        func card(_ item: Asset, grid: Bool) -> AssetCard {
+            let drag = DragSource(identity: .init(library: .materials, asset: item.id, original: item.file,
+                compact: false, multiple: false), files: { [item.file] }, failure: {})
+            return AssetCard(item: item, active: false, grid: grid, compact: false, model: model,
+                colors: Palette(scheme: .light), drag: drag, activate: { preconditionFailure("unexpected selection") },
+                select: { preconditionFailure("unexpected preview") })
+        }
+        for grid in [false, true] {
+            let width: CGFloat = grid ? 140 : 326
+            let row = card(representative, grid: grid)
+            let host = NSHostingView(rootView: row.buttonStyle(.plain).frame(width: width))
+            let normal = NSHostingView(rootView: card(single, grid: grid).buttonStyle(.plain).frame(width: width))
+            precondition(row.title == "山の四季" && row.title != representative.rowTitle)
+            precondition(host.fittingSize.height == normal.fittingSize.height)
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            window.alphaValue = 0
+            window.orderFrontRegardless()
+            defer { window.orderOut(nil) }
+            host.layoutSubtreeIfNeeded()
+            precondition(host.hitTest(NSPoint(x: 20, y: 20)) is FileDragView)
+            let point = NSPoint(x: width - 22, y: grid ? 39 : host.bounds.midY)
+            for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                window.sendEvent(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 0, clickCount: 1, pressure: 1)!)
+                await Task.yield()
+            }
+            precondition(model.visible.count == 3 && model.materialProjection!.expanded.contains(group.record.id))
+            precondition(row.title == (grid ? representative.displayName : representative.rowTitle))
+            precondition(host.fittingSize.height == normal.fittingSize.height)
+            model.toggleMaterialGroup(group)
+            precondition(model.visible.count == 2)
+        }
+        print("PASS named group folder confirmation, regular card height, titles, row and grid disclosure clicks, drag regions")
+    }
+
     static func quickImageEditing() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "sozai-quick-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -189,6 +257,7 @@ struct NativeDetailsNavigationCheck {
         try await intakeAcrossLibraries()
         try await missingMaterials()
         try await quickImageEditing()
+        try await groupCards()
         // The ordinary application entry point is not linked; only a synthetic ledger and its own watched folder.
         let root = FileManager.default.temporaryDirectory.appending(path:"sozai-detail-model-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }

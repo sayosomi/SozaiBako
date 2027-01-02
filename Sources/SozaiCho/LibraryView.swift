@@ -581,7 +581,7 @@ struct LibraryView: View {
         guard !model.busy, model.applicationOpenSession == nil, model.trashSession == nil, model.restoreTrashSession == nil,
               let request = BodyFileContext(library: model.library, row: row, selection: model.selection,
                                             visible: model.visible, activeVersions: model.activeVersions, projection: model.materialProjection) else { return nil }
-        let opening = model.fileOpeningPlan(request.files, library: request.library)
+        let opening = model.fileOpeningPlan(request.files, library: request.library, rows: request.rowIDs)
         return FileMenuPresentation(title: request.title, actions: request.actions) { action in
             guard let targets = model.fileContextTargets(request),
                   model.adoptFileContextTargets(request, action: action) else {
@@ -862,8 +862,7 @@ struct LibraryView: View {
     @ViewBuilder
     private func takeCell(_ item: Asset, selected: Set<Int64>) -> some View {
         if MediaType(item.file) == .image {
-            if takeLayout == .grid { tile(item, active: selected.contains(item.id)) }
-            else { row(item, active: selected.contains(item.id)) }
+            assetCard(item, active: selected.contains(item.id), grid: takeLayout == .grid)
         } else {
             TakeTile(item: item, style: takeLayout, active: selected.contains(item.id),
                      multiple: model.selection.multiple, available: !model.originalUnavailable(item), colors: colors,
@@ -875,70 +874,11 @@ struct LibraryView: View {
         }
     }
 
-    @ViewBuilder
-    private func materialCell(_ item: Asset, active: Bool, grid: Bool) -> some View {
-        let projection = model.materialProjection
-        let membership = projection?.memberships[item.id]
-        VStack(alignment: .leading, spacing: 5) {
-            if let group = projection?.headers[item.id] {
-                HStack(spacing: 4) {
-                    Button { model.toggleMaterialGroup(group) } label: {
-                        Image(systemName: projection?.expanded.contains(group.record.id) == true ? "chevron.down" : "chevron.right")
-                    }.buttonStyle(.plain).disabled(group.active.count < 2 || model.busy)
-                        .accessibilityLabel(projection?.expanded.contains(group.record.id) == true ? "グループを折りたたむ" : "グループを展開")
-                    Text(group.title).font(.caption.bold()).lineLimit(1)
-                    Spacer(minLength: 0)
-                    Button { model.openMaterialGroup(group) } label: { Image(systemName: "ellipsis.circle") }
-                        .buttonStyle(.plain).disabled(model.busy).accessibilityLabel("素材グループを編集")
-                }
-                HStack(spacing: 4) {
-                    Text("\(projection?.matchedMembers(group) ?? 0)/\(group.active.count)件一致")
-                    if group.record.members.count != group.active.count {
-                        Text("復元待ち等 \(group.record.members.count - group.active.count)")
-                    }
-                }.font(.caption2).foregroundStyle(colors.secondary).lineLimit(2)
-                if let representative = group.representative {
-                    Text("代表: " + representative.file.lastPathComponent + (group.unavailable.contains(representative.id) ? " · 原本不在" : ""))
-                        .font(.caption2).lineLimit(1).help(representative.file.path)
-                }
-                if let batch = projection?.collapsed[item.id] {
-                    Text("ドラッグ1件・一括操作 \(batch.count)件").font(.caption2).foregroundStyle(colors.blue)
-                }
-            }
-            if let membership, projection?.collapsed[item.id] == nil {
-                HStack {
-                    Text(membership.title).foregroundStyle(colors.secondary).lineLimit(1)
-                    if membership.representative?.id == item.id { Text("代表").foregroundStyle(colors.blue) }
-                    if projection?.matching.contains(item.id) != true { Text("非一致").foregroundStyle(colors.secondary) }
-                    if membership.unavailable.contains(item.id) { Text("原本不在").foregroundStyle(colors.warning) }
-                }.font(.caption2)
-            }
-            if projection?.isUnavailable(item) == true {
-                Button { select(item) } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Label(item.rowTitle, systemImage: "exclamationmark.triangle").lineLimit(2)
-                        Text("原本不在・未接続").font(.caption).foregroundStyle(colors.warning)
-                        if model.selection.multiple { SelectionCheck(active: active, colors: colors) }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8).background(colors.surface, in: RoundedRectangle(cornerRadius: 8))
-                }.overlay { drag(item) }
-                    .contextMenu { bodyMenuRows(item) }
-            } else if grid { tile(item, active: active) }
-            else if MediaType(item.file) == .audio {
-                SoundRow(item: item, active: active, multiple: model.selection.multiple, colors: colors,
-                         preview: model.preview, revision: model.revision, drag: drag(item),
-                         activate: { activate(item) }, select: { select(item) })
-                    .contextMenu { bodyMenuRows(item) }
-            } else if MediaType(item.file) == .video {
-                VideoRow(item: item, active: active, multiple: model.selection.multiple, colors: colors,
-                         preview: model.preview, revision: model.revision, drag: drag(item),
-                         compact: panel.compact, activate: { activate(item) }, select: { select(item) })
-                    .contextMenu { bodyMenuRows(item) }
-            } else { row(item, active: active) }
-        }
-        .padding(membership == nil ? 0 : 4)
-        .background(membership == nil ? Color.clear : colors.raised.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
-        .id(item.id)
+    private func assetCard(_ item: Asset, active: Bool, grid: Bool) -> some View {
+        AssetCard(item: item, active: active, grid: grid, compact: panel.compact, model: model,
+                  colors: colors, drag: drag(item), activate: { activate(item) }, select: { select(item) })
+            .contextMenu { bodyMenuRows(item) }
+            .id(item.id)
     }
 
     private var collection: some View {
@@ -1121,7 +1061,7 @@ struct LibraryView: View {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: panel.compact ? 92 : 140), spacing: 12)], spacing: 14) {
                                 ForEach(items) { item in
                                     if chosenIDs.contains(item.id), !groupImages.isEmpty {
-                                        materialCell(item, active: true, grid: true)
+                                        assetCard(item, active: true, grid: true)
                                             .modifier(GroupImageAction(compact: panel.compact) {
                                                 Task {
                                                     if await model.groupImages(groupImages, representative: item.id) {
@@ -1132,7 +1072,7 @@ struct LibraryView: View {
                                             })
                                             .disabled(model.busy)
                                     } else {
-                                        materialCell(item, active: chosenIDs.contains(item.id), grid: true)
+                                        assetCard(item, active: chosenIDs.contains(item.id), grid: true)
                                     }
                                 }
                             }
@@ -1142,7 +1082,7 @@ struct LibraryView: View {
                         } else {
                             LazyVStack(spacing: 7) {
                                 ForEach(items) { item in
-                                    materialCell(item, active: chosenIDs.contains(item.id), grid: false)
+                                    assetCard(item, active: chosenIDs.contains(item.id), grid: false)
                                 }
                             }
                             .scrollTargetLayout()
@@ -1202,77 +1142,6 @@ struct LibraryView: View {
         case .unreadable: return "読み取りに失敗しました。台帳の記録を表示しています。"
         default: return nil
         }
-    }
-
-    private func tile(_ item: Asset, active: Bool) -> some View {
-        Button { activate(item) } label: {
-            VStack(spacing: 6) {
-                Group {
-                    if model.originalUnavailable(item) {
-                        colors.raised.overlay { Text("原本不在").foregroundStyle(colors.secondary) }
-                    } else {
-                        Picture(file: item.file, colors: colors, requireCanonical: item.library == .footage).id(model.revision)
-                    }
-                }
-                    .aspectRatio(1, contentMode: .fit)
-                    .overlay(RoundedRectangle(cornerRadius: 9)
-                        .strokeBorder(active ? colors.accent : colors.border, lineWidth: active ? 2 : 1))
-                    .overlay(alignment: .topTrailing) {
-                        if model.selection.multiple {
-                            SelectionCheck(active: active, colors: colors).padding(7)
-                        } else if active {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(colors.accent)
-                                .background(colors.base, in: Circle()).padding(7)
-                        }
-                    }
-                HStack(spacing: 4) {
-                    if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
-                    Text(item.displayName).lineLimit(1).truncationMode(.middle)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .accessibilityAddTraits(active ? .isSelected : [])
-        .help(item.file.lastPathComponent)
-        .overlay { drag(item) }
-        .contextMenu { bodyMenuRows(item) }
-    }
-
-    private func row(_ item: Asset, active: Bool) -> some View {
-        let type = MediaType(item.file)
-        return Button { activate(item) } label: {
-            HStack(spacing: 11) {
-                if type == .image {
-                    Group {
-                        if model.originalUnavailable(item) { Image(systemName: "photo").foregroundStyle(colors.secondary) }
-                        else { Picture(file: item.file, colors: colors, requireCanonical: item.library == .footage).id(model.revision) }
-                    }.frame(width: 40, height: 40)
-                } else {
-                    Image(systemName: type.icon).font(.title3)
-                        .frame(width: 40, height: 40).foregroundStyle(type.tint(colors))
-                        .background(colors.raised, in: RoundedRectangle(cornerRadius: 8))
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(item.rowTitle).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                    if type == .project, let source = item.audioProjects.first {
-                        Text(source.label).font(.caption).foregroundStyle(colors.secondary).lineLimit(1)
-                    } else {
-                        Text(item.library == .footage && type == .image ? "写真" : type.name).font(.caption).foregroundStyle(colors.secondary)
-                    }
-                }
-                Spacer()
-                if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
-                if model.selection.multiple { SelectionCheck(active: active, colors: colors) }
-                else if active { Image(systemName: "checkmark.circle.fill").foregroundStyle(colors.accent) }
-            }
-            .padding(10).background(colors.surface, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? colors.accent : colors.border,
-                                                                      lineWidth: active ? 2 : 1))
-            .contentShape(Rectangle())
-        }
-        .accessibilityAddTraits(active ? .isSelected : [])
-        .overlay { drag(item) }
-        .contextMenu { bodyMenuRows(item) }
     }
 
     private func openAppearance(_ link: AppearanceInWork) {

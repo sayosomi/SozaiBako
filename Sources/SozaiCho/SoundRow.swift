@@ -20,6 +20,7 @@ private final class WaveState: ObservableObject {
 
 struct SoundRow: View {
     let item: Asset
+    let title: String
     let active: Bool
     let multiple: Bool
     let colors: Palette
@@ -38,7 +39,7 @@ struct SoundRow: View {
             if multiple {
                 Button(action: activate) {
                     SelectionCheck(active: active, colors: colors).frame(width: 34, height: 34)
-                }.accessibilityLabel((active ? "選択を外す " : "選択する ") + item.rowTitle)
+                }.accessibilityLabel((active ? "選択を外す " : "選択する ") + title)
             } else {
                 Button {
                     select()
@@ -50,15 +51,15 @@ struct SoundRow: View {
                         .background(playing ? colors.blue : colors.blue.opacity(0.13), in: Circle())
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel((playing ? "一時停止 " : "試聴 ") + item.file.lastPathComponent)
+                .accessibilityLabel((playing ? "一時停止 " : "試聴 ") + title)
             }
             Button(action: activate) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
-                        Text(item.rowTitle).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                        Text(title).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                         ForEach(item.companions.filter { $0.file != nil }, id: \.role) { part in
-                            Text(part.role.label).font(.caption2.bold())
+                            Text(part.role.label).font(.caption2.bold()).fixedSize()
                                 .padding(.horizontal, 4).padding(.vertical, 2)
                                 .background(colors.base, in: RoundedRectangle(cornerRadius: 3))
                                 .foregroundStyle(colors.secondary)
@@ -84,15 +85,13 @@ struct SoundRow: View {
                             .font(.caption).foregroundStyle(colors.secondary)
                     }
                 }
+                .lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: 45, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .accessibilityAddTraits(active ? .isSelected : [])
             .overlay { drag }
         }
-        .padding(10).background(colors.surface, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? colors.accent : colors.border,
-                                                                  lineWidth: active ? 2 : 1))
         .task(id: revision) { await state.load(item.file) }
     }
 

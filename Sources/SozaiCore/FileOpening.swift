@@ -58,11 +58,19 @@ public struct FileOpeningPlan: Sendable {
         var current: Bool { identity != nil && OpeningIdentity(file) == identity }
     }
     private let entries: [Entry]
+    private let finderFolder: URL?
     public var files: [URL] { entries.map(\.file) }
 
-    public init(files: [URL], unavailable: Set<URL> = []) {
+    public init(files: [URL], unavailable: Set<URL> = [], collapsedGroup: MaterialGroupSnapshot? = nil) {
         var paths = Set<String>()
         entries = files.filter { paths.insert($0.path).inserted }.map { Entry(file: $0, identity: unavailable.contains($0) ? nil : OpeningIdentity($0)) }
+        // 組全体を表示するときだけ、Finder で実際のフォルダを選択する。
+        if let group = collapsedGroup, let folder = files.first?.deletingLastPathComponent(),
+           group.record.name == folder.lastPathComponent, group.record.members.count == entries.count,
+           Set(group.members.map(\.file)) == Set(files),
+           group.members.allSatisfy({ $0.file.deletingLastPathComponent() == folder && $0.materialFolder != folder.path }) {
+            finderFolder = folder
+        } else { finderFolder = nil }
     }
 
     public var unavailable: [URL] { entries.filter { !$0.current }.map(\.file) }
@@ -85,7 +93,8 @@ public struct FileOpeningPlan: Sendable {
         let unavailable = "原本が未接続・欠落、または変更されています。再読み込みしてください。"
         if mode == .finder {
             let readable = entries.filter(\.current).map(\.file)
-            if !readable.isEmpty { workspace.reveal(readable) }
+            if let finderFolder, readable.count == entries.count { workspace.reveal([finderFolder]) }
+            else if !readable.isEmpty { workspace.reveal(readable) }
             let paths = Set(readable.map(\.path))
             return FileOpeningReport(results: entries.map { FileOpeningResult(file: $0.file, error: paths.contains($0.file.path) ? nil : unavailable) })
         }

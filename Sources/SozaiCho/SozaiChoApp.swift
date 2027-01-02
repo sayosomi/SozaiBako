@@ -734,11 +734,16 @@ final class LibraryModel: ObservableObject {
         return true
     }
 
-    func saveMaterialGroup(_ session: MaterialGroupSession, dissolve: Bool = false) async {
-        guard materialGroupSession === session, !busy, !session.saving, let catalog else { return }
+    func saveMaterialGroup(_ session: MaterialGroupSession, dissolve: Bool = false, listOnly: Bool = false) async {
+        guard materialGroupSession === session, session.folderPlan == nil, !busy, !session.saving, let catalog else { return }
         busy = true; session.saving = true
+        session.error = nil
         defer { busy = false; session.saving = false }
         do {
+            if !dissolve && !listOnly && session.needsFolder {
+                session.folderPlan = try await session.prepareFolder(using: catalog)
+                return
+            }
             let receipt: EditReceipt?
             switch session.mode {
             case .create:
@@ -761,12 +766,42 @@ final class LibraryModel: ObservableObject {
             }
             materialGroupSession = nil
             await finishMaterialGroupMutation(receipt, label: "素材グループを変更")
+        } catch let error as GroupFolderError {
+            session.error = error.localizedDescription
         } catch MaterialGroupError.alreadyGrouped {
             session.error = "既存のグループに所属する素材があります。先にその所属を解除してください。"
         } catch MaterialGroupError.mixedKinds {
             session.error = "異なる素材種別は同じグループにできません。"
         } catch {
             session.error = "素材グループが変わったか、対象を確認できません。キャンセルして選び直してください。"
+        }
+    }
+
+    func confirmGroupFolder(_ session: MaterialGroupSession, plan: MaterialGroupFolderPlan) async {
+        guard materialGroupSession === session, session.folderPlan == plan, !busy, !session.saving,
+              library == .materials, let catalog else { return }
+        busy = true; session.saving = true
+        defer { busy = false; session.saving = false }
+        do {
+            let remaining = try await catalog.moveToGroupFolder(plan)
+            materialGroupSession = nil
+            // この組の移動前の編集は、そのままでは取り消せない。ほかの素材情報の履歴は保つ。
+            if undoStack.last?.receipt.changesGroup(plan.group.id) == true { editMessage = nil }
+            undoStack.removeAll { $0.receipt.changesGroup(plan.group.id) }
+            selection.selectGroup([])
+            preview.stop()
+            // 再走査に失敗しても移動前のパスをドラッグやファイル操作に使わせない。
+            results[.materials] = nil
+            busy = false
+            await reload()
+            intakeNotice = remaining.isEmpty
+                ? "「\(plan.group.name)」に \(plan.sources.count) ファイルを移動しました"
+                : "移動先に保存しました。元の場所にも残ったファイルを確認してください。 " +
+                    remaining.map(\.lastPathComponent).joined(separator: "、")
+        } catch {
+            session.folderPlan = nil
+            session.error = (error as? GroupFolderError)?.localizedDescription
+                ?? "移動できませんでした。元のファイルを残しました。空き容量やアクセス権を確認してください。"
         }
     }
 

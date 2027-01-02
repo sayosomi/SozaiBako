@@ -22,7 +22,7 @@ public struct Arrival: Hashable, Sendable {
 extension Catalog {
     // 素材の正常な走査と同じトランザクションで基準を更新する。
     // 作品の逆引きで先に台帳に載った素材も、ここで初めて見つけたら新着。
-    func trackIntake(root: String, ids: Set<Int64>) throws {
+    func trackIntake(root: String, ids: Set<Int64>) throws -> Set<Int64> {
         let known = try db.query("SELECT id FROM inbox_roots WHERE path=?", [root]) { sqlite3_column_int64($0, 0) }
         let folder: Int64
         if let id = known.first {
@@ -37,7 +37,7 @@ extension Catalog {
         let key = String(folder)
         let previous = try db.query("SELECT asset FROM inbox WHERE folder=?", [key]) { sqlite3_column_int64($0, 0) }
         let arrivals = ids.subtracting(previous)
-        guard !arrivals.isEmpty else { return }
+        guard !arrivals.isEmpty else { return [] }
         let batch = known.isEmpty ? "" : UUID().uuidString
         for id in arrivals {
             try Task.checkCancellation()
@@ -48,6 +48,7 @@ extension Catalog {
         if !batch.isEmpty {
             _ = try db.query("UPDATE inbox_roots SET latest=?, notify=1 WHERE id=?", [batch, key]) { _ in () }
         }
+        return arrivals
     }
 
     func withIntake(_ items: [Asset], folders: LibraryFolders) throws -> [Asset] {

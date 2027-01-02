@@ -27,6 +27,7 @@ struct PlaybackSurface: NSViewRepresentable {
 final class PosterState: ObservableObject {
     @Published var poster: VideoPoster?
     @Published var failed = false
+    @Published var narrow = false
 
     func load(_ file: URL, sample: Int? = nil) async {
         if sample == nil { poster = nil }
@@ -42,6 +43,7 @@ final class PosterState: ObservableObject {
 
 struct VideoRow: View {
     let item: Asset
+    let title: String
     let active: Bool
     let multiple: Bool
     let colors: Palette
@@ -68,15 +70,15 @@ struct VideoRow: View {
             if showing {
                 if compact {
                     Button(action: activate) { playbackSurface }
-                        .accessibilityLabel(item.rowTitle + " を再生・一時停止")
+                        .accessibilityLabel(title + " を再生・一時停止")
                         .overlay { drag }
                 } else { playbackSurface }
             }
             HStack(spacing: 10) {
                 Button(action: activate) {
                     HStack(spacing: 12) {
-                        if !showing {
-                            colors.raised.frame(width: 94, height: 56)
+                        if !showing && !state.narrow {
+                            colors.raised.frame(minWidth: 28, idealWidth: 94, maxWidth: 94).frame(height: 56)
                                 .overlay {
                                     if let poster = state.poster {
                                         Image(decorative: poster.image, scale: 1).resizable().scaledToFit()
@@ -91,7 +93,7 @@ struct VideoRow: View {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 4) {
                                 if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
-                                Text(item.rowTitle).fontWeight(.medium)
+                                Text(title).fontWeight(.medium)
                                     .lineLimit(1).truncationMode(.middle)
                             }
                             if preview.failed == item.file {
@@ -103,7 +105,7 @@ struct VideoRow: View {
                             } else if state.failed {
                                 Text("画像を取得できません").foregroundStyle(colors.secondary).font(.caption)
                             }
-                        }
+                        }.lineLimit(1)
                         Spacer(minLength: 0)
                     }.contentShape(Rectangle())
                 }
@@ -112,7 +114,7 @@ struct VideoRow: View {
                 if multiple {
                     Button(action: activate) {
                         SelectionCheck(active: active, colors: colors).frame(width: 34, height: 34)
-                    }.accessibilityLabel((active ? "選択を外す " : "選択する ") + item.rowTitle)
+                    }.accessibilityLabel((active ? "選択を外す " : "選択する ") + title)
                 } else {
                     Button {
                         select()
@@ -123,13 +125,12 @@ struct VideoRow: View {
                             .background(colors.purple.opacity(0.15), in: Circle())
                             .contentShape(Rectangle())
                     }
-                    .accessibilityLabel((playing ? "一時停止 " : "再生 ") + item.file.lastPathComponent)
+                    .accessibilityLabel((playing ? "一時停止 " : "再生 ") + title)
                 }
             }
+            .frame(minHeight: showing ? nil : 56)
+            .onGeometryChange(for: Bool.self) { $0.size.width < 185 } action: { state.narrow = $0 }
         }
-        .padding(10).background(colors.surface, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? colors.accent : colors.border,
-                                                                  lineWidth: active ? 2 : 1))
         .task(id: revision) { await state.load(item.file) }
     }
 }

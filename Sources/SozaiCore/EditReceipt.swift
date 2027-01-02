@@ -20,6 +20,9 @@ public struct EditReceipt: Sendable {
     var filenameTagPlan: FilenameTagPreview? = nil
     public var isFilenameTagEdit: Bool { filenameTagPlan != nil }
     public var changesMaterialGroups: Bool { !materialGroups.isEmpty }
+    public func changesGroup(_ id: UUID) -> Bool {
+        materialGroups.contains { $0.before?.id == id || $0.after?.id == id }
+    }
     public var count: Int { registration?.items.count ?? Set(changes.map { $0.asset.id } + posting.map(\.asset) + materialGroups.flatMap { ($0.before?.members ?? []) + ($0.after?.members ?? []) }).count }
 }
 
