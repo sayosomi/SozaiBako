@@ -55,23 +55,27 @@ struct SoundRow: View {
             }
             Button(action: activate) {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack {
+                    HStack(spacing: 4) {
                         if item.favorite { Image(systemName: "star.fill").foregroundStyle(colors.accent) }
                         Text(title).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                        ForEach(item.companions.filter { $0.file != nil }, id: \.role) { part in
-                            Text(part.role.label).font(.caption2.bold()).fixedSize()
-                                .padding(.horizontal, 4).padding(.vertical, 2)
-                                .background(colors.base, in: RoundedRectangle(cornerRadius: 3))
-                                .foregroundStyle(colors.secondary)
-                        }
-                        Spacer(minLength: 4)
-                        if let wave = state.wave {
-                            let time = MediaTime.label(wave.duration)
-                            let current = MediaTime.label(position, precisionFor: wave.duration)
-                            Text(active ? current + " / " + time : time)
-                                .font(.caption).monospacedDigit().foregroundStyle(colors.secondary).fixedSize()
+                            .frame(minWidth: 52, alignment: .leading).help(title)
+                        // 狭い一覧でも名前を残し、付属ラベルと時間は収まる範囲で表示する。
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) {
+                                ForEach(item.companions.filter { $0.file != nil }, id: \.role) { part in
+                                    Text(part.role.label).font(.caption2.bold()).fixedSize()
+                                        .padding(.horizontal, 4).padding(.vertical, 2)
+                                        .background(colors.base, in: RoundedRectangle(cornerRadius: 3))
+                                        .foregroundStyle(colors.secondary)
+                                }
+                                Spacer(minLength: 0)
+                                durationLabel
+                            }
+                            HStack(spacing: 0) { Spacer(minLength: 0); durationLabel }
+                            Spacer(minLength: 0)
                         }
                     }
+                    .frame(minHeight: 17)
                     if let excerpt = item.speech.excerpt {
                         Text(excerpt).font(.caption).foregroundStyle(colors.text)
                             .lineLimit(1).truncationMode(.tail)
@@ -93,6 +97,16 @@ struct SoundRow: View {
             .overlay { drag }
         }
         .task(id: revision) { await state.load(item.file) }
+    }
+
+    @ViewBuilder
+    private var durationLabel: some View {
+        if let wave = state.wave {
+            let time = MediaTime.label(wave.duration)
+            let current = MediaTime.label(position, precisionFor: wave.duration)
+            Text(active ? current + " / " + time : time)
+                .font(.caption).monospacedDigit().foregroundStyle(colors.secondary).fixedSize()
+        }
     }
 
     private func graph(_ wave: Waveform) -> some View {

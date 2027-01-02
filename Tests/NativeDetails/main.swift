@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import ImageIO
 import SozaiCore
 import SwiftUI
@@ -6,6 +7,64 @@ import SwiftUI
 @main
 @MainActor
 struct NativeDetailsNavigationCheck {
+    static func groupUndo() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appending(path: "sozai-history-" + UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let originals = root.appending(path: "images")
+        try fm.createDirectory(at: originals, withIntermediateDirectories: true)
+        let locations = StorageLocations(supportRoot: root.appending(path: "support"), cacheRoot: root.appending(path: "cache"))
+        let db = try Catalog(locations: locations)
+        var folders = LibraryFolders()
+        try folders.addMaterials([originals])
+        try await db.save(folders)
+        _ = try await db.scan(.materials)
+        for file in ["first.png", "second.png", "independent.png"] {
+            try Data("sample".utf8).write(to: originals.appending(path: file))
+        }
+        let model = LibraryModel(locations: locations)
+        defer { model.stopObserving() }
+        await model.open()
+        model.stopObserving()
+        let first = model.items.first { $0.file.lastPathComponent == "first.png" }!
+        let second = model.items.first { $0.file.lastPathComponent == "second.png" }!
+        let single = model.items.first { $0.file.lastPathComponent == "independent.png" }!
+        var edit = TagEdit()
+        edit.addTags(["手入力"])
+        model.remember(try await db.applyTags(edit, to: [single])!, "残す")
+        model.remember(try await db.applyTags(edit, to: [first])!, "後の一括変更に依存")
+        var registration = Registration()
+        registration.fields[.note] = "メモ"
+        model.remember(try await db.registerBatch(registration, items: [second]), "まとめて入力")
+        _ = try await db.saveFilenameTagRules([FilenameTagRule(pattern: "first", tags: ["自動"])], replacing: .empty)
+        model.remember(try await db.applyFilenameTags(db.previewFilenameTags())!, "自動タグ")
+        model.remember(try await db.createMaterialGroup(members: [first.id, single.id], representative: first.id), "旧組")
+        let old = try await db.materialGroups()[0]
+        model.remember(try await db.editMaterialGroup(old, dissolve: true)!, "旧組を解除")
+        await model.reload()
+        precondition(model.undoStack.count == 6)
+        let session = MaterialGroupSession(create: model.items.filter { $0.id != single.id })
+        model.materialGroupSession = session
+        session.name = "春"
+        await model.saveMaterialGroup(session)
+        let plan = session.folderPlan!
+        await model.confirmGroupFolder(session, plan: plan)
+        precondition(model.undoStack.map(\.label) == ["残す"])
+        let group = model.materialProjection!.groups[0]
+        let rep = group.members.first { $0.id != group.record.representative }!
+        model.remember(try await db.editMaterialGroup(group.record, representative: rep.id)!, "代表変更")
+        await model.reload()
+        model.selection.selectGroup([rep, single])
+        precondition(model.chosen.count == 3 && model.undoStack.count == 2)
+        try Data("new".utf8).write(to: plan.directory.appending(path: "added.png"))
+        await model.reload()
+        precondition(model.materialProjection!.groups[0].members.count == 3)
+        precondition(model.chosen.map(\.id) == [single.id] && model.undoStack.map(\.label) == ["残す"])
+        await model.undoEdit()
+        precondition(model.undoStack.isEmpty && model.items.first { $0.id == single.id }?.tags == "")
+        print("PASS folder move and automatic additions keep independent undo and selection only")
+    }
+
     static func groupCards() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appending(path: "sozai-cards-" + UUID().uuidString)
@@ -36,10 +95,10 @@ struct NativeDetailsNavigationCheck {
         let group = model.materialProjection!.groups[0]
         precondition(group.members.allSatisfy { $0.file.deletingLastPathComponent() == plan.directory })
         let representative = group.representative!
-        func card(_ item: Asset, grid: Bool) -> AssetCard {
+        func card(_ item: Asset, grid: Bool, active: Bool = false) -> AssetCard {
             let drag = DragSource(identity: .init(library: .materials, asset: item.id, original: item.file,
                 compact: false, multiple: false), files: { [item.file] }, failure: {})
-            return AssetCard(item: item, active: false, grid: grid, compact: false, model: model,
+            return AssetCard(item: item, active: active, grid: grid, compact: false, model: model,
                 colors: Palette(scheme: .light), drag: drag, activate: { preconditionFailure("unexpected selection") },
                 select: { preconditionFailure("unexpected preview") })
         }
@@ -72,6 +131,51 @@ struct NativeDetailsNavigationCheck {
             precondition(model.visible.count == 2)
         }
         print("PASS named group folder confirmation, regular card height, titles, row and grid disclosure clicks, drag regions")
+        model.stopObserving()
+        let sounds = originals.appending(path: "音声グループ")
+        try fm.createDirectory(at: sounds, withIntermediateDirectories: true)
+        for file in [sounds.appending(path: "a"), sounds.appending(path: "b"), originals.appending(path: "single")] {
+            let format = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
+            let silence = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16000)!
+            silence.frameLength = 16000
+            silence.floatChannelData![0].update(repeating: 0, count: 16000)
+            let audio = try AVAudioFile(forWriting: file.appendingPathExtension("wav"), settings: format.settings)
+            try audio.write(from: silence)
+            try Data("音声".utf8).write(to: file.appendingPathExtension("txt"))
+            try Data("0 1 a".utf8).write(to: file.appendingPathExtension("lab"))
+        }
+        let clips = try await db.scan(.materials).items.filter { $0.file.pathExtension == "wav" }
+        for clip in clips { _ = try await db.toggleFavorite(id: clip.id) }
+        await model.reload()
+        let voice = model.materialProjection!.groups.first { $0.title == "音声グループ" }!.representative!
+        let ordinary = model.items.first { $0.file.lastPathComponent == "single.wav" }!
+        precondition(voice.favorite && voice.companions.compactMap(\.file).count == 2)
+        let sound = card(voice, grid: false, active: true)
+        let audioHost = NSHostingView(rootView: sound.buttonStyle(.plain).frame(width: 238))
+        let compare = NSHostingView(rootView: card(ordinary, grid: false, active: true).buttonStyle(.plain).frame(width: 238))
+        _ = try await WaveformReader.shared.load(voice.file)
+        _ = try await WaveformReader.shared.load(ordinary.file)
+        let windows = [audioHost, compare].map { host in
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            window.alphaValue = 0
+            window.orderFrontRegardless()
+            return window
+        }
+        defer { windows.forEach { $0.orderOut(nil) } }
+        // 両方の波形を読み込み、同じ状態の行を比較する。
+        for _ in 0..<100 {
+            for host in [audioHost, compare] { host.layoutSubtreeIfNeeded() }
+            if [audioHost, compare].allSatisfy({ $0.fittingSize.height >= 78 }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        precondition(sound.title == "音声グループ")
+        precondition(audioHost.fittingSize.height == compare.fittingSize.height, "\(audioHost.fittingSize) / \(compare.fittingSize)")
+        let drag = audioHost.hitTest(NSPoint(x: 84, y: audioHost.bounds.midY)) as? FileDragView
+        precondition(drag != nil && drag!.bounds.width >= 72)
+        precondition(!(audioHost.hitTest(NSPoint(x: 216, y: audioHost.bounds.midY)) is FileDragView))
+        print("PASS narrow selected audio group with favorite, waveform, TXT and LAB")
     }
 
     static func quickImageEditing() async throws {
@@ -258,6 +362,7 @@ struct NativeDetailsNavigationCheck {
         try await missingMaterials()
         try await quickImageEditing()
         try await groupCards()
+        try await groupUndo()
         // The ordinary application entry point is not linked; only a synthetic ledger and its own watched folder.
         let root = FileManager.default.temporaryDirectory.appending(path:"sozai-detail-model-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }

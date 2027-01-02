@@ -20,10 +20,49 @@ public struct EditReceipt: Sendable {
     var filenameTagPlan: FilenameTagPreview? = nil
     public var isFilenameTagEdit: Bool { filenameTagPlan != nil }
     public var changesMaterialGroups: Bool { !materialGroups.isEmpty }
-    public func changesGroup(_ id: UUID) -> Bool {
-        materialGroups.contains { $0.before?.id == id || $0.after?.id == id }
-    }
     public var count: Int { registration?.items.count ?? Set(changes.map { $0.asset.id } + posting.map(\.asset) + materialGroups.flatMap { ($0.before?.members ?? []) + ($0.after?.members ?? []) }).count }
+
+    /// 自動追加・移動は取り消せない。新しい履歴から順に戻した場合の所属で、復元できる操作だけを残す。
+    public static func invalidatedByGrouping(_ history: [Self], groups: [MaterialGroup],
+                                             move: MaterialGroupFolderPlan? = nil) -> IndexSet {
+        var records = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0) })
+        if let move { records[move.group.id] = move.group }
+        var owners = [Int64: UUID]()
+        for group in records.values {
+            for member in group.members { owners[member] = group.id }
+        }
+        let moved = Set(move?.sources ?? [])
+        var invalid = IndexSet()
+        var fields = [Int64: Set<AssetField>]()
+        var postings = Set<Int64>()
+        var sets = Set<String>()
+        for index in history.indices.reversed() {
+            let receipt = history[index]
+            if !moved.isEmpty && (receipt.registration?.items.contains { moved.contains($0.file) } == true
+                || receipt.filenameTagPlan?.entries.contains { moved.contains($0.file) } == true
+                || receipt.changes.contains { fields[$0.asset.id]?.isDisjoint(with: $0.fields.keys) == false }
+                || receipt.posting.contains { postings.contains($0.asset) }
+                || receipt.registration.map { $0.created && $0.group.map(sets.contains) == true } == true) {
+                // 一括操作は分割できない。残る変更と同じ項目を前提にした古い操作も除く。
+                invalid.insert(index)
+                for change in receipt.changes { fields[change.asset.id, default: []].formUnion(change.fields.keys) }
+                postings.formUnion(receipt.posting.map(\.asset))
+                if let group = receipt.registration?.group { sets.insert(group) }
+                continue
+            }
+            for edit in receipt.materialGroups {
+                guard let id = edit.before?.id ?? edit.after?.id, id != move?.group.id, records[id] == edit.after,
+                      edit.before?.members.contains(where: { owners[$0] != nil && owners[$0] != id }) != true else {
+                    invalid.insert(index)
+                    continue
+                }
+                for member in edit.after?.members ?? [] { owners[member] = nil }
+                for member in edit.before?.members ?? [] { owners[member] = id }
+                records[id] = edit.before
+            }
+        }
+        return invalid
+    }
 }
 
 extension Catalog {

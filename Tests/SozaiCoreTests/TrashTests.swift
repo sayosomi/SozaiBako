@@ -137,6 +137,11 @@ func trashComposedAudio() async throws {
     #expect(try await db.assets(in: .materials).count == 2)
     #expect(try await db.trashMarkers().isEmpty)
     #expect(try await db.prepareTrash(request).canExecute)
+    let group = try await db.prepareGroupFolder(restored, representative: selected.id, name: "グループ")
+    #expect(try await db.moveToGroupFolder(group).isEmpty)
+    let grouped = try await db.scan(.materials)
+    #expect(grouped.items.count == 2 && grouped.materialGroups.first?.record == group.group)
+    #expect(try await db.prepareTrash(request).canExecute)
 }
 
 private enum TrashChange: CaseIterable, Sendable { case newCompanion, replace, missing, link, parent, parentLink, disconnect, scope, choice }

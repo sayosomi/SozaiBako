@@ -164,7 +164,8 @@ extension Catalog {
         let fd = open(file.file.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { return false }
         defer { close(fd) }
-        let name = file.file.lastPathComponent
+        // exFAT の unlinkat にはディスク上の濁点の表記が必要。照合にも同じ名前を渡す。
+        let name = (file.file.catalogFilePath as NSString).lastPathComponent
         var parent = stat(), value = stat()
         guard file.matchesCurrent(requireWritableParent: true),
               fstat(fd, &parent) == 0, (try? file.currentParent()) == TrashObjectIdentity(parent),

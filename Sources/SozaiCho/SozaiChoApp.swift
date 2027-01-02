@@ -57,6 +57,10 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var results: [Library: ScanResult] = [:] {
         didSet {
+            if let groups = results[.materials]?.materialGroups, undoStack.contains(where: { $0.receipt.changesMaterialGroups }),
+               groups.map(\.record) != oldValue[.materials]?.materialGroups.map(\.record) {
+                reconcileGroupHistory(groups.map(\.record))
+            }
             let materials = results[.materials]?.items ?? []
             arrivals = materials.filter(InboxFilter.latest.matches)
             materialCounts = materials.reduce(into: [:]) { counts, item in
@@ -470,6 +474,13 @@ final class LibraryModel: ObservableObject {
         editMessage = label
     }
 
+    private func reconcileGroupHistory(_ groups: [MaterialGroup], move: MaterialGroupFolderPlan? = nil) {
+        let invalid = EditReceipt.invalidatedByGrouping(undoStack.map(\.receipt), groups: groups, move: move)
+        guard !invalid.isEmpty else { return }
+        if invalid.contains(undoStack.count - 1) { editMessage = nil }
+        undoStack.remove(atOffsets: invalid)
+    }
+
     var hasTagsToRepeat: Bool {
         guard !repeated.adding.isEmpty else { return false }
         return chosen.contains { asset in
@@ -605,10 +616,11 @@ final class LibraryModel: ObservableObject {
             if let previous {
                 var changed = false
                 let remapped = priorRows.compactMap { old -> Asset? in
-                    let oldGroup = previous.collapsed[old.id] != nil ? previous.memberships[old.id]?.record.id : nil
-                    if let identity = oldGroup {
-                        guard let new = projection.headers.first(where: { $0.value.record.id == identity &&
-                            !projection.expanded.contains(identity) })?.key else { changed = true; return nil }
+                    if previous.collapsed[old.id] != nil, let group = previous.memberships[old.id]?.record {
+                        // Finder からの自動追加で選択済みの一括操作の対象を広げない。
+                        guard let new = projection.headers.first(where: { $0.value.record.id == group.id &&
+                            $0.value.record.members == group.members && !projection.expanded.contains(group.id) })?.key
+                        else { changed = true; return nil }
                         if new != old.id { changed = true }
                         return visible.first { $0.id == new }
                     }
@@ -785,9 +797,7 @@ final class LibraryModel: ObservableObject {
         do {
             let remaining = try await catalog.moveToGroupFolder(plan)
             materialGroupSession = nil
-            // この組の移動前の編集は、そのままでは取り消せない。ほかの素材情報の履歴は保つ。
-            if undoStack.last?.receipt.changesGroup(plan.group.id) == true { editMessage = nil }
-            undoStack.removeAll { $0.receipt.changesGroup(plan.group.id) }
+            reconcileGroupHistory(results[.materials]?.materialGroups.map(\.record) ?? [], move: plan)
             selection.selectGroup([])
             preview.stop()
             // 再走査に失敗しても移動前のパスをドラッグやファイル操作に使わせない。
