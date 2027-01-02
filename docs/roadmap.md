@@ -25,7 +25,7 @@
 
 [仕様の整理 #99](https://github.com/sayosomi/SozaiBako/issues/99) ／ [管理仕様](spec.md#本体と付属ファイル) ／ [操作仕様](interaction.md#セリフと付属ファイル) ／ [ゴミ箱に入れる範囲](spec.md#ゴミ箱に入れる)
 
-[操作見本 #110](https://github.com/sayosomi/SozaiBako/issues/110) で [音声](mockups/companions.html)・[コンパクト](mockups/companions.html?compact)・[撮影映像](mockups/companions.html#footage)・[作品](mockups/companions.html#works) を試せる。実装は上から 1 件ずつ進める。実機待ちがあれば、前提を満たす次の行に進む。
+**[Dot 向け実装ガイドと採用したモック](companions.md)**　[音声](mockups/companions.html)・[コンパクト](mockups/companions.html?compact)・[撮影映像](mockups/companions.html#footage)・[作品](mockups/companions.html#works) を試せる。実装は上から 1 件ずつ進める。実機待ちがあれば、前提を満たす次の行に進む。
 
 | Issue | 試せるようになること | 前提 |
 | --- | --- | --- |
