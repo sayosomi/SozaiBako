@@ -1,7 +1,7 @@
 import Foundation
 
 /// 曖昧な構文は拒否する。バックトラックせず、有限状態集合を文字ごとに進める。
-/// 一致位置・キャプチャは使わないため、先読み、後方参照などは対象外。
+/// タグが使うグループだけ位置を記録する。先読み、パターン内の後方参照などは対象外。
 struct FilenameTagRegex: Sendable {
     enum Atom: Sendable {
         case literal(Character), range(Character, Character), digit, word, space, any
@@ -28,12 +28,14 @@ struct FilenameTagRegex: Sendable {
     }
 
     indirect enum Expression: Sendable {
-        case character([Atom], Bool), start, end
+        case character([Atom], Bool), start, end, capture(Int, Expression)
         case sequence([Expression]), alternative([Expression]), repeatOf(Expression, Int, Int?)
     }
 
     private struct Parser {
-        var chars: [Character]
+        let chars: [Character]
+        let references: Set<Int>
+        var groupCount = 0
         var index = 0
         var current: Character? { index < chars.count ? chars[index] : nil }
         mutating func take() -> Character? { defer { index += 1 }; return current }
@@ -109,11 +111,17 @@ struct FilenameTagRegex: Sendable {
             case "$": return .end
             case ".": return .character([.any], false)
             case "(":
+                let group: Int?
                 if consume("?") {
                     guard consume(":") else { throw FilenameTagError.unsupported }
+                    group = nil
+                } else {
+                    groupCount += 1
+                    group = groupCount
                 }
                 let child = try parse(depth: depth + 1)
                 guard consume(")") else { throw FilenameTagError.syntax }
+                if let group, references.contains(group) { return .capture(group, child) }
                 return child
             case "[":
                 let negate = consume("^")
@@ -140,7 +148,7 @@ struct FilenameTagRegex: Sendable {
     }
 
     private enum State: Sendable {
-        case match, split(Int, Int), character([Atom], Bool, Int), start(Int), end(Int)
+        case match, split(Int, Int), save(Int, Int), character([Atom], Bool, Int), start(Int), end(Int)
     }
     private struct Compiler {
         var states: [State] = [.match]
@@ -157,6 +165,10 @@ struct FilenameTagRegex: Sendable {
             case .character(let atoms, let negate): return try add(.character(atoms, negate, next))
             case .start: return try add(.start(next))
             case .end: return try add(.end(next))
+            case .capture(let group, let child):
+                let end = try add(.save(2 * group + 1, next))
+                let start = try compile(child, then: end)
+                return try add(.save(2 * group, start))
             case .sequence(let children):
                 var result = next
                 for child in children.reversed() { result = try compile(child, then: result) }
@@ -190,44 +202,72 @@ struct FilenameTagRegex: Sendable {
     private let entry: Int
     private let states: [State]
     let sensitive: Bool
-    init(_ pattern: String, sensitive: Bool) throws {
-        var parser = Parser(chars: Array(pattern))
+    private let references: Set<Int>
+    init(_ pattern: String, sensitive: Bool, references: Set<Int>) throws {
+        self.references = references
+        var parser = Parser(chars: Array(pattern), references: references)
         let expression = try parser.parse()
         guard parser.current == nil else { throw FilenameTagError.syntax }
+        guard references.allSatisfy({ $0 > 0 && $0 <= parser.groupCount }) else { throw FilenameTagError.invalidCapture }
         var compiler = Compiler()
         entry = try compiler.compile(expression, then: 0)
         states = compiler.states
         self.sensitive = sensitive
     }
 
-    func matches(_ filename: String, budget: inout Int) throws -> Bool {
+    /// 開始位置、選択肢の記述順、繰り返しの継続を優先。同じ位置・状態の後続経路は
+    /// 結果の可否が同じなので、優先経路のキャプチャだけを残す。
+    func match(_ filename: String, budget: inout Int) throws -> [Int: String]? {
         let chars = Array(filename)
-        var pending = [Int]()
+        typealias Thread = (id: Int, offsets: [Int])
+        let initial = [Int](repeating: -1, count: references.max().map { 2 * $0 + 2 } ?? 0)
+        var following = [Thread]()
+        var best: [Int]?
         for position in 0...chars.count {
-            // 各位置で部分一致の始点も加える。同一状態は一回だけ評価する。
-            pending.append(entry)
-            var visited = Set<Int>(), following = [Int]()
-            while let id = pending.popLast() {
+            var pending = [Thread]()
+            if best == nil { pending.append((entry, initial)) }
+            pending.append(contentsOf: following.reversed())
+            following.removeAll(keepingCapacity: true)
+            var visited = Set<Int>()
+            while let (id, offsets) = pending.popLast() {
                 guard visited.insert(id).inserted else { continue }
                 budget -= 1
                 guard budget >= 0 else { throw FilenameTagError.complex }
                 switch states[id] {
-                case .match: return true
-                case .split(let a, let b): pending.append(a); pending.append(b)
-                case .start(let next): if position == 0 { pending.append(next) }
-                case .end(let next): if position == chars.count { pending.append(next) }
+                case .match:
+                    if references.isEmpty { return [:] }
+                    // 既に次の文字へ進んだ、より優先度が高い経路だけを続ける。
+                    best = offsets
+                    pending.removeAll()
+                case .split(let a, let b):
+                    pending.append((b, offsets))
+                    pending.append((a, offsets))
+                case .save(let slot, let next):
+                    budget -= offsets.count
+                    guard budget >= 0 else { throw FilenameTagError.complex }
+                    var saved = offsets
+                    saved[slot] = position
+                    pending.append((next, saved))
+                case .start(let next): if position == 0 { pending.append((next, offsets)) }
+                case .end(let next): if position == chars.count { pending.append((next, offsets)) }
                 case .character(let atoms, let negate, let next):
                     if position < chars.count {
                         budget -= atoms.count
                         guard budget >= 0 else { throw FilenameTagError.complex }
                         if atoms.contains(where: { $0.matches(chars[position], sensitive: sensitive) }) != negate {
-                            following.append(next)
+                            following.append((next, offsets))
                         }
                     }
                 }
             }
-            pending = following
+            if best != nil && following.isEmpty { break }
         }
-        return false
+        guard let best else { return nil }
+        var captures = [Int: String]()
+        for group in references {
+            let start = best[2 * group], end = best[2 * group + 1]
+            if start >= 0 && end > start { captures[group] = String(chars[start..<end]) }
+        }
+        return captures
     }
 }

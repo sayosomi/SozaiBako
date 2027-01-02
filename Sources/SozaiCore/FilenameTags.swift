@@ -2,13 +2,14 @@ import Foundation
 import SQLite3
 
 public enum FilenameTagError: LocalizedError, Equatable {
-    case syntax, unsupported, complex, invalidTags, stale, unavailable
+    case syntax, unsupported, complex, invalidTags, invalidCapture, stale, unavailable
     public var errorDescription: String? {
         switch self {
         case .syntax: "ファイル名の条件または正規表現が不正です。"
         case .unsupported: "この正規表現の構文は未対応です（先読み・後方参照など）。"
         case .complex: "条件、タグ、対象件数または評価量の上限を超えています。ルールを簡単にしてください。"
         case .invalidTags: "付与するタグを入力してください。引用符と区切り文字も確認してください。"
+        case .invalidCapture: "タグには存在するグループの番号（$1、$2 など）を指定してください。文字の $ は $$ と書きます。"
         case .stale: "ルール、原本または台帳が変わりました。もう一度プレビューしてください。"
         case .unavailable: "対象フォルダまたは原本を確認できません。接続してからやり直してください。"
         }
@@ -22,10 +23,16 @@ public struct FilenameTagRule: Codable, Equatable, Identifiable, Sendable {
     public var regex: Bool
     public var caseSensitive: Bool
     public var tags: [String]
+    // 旧台帳で文字どおりの「$1」などを使っていたルールを維持する。
+    private var captureExpansion: Bool?
+    public var expandCaptures: Bool {
+        get { captureExpansion ?? false }
+        set { captureExpansion = newValue }
+    }
     public init(id: UUID = UUID(), enabled: Bool = true, pattern: String = "", regex: Bool = false,
-                caseSensitive: Bool = false, tags: [String] = []) {
+                caseSensitive: Bool = false, tags: [String] = [], expandCaptures: Bool = true) {
         self.id = id; self.enabled = enabled; self.pattern = pattern
-        self.regex = regex; self.caseSensitive = caseSensitive; self.tags = tags
+        self.regex = regex; self.caseSensitive = caseSensitive; self.tags = tags; self.captureExpansion = expandCaptures
     }
 }
 
@@ -38,7 +45,7 @@ public struct FilenameTagRules: Codable, Equatable, Sendable {
 /// すべての経路で同一の検証とタグ同値判定を使う。評価は Catalog actor 上で実行する。
 struct FilenameTagMatcher: Sendable {
     static let operationBudget = 20_000_000
-    let entries: [(rule: FilenameTagRule, expression: FilenameTagRegex?)]
+    let entries: [(rule: FilenameTagRule, expression: FilenameTagRegex?, template: FilenameTagTemplate?)]
     init(_ rules: [FilenameTagRule]) throws {
         guard rules.count <= 32, Set(rules.map(\.id)).count == rules.count else { throw FilenameTagError.complex }
         entries = try rules.map { rule in
@@ -47,31 +54,41 @@ struct FilenameTagMatcher: Sendable {
                   TagText.display(rule.tags).utf8.count <= 1024 else { throw FilenameTagError.complex }
             guard !rule.tags.isEmpty, TagText.input(TagText.display(rule.tags)) == rule.tags,
                   TagText.stored(TagText.storage(rule.tags)) == rule.tags else { throw FilenameTagError.invalidTags }
-            return (rule, rule.regex ? try FilenameTagRegex(rule.pattern, sensitive: rule.caseSensitive) : nil)
+            let template = rule.regex && rule.expandCaptures && rule.tags.contains(where: { $0.contains("$") })
+                ? try FilenameTagTemplate(rule.tags) : nil
+            let expression = rule.regex ? try FilenameTagRegex(rule.pattern, sensitive: rule.caseSensitive,
+                                                                references: template?.references ?? []) : nil
+            return (rule, expression, template)
         }.filter { $0.rule.enabled }
     }
 
     func additions(_ filename: String, existing: [String] = [], budget: inout Int) throws -> [String] {
-        guard !entries.isEmpty else { return [] }
+        try evaluate(filename, existing: existing, budget: &budget).additions
+    }
+
+    func evaluate(_ filename: String, existing: [String], budget: inout Int) throws -> (matched: Bool, additions: [String]) {
+        guard !entries.isEmpty else { return (false, []) }
+        var matched = false
         guard filename.utf8.count <= 1024 else { throw FilenameTagError.complex }
         var additions = [String]()
         for entry in entries {
             try Task.checkCancellation()
-            let matches: Bool
+            let tags: [String]
             if let expression = entry.expression {
-                matches = try expression.matches(filename, budget: &budget)
+                guard let captures = try expression.match(filename, budget: &budget) else { continue }
+                tags = try entry.template?.expand(captures, budget: &budget) ?? entry.rule.tags
             } else {
                 budget -= (filename.utf8.count + 1) * (entry.rule.pattern.utf8.count + 1)
                 guard budget >= 0 else { throw FilenameTagError.complex }
-                matches = filename.range(of: entry.rule.pattern,
-                    options: entry.rule.caseSensitive ? [] : [.caseInsensitive]) != nil
+                guard filename.range(of: entry.rule.pattern,
+                    options: entry.rule.caseSensitive ? [] : [.caseInsensitive]) != nil else { continue }
+                tags = entry.rule.tags
             }
-            if matches {
-                for tag in entry.rule.tags where !TagText.contains(existing, equivalentTo: tag)
-                    && !TagText.contains(additions, equivalentTo: tag) { additions.append(tag) }
-            }
+            matched = true
+            for tag in tags where !TagText.contains(existing, equivalentTo: tag)
+                && !TagText.contains(additions, equivalentTo: tag) { additions.append(tag) }
         }
-        return additions
+        return (matched, additions)
     }
 }
 
@@ -115,12 +132,16 @@ extension Catalog {
     }
 
     public func tryFilenameTagRule(_ rule: FilenameTagRule, filename: String) throws -> [String] {
+        try filenameTagSample(rule, filename: filename).additions
+    }
+
+    public func filenameTagSample(_ rule: FilenameTagRule, filename: String) throws -> (matched: Bool, additions: [String]) {
         guard !filename.isEmpty, filename.utf8.count <= 1024 else { throw FilenameTagError.complex }
         var enabled = rule; enabled.enabled = true
         let matcher = try FilenameTagMatcher([enabled])
         var budget = 4_000_000
         // 入力例でも親パスを条件に使わない。
-        return try matcher.additions(URL(fileURLWithPath: filename).lastPathComponent, budget: &budget)
+        return try matcher.evaluate(URL(fileURLWithPath: filename).lastPathComponent, existing: [], budget: &budget)
     }
 
     struct AutomaticTagContext {

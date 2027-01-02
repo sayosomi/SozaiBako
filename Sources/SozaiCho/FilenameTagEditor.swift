@@ -16,6 +16,7 @@ final class FilenameTagSession: ObservableObject {
     @Published var sample = "BGM_01.wav" { didSet { sampleResult = nil } }
     @Published private(set) var sampleResult: String?
     @Published var showsHelp = false
+    @Published var importing = false
     enum InputField: Hashable { case pattern, tags }
     @Published private(set) var focusRequest = UUID()
     private(set) var invalidField: InputField = .pattern
@@ -47,6 +48,18 @@ final class FilenameTagSession: ObservableObject {
         let draft = Draft(FilenameTagRule())
         drafts.append(draft); selectedID = draft.id
     }
+    func importRules(_ text: String) throws {
+        guard saved != nil, !working else { throw FilenameTagError.stale }
+        // 初回に自動生成した空欄だけを置き換え、編集中の下書きは維持する。
+        let placeholder = drafts.count == 1 && drafts[0] == Draft(FilenameTagRule(id: drafts[0].id))
+        let existing = placeholder ? [] : drafts
+        let imported = try FilenameTagImport.parse(text, existingCount: existing.count).map(Draft.init)
+        if placeholder { invalid.removeValue(forKey: drafts[0].id) }
+        drafts = existing + imported
+        selectedID = imported.first?.id
+        error = nil
+    }
+
     func removeSelected() {
         guard let index = selectedIndex else { return }
         let removed = drafts.remove(at:index)
@@ -85,8 +98,10 @@ final class FilenameTagSession: ObservableObject {
         var result: String?
         if let selected = input.drafts.first(where: { $0.id == input.selected }), errors[selected.id] == nil, !input.sample.isEmpty {
             do {
-                let tags = try await catalog.tryFilenameTagRule(selected.value(), filename: input.sample)
-                result = tags.isEmpty ? "一致しません" : "一致: " + TagText.display(tags)
+                let sample = try await catalog.filenameTagSample(selected.value(), filename: input.sample)
+                if !sample.matched { result = "一致しません" }
+                else if sample.additions.isEmpty { result = "条件に一致しましたが、追加できるタグがありません。" }
+                else { result = "一致: " + TagText.display(sample.additions) }
                 if !selected.rule.enabled { result = (result ?? "") + "（無効なルール）" }
             } catch { result = error.localizedDescription }
         }
@@ -105,7 +120,10 @@ final class FilenameTagSession: ObservableObject {
                     rules.append(rule)
                 } catch {
                     invalid[draft.id] = error.localizedDescription; selectedID = draft.id
-                    invalidField = (error as? FilenameTagError) == .invalidTags ? .tags : .pattern
+                    switch error as? FilenameTagError {
+                    case .invalidTags, .invalidCapture: invalidField = .tags
+                    default: invalidField = .pattern
+                    }
                     focusRequest = UUID()
                     throw error
                 }
@@ -156,6 +174,7 @@ struct FilenameTagEditor: View {
         .interactiveDismissDisabled(session.working || model.busy || session.changed || session.plan != nil)
         .task { await session.load(model) }
         .task(id: session.validationInput) { await session.validate(session.validationInput, model:model) }
+        .sheet(isPresented: $session.importing) { FilenameTagImportSheet(session: session) }
         .onChange(of:session.focusRequest) { _,_ in focused = session.invalidField }
     }
 
@@ -194,6 +213,8 @@ struct FilenameTagEditor: View {
                             .accessibilityLabel("ルールを追加")
                         Button { session.removeSelected() } label: { Image(systemName:"minus") }
                             .disabled(session.selectedIndex == nil).accessibilityLabel("選択ルールを削除")
+                        Button("インポート…") { session.importing = true }
+                            .disabled(session.saved == nil || session.drafts.count >= 32)
                         Spacer()
                         Text("\(session.drafts.count) / 32").font(.caption).foregroundStyle(.secondary)
                     }
@@ -240,6 +261,13 @@ struct FilenameTagEditor: View {
                 TextField("付与するタグ（スペース区切り）",text:draft.text).focused($focused,equals:.tags)
                 Text("空白を含むタグは「\"タグ名\"」のように入力できます。")
                     .font(.caption).foregroundStyle(.secondary)
+                if value.rule.regex {
+                    Toggle("括弧で取り出した文字をタグに使う（$1、$2 …）", isOn: draft.rule.expandCaptures)
+                    if value.rule.expandCaptures {
+                        Text("例：条件が 音声_(Sweet|Neutral) で、タグが 音声 $1 なら、音声_Sweet.wav に「音声」「Sweet」が付きます。")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 Toggle("大文字・小文字を区別しない",isOn:Binding(
                     get:{ !draft.wrappedValue.rule.caseSensitive },
                     set:{ draft.wrappedValue.rule.caseSensitive = !$0 }
@@ -276,5 +304,50 @@ struct FilenameTagEditor: View {
                     .disabled(plan.entries.isEmpty)
             }
         }
+    }
+}
+
+private struct FilenameTagImportSheet: View {
+    @ObservedObject var session: FilenameTagSession
+    @Environment(\.dismiss) private var dismiss
+    @MainActor private final class Form: ObservableObject {
+        @Published var text = "" { didSet { error = nil } }
+        @Published var error: String?
+        @Published var copied = false
+    }
+    @StateObject private var form = Form()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("ルールをインポート").font(.title2.bold())
+                Spacer()
+                Button(form.copied ? "依頼文をコピーしました" : "AIへの依頼文をコピー") {
+                    NSPasteboard.general.clearContents()
+                    form.copied = NSPasteboard.general.setString(FilenameTagImport.prompt, forType: .string)
+                }
+            }
+            Text("依頼文にファイル名の例と付けたいタグを添えてAIに渡し、返ってきたJSONを貼り付けます。複数のルールは配列で追加できます。")
+                .fixedSize(horizontal: false, vertical: true)
+            Text(FilenameTagImport.example).font(.callout.monospaced()).textSelection(.enabled)
+                .foregroundStyle(.secondary)
+            TextEditor(text: $form.text).font(.body.monospaced()).accessibilityLabel("ルールのJSON")
+                .border(.separator)
+            if let error = form.error { Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+            Text("保存するまで台帳は変わりません。追加後は「例を試す」で確認できます。")
+                .font(.callout).foregroundStyle(.secondary)
+            HStack {
+                PasteButton(payloadType: String.self) { values in form.text = values.joined(separator: "\n") }
+                Spacer()
+                Button("キャンセル") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("下書きに追加") {
+                    do {
+                        try session.importRules(form.text)
+                        dismiss()
+                    } catch { form.error = error.localizedDescription }
+                }.disabled(form.text.isEmpty)
+            }
+        }
+        .padding(22).frame(width: 600, height: 410)
     }
 }
