@@ -97,7 +97,7 @@ extension Catalog {
                   CompanionPolicy.audio.acceptsCompanion(source) || scope.includes(target)
             else { throw GroupFolderError.scope }
             guard names.insert(key(target.lastPathComponent)).inserted,
-                  source == target || (TrashFileIdentity.missing(target) && !reserved.contains(key(target.path)))
+                  source.path == target.path || (TrashFileIdentity.missing(target) && !reserved.contains(key(target.path)))
             else { throw GroupFolderError.conflict }
         }
         return plan

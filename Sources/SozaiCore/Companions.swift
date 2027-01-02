@@ -201,6 +201,18 @@ extension Catalog {
                           waiting: [Int64: [CompanionRole: URL]] = [:]) throws {
         let records = try companionRecords()
         var choices = records.mapValues { Dictionary(uniqueKeysWithValues: $0.map { ($0.role, $0.choice) }) }
+        // Finder では本体と付属を別々に戻せる。復元順にかかわらず、同じパスの
+        // 濁点表記だけが変わったときは、手動で選んだ付属を現在の URL で照合する。
+        let current = Dictionary(grouping: files, by: \.path)
+        for id in bodies.keys {
+            for role in policy.roles {
+                guard case .selected(let selected) = choices[id]?[role],
+                      let matches = current[selected.path], matches.count == 1, let match = matches.first,
+                      match != selected, let original = selected.absoluteString.removingPercentEncoding,
+                      original == match.absoluteString.removingPercentEncoding else { continue }
+                choices[id]?[role] = .selected(match)
+            }
+        }
         if let edit {
             guard bodies[edit.id] != nil, policy.roles.contains(edit.role) else { throw CompanionError.invalidSelection }
             if case .selected(let selected) = edit.choice {

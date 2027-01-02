@@ -111,6 +111,8 @@ func trashComposedAudio() async throws {
     let items = try await db.scan(.materials).items
     let selected = try #require(items.first { $0.filename == "げんこう-2.wav" })
     let other = try #require(items.first { $0.filename == "げんこう.wav" })
+    let lab = try #require(selected.companions.first { $0.role == .lab }?.file)
+    _ = try await db.setCompanion(id: selected.id, role: .lab, choice: .selected(lab))
     let request: [TrashTarget] = [.asset(.materials, selected.id)]
     let plan = try await db.prepareTrash(request)
     try #require(plan.canExecute && plan.fileCount == 3)
@@ -129,10 +131,14 @@ func trashComposedAudio() async throws {
     let remaining = try await db.scan(.materials).items
     #expect(remaining.map(\.id) == [other.id])
     #expect(remaining.first?.companions.compactMap(\.file).count == 2)
-    for receipt in result.moved {
+    for receipt in result.moved.reversed() {
         try fm.moveItem(at: receipt.destination.file, to: receipt.original.file)
+        if receipt.original.file.pathExtension == "lab" { _ = try await db.scan(.materials) }
     }
     let restored = try await db.scan(.materials).items
+    let relation = try #require(restored.first { $0.id == selected.id }?.companions.first { $0.role == .lab })
+    let linked = try #require(relation.file)
+    #expect(linked.path == lab.path && relation.choice == .selected(linked) && !relation.needsReview)
     #expect(Set(restored.map(\.id)) == Set(items.map(\.id)))
     #expect(try await db.assets(in: .materials).count == 2)
     #expect(try await db.trashMarkers().isEmpty)
