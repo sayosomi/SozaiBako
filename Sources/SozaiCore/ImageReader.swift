@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import ImageIO
 
 /// LazyVGrid の表示要求からだけ呼ぶ。画面外に移った未処理の要求は破棄する。
@@ -33,14 +33,40 @@ public actor ImageReader {
             kCGImageSourceThumbnailMaxPixelSize: size.rawValue
         ]
         try Task.checkCancellation()
-        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-        else { throw CocoaError(.fileReadCorruptFile) }
+        let image: CGImage
+        if file.pathExtension.lowercased() == "svg" {
+            image = try Self.renderSVG(file, limit: size.rawValue)
+        } else {
+            guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+                  let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+            else { throw CocoaError(.fileReadCorruptFile) }
+            image = thumbnail
+        }
 
         try Task.checkCancellation()
         if size == .thumbnail {
             cache.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
         }
+        return image
+    }
+
+    // ImageIO でサムネイルを取得できない SVG は AppKit で表示サイズに描画する。
+    private static func renderSVG(_ file: URL, limit: Int) throws -> CGImage {
+        guard let vector = NSImage(data: try Data(contentsOf: file)),
+              vector.size.width.isFinite, vector.size.height.isFinite,
+              vector.size.width > 0, vector.size.height > 0 else { throw CocoaError(.fileReadCorruptFile) }
+        let edge = max(vector.size.width, vector.size.height)
+        let width = max(1, Int((vector.size.width / edge * CGFloat(limit)).rounded()))
+        let height = max(1, Int((vector.size.height / edge * CGFloat(limit)).rounded()))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { throw CocoaError(.fileReadCorruptFile) }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        vector.draw(in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let image = context.makeImage() else { throw CocoaError(.fileReadCorruptFile) }
         return image
     }
 }

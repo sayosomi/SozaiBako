@@ -52,3 +52,44 @@ func recoversFromUnreadableImage() async throws {
     let preview = try await reader.load(valid, size: .thumbnail)
     #expect(preview.width == 128)
 }
+
+@Test("PNG と SVG を空白を含む場所から追加し、画像として検索・自動タグ付け・プレビューできる")
+func intakeImageFormats() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let parent = ProcessInfo.processInfo.environment["SOZAI_INTAKE_TEST_ROOT"]
+        .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? tmp.root
+    let dest = parent.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dest) }
+    var folders = LibraryFolders()
+    try folders.choose(dest, for: .materials)
+    let catalog = try Catalog(locations: tmp.locations)
+    try await catalog.save(folders)
+    let rule = FilenameTagRule(enabled: true, pattern: "sample", regex: false, caseSensitive: false, tags: ["見本"])
+    _ = try await catalog.saveFilenameTagRules([rule], replacing: .empty)
+    let png = try tmp.file("sample folder/sample.png"), svg = try tmp.file("sample folder/sample.SVG")
+    try writeImage(png, width: 160, height: 80)
+    try Data("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 80'><rect width='80' height='80' fill='red'/></svg>".utf8).write(to: svg)
+    for entry in try await catalog.prepareIntake([png, svg]) {
+        #expect(try await catalog.accept(entry, includeCompanions: false) == .copied)
+        #expect(try await catalog.accept(entry, includeCompanions: false) == .existing)
+        #expect(try Data(contentsOf: entry.original) == Data(contentsOf: dest.appending(path: entry.original.lastPathComponent)))
+    }
+    var query = LibraryQuery()
+    query.type = .image
+    let images = query.results(in: try await catalog.scan(.materials).items)
+    #expect(images.count == 2)
+    for image in images {
+        #expect(image.tagList == ["見本"])
+        let thumb = try await ImageReader.shared.load(image.file, size: .thumbnail)
+        #expect(thumb.width == thumb.height * 2)
+        if image.file.pathExtension.lowercased() == "svg" {
+            let bytes = try #require(thumb.dataProvider?.data)
+            let pixels = try #require(CFDataGetBytePtr(bytes))
+            let middleRow = thumb.bytesPerRow * (thumb.height / 2)
+            #expect(pixels[middleRow + thumb.width + 3] == 255)
+            #expect(pixels[middleRow + 3 * thumb.width + 3] == 0)
+        }
+    }
+}

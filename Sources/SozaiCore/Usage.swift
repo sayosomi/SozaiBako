@@ -15,6 +15,7 @@ public struct SourceUse: Codable, Equatable, Identifiable, Sendable {
 
 public struct UsageHistory: Codable, Equatable, Sendable {
     var pair: ExportPair?
+    var poolChecked: Bool?
     var automatic = [SourceUse]()
     public internal(set) var warning: String?
     public internal(set) var recorded: Date?
@@ -75,7 +76,7 @@ extension Catalog {
                 continue
             }
             let sameFiles = history.pair?.video == pair.video && history.pair?.timeline == pair.timeline
-            if sameFiles && history.warning == nil && !history.automatic.contains(where: { $0.asset == nil && $0.path != nil }) {
+            if sameFiles && history.poolChecked == true && history.warning == nil && !history.automatic.contains(where: { $0.asset == nil && $0.path != nil }) {
                 continue
             }
             let reading: TimelineReading
@@ -99,6 +100,7 @@ extension Catalog {
                 }
                 let retained = sameFiles ? history.automatic.filter { $0.asset != nil } : []
                 let matched = try match(reading, scope: scope, retaining: retained)
+                history.poolChecked = true
                 history.warning = nil
                 if !sameFiles || matched != history.automatic {
                     history.pair = pair

@@ -4,6 +4,7 @@ import SwiftUI
 struct UsageSummary: View {
     let history: UsageHistory
     let colors: Palette
+    let follow: (Int64) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -20,8 +21,18 @@ struct UsageSummary: View {
             DisclosureGroup(title + " \(items.count) 件") {
                 ForEach(items) { item in
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(item.name + (item.count > 1 ? " ×\(item.count)" : ""))
-                            .lineLimit(2).truncationMode(.middle).help(item.path ?? "")
+                        let name = item.name + (item.count > 1 ? " ×\(item.count)" : "")
+                        if let asset = item.asset {
+                            Button { follow(asset) } label: {
+                                HStack {
+                                    Text(name).lineLimit(2).truncationMode(.middle)
+                                    Spacer(minLength: 4)
+                                    Image(systemName: "arrow.up.right")
+                                }.foregroundStyle(colors.blue).contentShape(Rectangle())
+                            }.help("一覧で開く").accessibilityHint("一覧で開く")
+                        } else {
+                            Text(name).lineLimit(2).truncationMode(.middle).help(item.path ?? "")
+                        }
                         if let reason = item.reason { Text(reason).foregroundStyle(colors.warning).font(.caption) }
                         if let library = item.library { Text(library.title).foregroundStyle(colors.secondary).font(.caption) }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)

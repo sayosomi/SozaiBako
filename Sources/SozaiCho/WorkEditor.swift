@@ -194,7 +194,9 @@ struct WorkDetails: View {
                     Button { openUsage(false) } label: {
                         Label("使用素材を開く", systemImage: "list.bullet.rectangle")
                     }.foregroundStyle(colors.accent)
-                    UsageSummary(history: version.history, colors: colors)
+                    UsageSummary(history: version.history, colors: colors) { id in
+                        Task { await model.followUsage(id) }
+                    }.disabled(model.busy)
                 }
                 Text("編集プロジェクト").font(.caption.bold()).foregroundStyle(colors.secondary)
                 Text(work.hasProject ? work.project : "保管先未登録").textSelection(.enabled)

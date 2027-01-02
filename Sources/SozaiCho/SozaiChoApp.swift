@@ -1222,7 +1222,7 @@ final class LibraryModel: ObservableObject {
     }
 
     func receive(_ files: [URL]) {
-        guard !busy, library == .materials, let catalog else { return }
+        guard !busy, let catalog else { return }
         guard folders.paths[.materials] != nil else { setup = true; return }
         busy = true
         preview.stop()
@@ -1263,7 +1263,10 @@ final class LibraryModel: ObservableObject {
                     case IntakeError.changed: message = "取り込み元またはコピー先が変わりました。選び直してください。"
                     case IntakeError.ambiguousCompanions: message = "付属の組み合わせを確定できません。"
                     case IntakeError.rollbackIncomplete: message = "途中でコピー先が変わり、追加した項目の一部を取り消せませんでした。取り込みは中止します。"
-                    default: message = "コピーできません。接続と空き容量を確認してください。"
+                    case IntakeError.invalidDestination: message = "コピー先の素材フォルダを設定し直してください。"
+                    case let failure as POSIXError where failure.code == .ENOTSUP || failure.code == .EOPNOTSUPP:
+                        message = "この保存先では安全に確定できません。フォルダの場合は中のファイルを選択してください。"
+                    default: message = "コピーできません。\(error.localizedDescription)"
                     }
                     if error is CancellationError || (error as? IntakeError) == .rollbackIncomplete {
                         let alert = NSAlert()
@@ -1276,9 +1279,20 @@ final class LibraryModel: ObservableObject {
                     if !skip(file, reason: message) { break batch }
                 }
             }
-            busy = false
-            intakeNotice = "コピー \(copied) 件 ・ 登録先にあり \(existing) 件"
-            await reload()
+            intakeNotice = "素材にコピー \(copied) 件 ・ 登録先にあり \(existing) 件"
+            // 表示中のタブは維持し、取り込み先の走査で新着・自動タグを反映する。
+            if library == .materials {
+                busy = false
+                await reload()
+            } else {
+                defer { busy = false }
+                do {
+                    results[.materials] = try await catalog.scan(.materials)
+                    errorMessage = nil
+                } catch {
+                    errorMessage = "素材の再読み込みに失敗しました。\(error.localizedDescription)"
+                }
+            }
         }
     }
 

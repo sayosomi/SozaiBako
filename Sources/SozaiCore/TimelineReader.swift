@@ -32,19 +32,35 @@ public enum TimelineReader {
     public static func read(_ file: URL, scope: TimelineScope = .whole) throws -> TimelineReading {
         guard file.isFileURL, file.pathExtension.lowercased() == "drt",
               (try? ExportStamp(file)) != nil else { throw TimelineError.invalidArchive }
-        return try parse(TimelineArchive.sequence(file), scope: scope)
+        let archive = try TimelineArchive.contents(file)
+        var media = Set<String>()
+        for data in archive.pool {
+            let (folder, _) = try documentRoot(data, named: "Sm2MpFolder")
+            let clips = try folder.nodes(forXPath: ".//Sm2MpVideoClip | .//Sm2MpAudioClip")
+            for case let clip as XMLElement in clips {
+                guard let id = clip.attribute(forName: "DbId")?.stringValue, !id.isEmpty
+                else { throw TimelineError.invalidArchive }
+                media.insert(id)
+            }
+        }
+        return try parse(archive.sequence, scope: scope, media: media)
     }
 
-    static func parse(_ data: Data, scope: TimelineScope) throws -> TimelineReading {
+    private static func documentRoot(_ data: Data, named name: String) throws -> (XMLElement, Bool) {
         guard var xml = String(data: data, encoding: .utf8), !xml.contains("\0"),
               !xml.contains("<!DOCTYPE"), !xml.contains("<!ENTITY") else { throw TimelineError.invalidSequence }
         let known = ["20.3.1.", "20.3.2.", "21.2.2."].contains { xml.prefix(240).contains("<!--DbAppVer=\""+$0) }
         xml = xml.replacingOccurrences(of: "<ListMgt::", with: "<ListMgt__")
             .replacingOccurrences(of: "</ListMgt::", with: "</ListMgt__")
         guard let document = try? XMLDocument(xmlString: xml, options: [.nodeLoadExternalEntitiesNever]),
-              let root = document.rootElement(), root.name == "Sm2SequenceContainer" else {
+              let root = document.rootElement(), root.name == name else {
             throw TimelineError.invalidSequence
         }
+        return (root, known)
+    }
+
+    static func parse(_ data: Data, scope: TimelineScope, media: Set<String>) throws -> TimelineReading {
+        let (root, known) = try documentRoot(data, named: "Sm2SequenceContainer")
         var disabled = 0, outside = 0, tracks = 0, clips = [TimelineClip]()
         var beginning: Int64?, finish: Int64?, timingMissing = false
         for (kind, prefix) in [("Video","V"), ("Audio","A")] {
@@ -72,13 +88,15 @@ public enum TimelineReader {
                         beginning = min(beginning ?? start, start)
                         finish = max(finish ?? end, end)
                     } else { timingMissing = true }
+                    // タイトル等も尺には含むが、プールにない項目で使用件数や重なりを増やさない。
+                    let type = item.field("PrettyType").lowercased()
+                    guard type != "fusion title", media.contains(item.field("MediaRef")) else { continue }
                     if known && (["2","6"].contains(flags) || state == "2") { disabled += 1; continue }
                     if case .frames(let range) = scope, let start, let end, !range.overlaps(start..<end) {
                         outside += 1
                         continue
                     }
                     let path = item.field("MediaFilePath")
-                    let type = item.field("PrettyType").lowercased()
                     let issue: TimelineConcern?
                     if !known { issue = .format }
                     else if !["0","4"].contains(flags) || state != "0" { issue = .state }

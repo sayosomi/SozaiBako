@@ -27,3 +27,19 @@ public struct CallKeyGate {
         return pressed && !down && !composing
     }
 }
+
+/// 中央の一覧を残し、ウィンドウ縮小時には保存値を変えずに表示幅だけを制限する。
+public struct PaneWidths {
+    public let left, right: CGFloat
+    public let leftRange, rightRange: ClosedRange<CGFloat>
+
+    public init(total: CGFloat, left: CGFloat, right: CGFloat, rightVisible: Bool, searching: Bool) {
+        let minimumLeft: CGFloat = 158
+        let minimumRight: CGFloat = rightVisible ? (searching ? 284 : 228) : 0
+        let space = max(minimumLeft + minimumRight, total - 274 - (rightVisible ? 18 : 9))
+        self.left = min(max(minimumLeft, left), space - minimumRight)
+        self.right = rightVisible ? min(max(minimumRight, right), space - self.left) : 0
+        leftRange = minimumLeft...max(minimumLeft, space - self.right)
+        rightRange = minimumRight...max(minimumRight, space - self.left)
+    }
+}

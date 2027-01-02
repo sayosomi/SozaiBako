@@ -25,6 +25,7 @@ extension MediaType {
 
 @MainActor
 private final class SearchInput: ObservableObject {
+    @Published var dropTarget = false
     @Published var focused = false
     @Published var cursor = 0
     @Published var transferBreakdown: Bool? = nil
@@ -41,28 +42,16 @@ struct LibraryView: View {
     @Environment(\.openURL) private var openURL
     @AppStorage("takeLayout") private var takeLayout: TakeLayout = .grid
     @AppStorage("appearance") private var appearance: Appearance = .automatic
+    @AppStorage("sidebarWidth") private var sidebarWidth = 184.0
+    @AppStorage("detailWidth") private var detailWidth = 246.0
     private var colors: Palette { Palette(scheme: appearance.scheme ?? system) }
 
     var body: some View {
         VStack(spacing: 0) {
             if panel.compact { compactHeader } else { header }
             rule
-            HStack(spacing: 0) {
-                if !panel.compact {
-                    sidebar.frame(width: 184).background(colors.surface)
-                    border
-                }
-                if !panel.compact || !sidebarSettings.searching { collection }
-                if sidebarSettings.searching {
-                    if !panel.compact { border }
-                    SearchEditor(settings: sidebarSettings, model: model, colors: colors, compact: panel.compact)
-                        .id(model.library)
-                        .frame(width: panel.compact ? nil : 284)
-                        .background(colors.surface)
-                } else if !panel.compact && model.showsDetails {
-                    border
-                    details.frame(width: 246).background(colors.surface)
-                }
+            GeometryReader { space in
+                panes(width: space.size.width)
             }
             if panel.compact && sidebarSettings.searching && model.showsFilenameTagFeedback {
                 editFeedback.padding(.horizontal, 12).padding(.vertical, 6)
@@ -76,6 +65,19 @@ struct LibraryView: View {
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: PanelGeometry.minimum(compact: panel.compact).width,
                minHeight: PanelGeometry.minimum(compact: panel.compact).height)
+        .contentShape(Rectangle())
+        .dropDestination(for: URL.self) { urls, _ in
+            guard !model.busy, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
+            model.receive(urls)
+            return true
+        } isTargeted: { input.dropTarget = $0 }
+        .overlay {
+            if input.dropTarget && !model.busy {
+                Label("素材フォルダに追加", systemImage: "plus.circle.fill")
+                    .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                    .allowsHitTesting(false)
+            }
+        }
         .background(WindowReader(panel: panel, keys: keys))
         .onChange(of: disabledDetails, initial: true) { _, value in keys.disabledDetails = value }
         .onReceive(keys.actions) { perform($0) }
@@ -279,7 +281,33 @@ struct LibraryView: View {
     }
 
     private var rule: some View { colors.border.frame(height: 1) }
-    private var border: some View { colors.border.frame(width: 1) }
+
+    private func panes(width: CGFloat) -> some View {
+        let search = sidebarSettings.searching
+        let layout = PaneWidths(total: width, left: sidebarWidth, right: detailWidth,
+                                rightVisible: search || model.showsDetails, searching: search)
+        return HStack(spacing: 0) {
+            if !panel.compact {
+                sidebar.frame(width: layout.left).background(colors.surface)
+                PaneDivider(label: "左ペイン", width: layout.left, range: layout.leftRange,
+                            direction: 1, reset: 184, stored: $sidebarWidth, colors: colors)
+            }
+            if !panel.compact || !search { collection }
+            if !panel.compact && (search || model.showsDetails) {
+                PaneDivider(label: "右ペイン", width: layout.right, range: layout.rightRange,
+                            direction: -1, reset: 246, stored: $detailWidth, colors: colors)
+            }
+            if search {
+                SearchEditor(settings: sidebarSettings, model: model, colors: colors, compact: panel.compact)
+                    .id(model.library)
+                    .frame(width: panel.compact ? nil : layout.right)
+                    .background(colors.surface)
+            } else if !panel.compact && model.showsDetails {
+                details.frame(width: layout.right).background(colors.surface)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
 
     private var header: some View {
         HStack(spacing: 12) {
@@ -1151,12 +1179,6 @@ struct LibraryView: View {
         }
         .padding(.horizontal, panel.compact ? 12 : 18).frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
-        .dropDestination(for: URL.self) { urls, _ in
-            guard !model.busy, model.library == .materials, !urls.isEmpty,
-                  model.folders.paths[.materials] != nil, urls.allSatisfy(\.isFileURL) else { return false }
-            model.receive(urls)
-            return true
-        }
     }
 
     private var warning: String? {

@@ -102,3 +102,40 @@ func reservedDestination() async throws {
         #expect(!FileManager.default.fileExists(atPath: reserved.path))
     }
 }
+
+@Test("排他的なコピーで同名の別ファイルを置換しない")
+func exclusiveIntakeCollision() throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let source = try tmp.file("source/a.png"), final = tmp.root.appending(path: "a.png")
+    try InboxCopy.copyExclusive(source, to: final)
+    try Data("later".utf8).write(to: source)
+    #expect(throws: IntakeError.groupCollision) { try InboxCopy.copyExclusive(source, to: final) }
+    #expect(try Data(contentsOf: final) == Data("original".utf8))
+}
+
+@Test("取り込み先で付属と音声を確認し、確定後の検査に失敗した場合は新しい組だけを戻す")
+func intakeVolumeRollback() throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let parent = ProcessInfo.processInfo.environment["SOZAI_INTAKE_TEST_ROOT"]
+        .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? tmp.root
+    let dir = parent.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    let fm = FileManager.default
+    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: dir) }
+    let pairs = try ["voice.txt", "voice.wav"].map { name in
+        let file = try tmp.file("input/" + name)
+        return try IntakeCopyPair(source: file, final: dir.appending(path: name), existing: false, stamp: ExportStamp(file))
+    }
+    #expect(throws: IntakeError.changed) {
+        try InboxCopy.publishGroup(pairs, beforePublish: {}, afterPublish: {
+            for pair in pairs { #expect(fm.contentsEqual(atPath: pair.source.path, andPath: pair.final.path)) }
+            throw IntakeError.changed
+        }, copying: { try fm.copyItem(at: $0, to: $1) })
+    }
+    for pair in pairs {
+        #expect(!fm.fileExists(atPath: pair.final.path))
+        #expect(try Data(contentsOf: pair.source) == Data("original".utf8))
+    }
+}

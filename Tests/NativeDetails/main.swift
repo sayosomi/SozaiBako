@@ -143,8 +143,39 @@ struct NativeDetailsNavigationCheck {
         print("PASS missing materials review, changed selection blocked, confirmed cleanup and list refresh")
     }
 
+    static func intakeAcrossLibraries() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let locations = StorageLocations(supportRoot: root.appending(path: "support"), cacheRoot: root.appending(path: "cache"))
+        let db = try Catalog(locations: locations)
+        var folders = LibraryFolders()
+        for library in Library.allCases {
+            let dir = root.appending(path: library.rawValue)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try folders.choose(dir, for: library)
+        }
+        try await db.save(folders)
+        let rule = FilenameTagRule(pattern: "icon", tags: ["アイコン"])
+        _ = try await db.saveFilenameTagRules([rule], replacing: .empty)
+        let model = LibraryModel(locations: locations)
+        defer { model.stopObserving() }
+        await model.open()
+        for (index, library) in Library.allCases.enumerated() {
+            await model.switchTo(library)
+            let source = root.appending(path: "icon-\(index).svg")
+            try Data("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'/>".utf8).write(to: source)
+            model.receive([source])
+            for _ in 0..<500 where model.busy { try await Task.sleep(for: .milliseconds(10)) }
+            precondition(!model.busy && model.library == library && model.errorMessage == nil)
+            let added = model.results[.materials]?.items.first { $0.file.lastPathComponent == source.lastPathComponent }
+            precondition(added?.tagList == ["アイコン"] && added?.library == .materials)
+            precondition(FileManager.default.fileExists(atPath: source.path))
+        }
+    }
+
     static func main() async throws {
         _ = NSApplication.shared
+        try await intakeAcrossLibraries()
         try await missingMaterials()
         try await quickImageEditing()
         // The ordinary application entry point is not linked; only a synthetic ledger and its own watched folder.

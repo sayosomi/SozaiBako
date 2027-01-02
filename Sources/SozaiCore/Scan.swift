@@ -65,7 +65,7 @@ public enum MediaType: String, Codable, Sendable {
 
     public init(_ file: URL) {
         switch file.pathExtension.lowercased() {
-        case "jpg", "jpeg", "png", "gif", "tif", "tiff", "psd", "heic", "webp", "bmp": self = .image
+        case "jpg", "jpeg", "png", "svg", "gif", "tif", "tiff", "psd", "heic", "webp", "bmp": self = .image
         case "wav", "aiff", "aif", "mp3", "flac", "m4a", "ogg", "aac", "caf": self = .audio
         case "mov", "mp4", "m4v", "mkv", "avi", "mts", "mxf", "webm": self = .video
         case "drt": self = .timeline

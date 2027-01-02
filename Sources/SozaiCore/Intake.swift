@@ -118,7 +118,7 @@ extension Catalog {
 }
 
 enum InboxCopy {
-    /// 未完了のコピーは一覧から見えない。確定時も他のアプリが先に作った同名ファイルを置換しない。
+    /// 隠し領域に準備し、確定時も他のアプリが先に作った同名ファイルを置換しない。
     static func publish(_ final: URL, copying: (URL) throws -> Void) throws -> IntakeResult {
         let destination = final.deletingLastPathComponent()
         let fm = FileManager.default
@@ -128,16 +128,62 @@ enum InboxCopy {
         let partial = stage.appendingPathComponent("payload", isDirectory: final.hasDirectoryPath)
         try copying(partial)
         try Task.checkCancellation()
-        let status = renamex_np(partial.path, final.path, UInt32(RENAME_EXCL))
-        guard status == 0 else {
-            let code = errno
-            if code == EEXIST || code == ENOTEMPTY { return .collision }
-            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
-        }
+        do { _ = try install(partial, at: final) }
+        catch IntakeError.groupCollision { return .collision }
         return .copied
     }
 
-    private struct DiskIdentity: Equatable {
+    // exFAT では RENAME_EXCL が使えない。通常の rename は競合時に上書きするため、
+    // 通常ファイルのみ最終名を排他的に作成し、その記述子にコピーする。
+    private static func install(_ partial: URL, at final: URL) throws -> (ExportStamp, DiskIdentity)? {
+        if renamex_np(partial.path, final.path, UInt32(RENAME_EXCL)) == 0 { return nil }
+        let code = errno
+        if code == EEXIST || code == ENOTEMPTY { throw IntakeError.groupCollision }
+        guard (code == ENOTSUP || code == EOPNOTSUPP), !final.hasDirectoryPath else {
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+        return try copyExclusive(partial, to: final)
+    }
+
+    @discardableResult
+    static func copyExclusive(_ partial: URL, to final: URL) throws -> (ExportStamp, DiskIdentity) {
+        let input = open(partial.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard input >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(input) }
+        var original = stat()
+        guard fstat(input, &original) == 0, original.st_mode & S_IFMT == S_IFREG else { throw IntakeError.changed }
+        let output = open(final.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard output >= 0 else {
+            if errno == EEXIST { throw IntakeError.groupCollision }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        defer { close(output) }
+        func ownsDestination() -> Bool {
+            var fd = stat(), path = stat()
+            return fstat(output, &fd) == 0 && lstat(final.path, &path) == 0 &&
+                fd.st_dev == path.st_dev && fd.st_ino == path.st_ino
+        }
+        do {
+            guard fcopyfile(input, output, nil, copyfile_flags_t(COPYFILE_ALL)) == 0, fsync(output) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            try Task.checkCancellation()
+            let identity = try DiskIdentity(final)
+            let stamp = try ExportStamp(final)
+            guard ownsDestination(), stamp.inode == identity.inode,
+                  FileManager.default.contentsEqual(atPath: partial.path, andPath: final.path),
+                  try ExportStamp(final) == stamp, ownsDestination()
+            else { throw IntakeError.changed }
+            return (stamp, identity)
+        } catch {
+            guard ownsDestination() else { throw IntakeError.rollbackIncomplete }
+            do { try FileManager.default.removeItem(at: final) }
+            catch { throw IntakeError.rollbackIncomplete }
+            throw error
+        }
+    }
+
+    struct DiskIdentity: Equatable {
         let volume: Int
         let inode: UInt64
 
@@ -189,13 +235,8 @@ enum InboxCopy {
                 try checkDestination()
                 guard try DiskIdentity(partial) == identity, try ExportStamp(partial) == stamp
                 else { throw IntakeError.changed }
-                let status = renamex_np(partial.path, final.path, UInt32(RENAME_EXCL))
-                guard status == 0 else {
-                    let code = errno
-                    if code == EEXIST || code == ENOTEMPTY { throw IntakeError.groupCollision }
-                    throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
-                }
-                published.append((final, stamp, identity))
+                let (publishedStamp, publishedID) = try install(partial, at: final) ?? (stamp, identity)
+                published.append((final, publishedStamp, publishedID))
             }
             try Task.checkCancellation()
             try checkDestination()

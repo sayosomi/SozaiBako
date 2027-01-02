@@ -61,7 +61,7 @@ public extension LibraryQuery {
         case "platform": options = library == .works ? SearchPredicate.platforms.keys.sorted() : []
         case "duration": options = ["<3s", "<15s", "1m..3m"]
         case "resolution": options = ["4K", "FHD", "HD", "1920x1080", "unknown"]
-        case "ext": options = ["png", "jpg", "wav", "mp3", "mov", "mp4", "drt"]
+        case "ext": options = ["png", "jpg", "svg", "wav", "mp3", "mov", "mp4", "drt"]
         case "size": options = [">10MB", "<1MB"]
         default: return []
         }

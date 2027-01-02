@@ -33,3 +33,16 @@ func repeatGate() {
         #expect(sequence == [true, false, false])
     }
 }
+
+@Test("ペイン調整は中央の一覧と検索欄を残し、幅を戻せば指定値を使う")
+func paneWidths() {
+    let small = PaneWidths(total: 780, left: 320, right: 430, rightVisible: true, searching: true)
+    #expect(small.left + small.right <= 488)
+    #expect(small.left >= 158 && small.right >= 284)
+    let large = PaneWidths(total: 1280, left: 320, right: 430, rightVisible: true, searching: false)
+    #expect(large.left == 320 && large.right == 430)
+    #expect(large.leftRange.upperBound + large.right == 988)
+    #expect(large.rightRange.upperBound + large.left == 988)
+    let closed = PaneWidths(total: 780, left: 320, right: 430, rightVisible: false, searching: false)
+    #expect(closed.left == 320 && closed.right == 0)
+}

@@ -8,10 +8,14 @@ func archiveFixture(_ url: URL, xml: String = "<Sm2SequenceContainer/>") throws 
     defer { try? FileManager.default.removeItem(at: root) }
     let member = "SeqContainer/fixture.xml"
     try Data(xml.utf8).write(to: root.appending(path: member))
+    let pool = "MediaPool/Master/MpFolder.xml"
+    let poolFile = root.appending(path: pool)
+    try FileManager.default.createDirectory(at: poolFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("<Sm2MpFolder><Sm2MpVideoClip DbId='fixture'/><Sm2MpAudioClip DbId='sound'/></Sm2MpFolder>".utf8).write(to: poolFile)
     let job = Process()
     job.currentDirectoryURL = root
     job.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-    job.arguments = ["-q", "test.zip", member]
+    job.arguments = ["-q", "test.zip", member, pool]
     try job.run()
     job.waitUntilExit()
     try #require(job.terminationStatus == 0)
