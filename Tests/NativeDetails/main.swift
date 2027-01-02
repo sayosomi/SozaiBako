@@ -283,6 +283,33 @@ struct NativeDetailsNavigationCheck {
         let session = FilenameTagSession()
         await session.load(model)
         precondition(session.saved == .empty && session.drafts.count == 1 && session.selectedID == session.drafts[0].id)
+        let imported = FilenameTagSession()
+        await imported.load(model)
+        try imported.importRules(FilenameTagImport.example)
+        precondition(imported.changed && imported.drafts.count == 1 && imported.selectedIndex == 0)
+        imported.sample = "音声_Sweet_01.wav"
+        await imported.validate(imported.validationInput, model: model)
+        precondition(imported.sampleResult == "一致: 音声 Sweet")
+        imported.drafts[0].rule.pattern = #"^(Sweet_)?sample\.wav$"#
+        imported.drafts[0].text = "$1"
+        imported.sample = "sample.wav"
+        await imported.validate(imported.validationInput, model: model)
+        precondition(imported.sampleResult == "条件に一致しましたが、追加できるタグがありません。")
+        imported.sample = "other.wav"
+        await imported.validate(imported.validationInput, model: model)
+        precondition(imported.sampleResult == "一致しません")
+        imported.drafts[0].text = "未保存 $1"
+        let before = imported.drafts
+        let bad = #"{"pattern":"(x)","tags":["$2"]}"#
+        do {
+            try imported.importRules("[\(FilenameTagImport.example),\(bad)]")
+            preconditionFailure("invalid reference accepted")
+        } catch FilenameTagImport.Failure.rule(2, _) {}
+        precondition(imported.drafts == before && imported.selectedIndex == 0)
+        try imported.importRules("[\(FilenameTagImport.example),\(FilenameTagImport.example)]")
+        precondition(imported.drafts.count == 3 && imported.drafts[0] == before[0] && imported.selectedIndex == 1)
+        let unchanged = try await db.filenameTagRules()
+        precondition(unchanged == .empty)
         let rule = FilenameTagRule(pattern: "^(shot|take)\\.", regex: true, tags: ["BGM","new tag"])
         session.drafts[0] = FilenameTagSession.Draft(rule)
         session.selectedID = rule.id
