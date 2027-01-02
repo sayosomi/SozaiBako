@@ -63,7 +63,12 @@ struct FilenameTagMatcher: Sendable {
     }
 
     func additions(_ filename: String, existing: [String] = [], budget: inout Int) throws -> [String] {
-        guard !entries.isEmpty else { return [] }
+        try evaluate(filename, existing: existing, budget: &budget).additions
+    }
+
+    func evaluate(_ filename: String, existing: [String], budget: inout Int) throws -> (matched: Bool, additions: [String]) {
+        guard !entries.isEmpty else { return (false, []) }
+        var matched = false
         guard filename.utf8.count <= 1024 else { throw FilenameTagError.complex }
         var additions = [String]()
         for entry in entries {
@@ -79,10 +84,11 @@ struct FilenameTagMatcher: Sendable {
                     options: entry.rule.caseSensitive ? [] : [.caseInsensitive]) != nil else { continue }
                 tags = entry.rule.tags
             }
+            matched = true
             for tag in tags where !TagText.contains(existing, equivalentTo: tag)
                 && !TagText.contains(additions, equivalentTo: tag) { additions.append(tag) }
         }
-        return additions
+        return (matched, additions)
     }
 }
 
@@ -126,12 +132,16 @@ extension Catalog {
     }
 
     public func tryFilenameTagRule(_ rule: FilenameTagRule, filename: String) throws -> [String] {
+        try filenameTagSample(rule, filename: filename).additions
+    }
+
+    public func filenameTagSample(_ rule: FilenameTagRule, filename: String) throws -> (matched: Bool, additions: [String]) {
         guard !filename.isEmpty, filename.utf8.count <= 1024 else { throw FilenameTagError.complex }
         var enabled = rule; enabled.enabled = true
         let matcher = try FilenameTagMatcher([enabled])
         var budget = 4_000_000
         // 入力例でも親パスを条件に使わない。
-        return try matcher.additions(URL(fileURLWithPath: filename).lastPathComponent, budget: &budget)
+        return try matcher.evaluate(URL(fileURLWithPath: filename).lastPathComponent, existing: [], budget: &budget)
     }
 
     struct AutomaticTagContext {

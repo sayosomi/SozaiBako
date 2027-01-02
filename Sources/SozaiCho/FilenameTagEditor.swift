@@ -98,8 +98,10 @@ final class FilenameTagSession: ObservableObject {
         var result: String?
         if let selected = input.drafts.first(where: { $0.id == input.selected }), errors[selected.id] == nil, !input.sample.isEmpty {
             do {
-                let tags = try await catalog.tryFilenameTagRule(selected.value(), filename: input.sample)
-                result = tags.isEmpty ? "一致しません" : "一致: " + TagText.display(tags)
+                let sample = try await catalog.filenameTagSample(selected.value(), filename: input.sample)
+                if !sample.matched { result = "一致しません" }
+                else if sample.additions.isEmpty { result = "条件に一致しましたが、追加できるタグがありません。" }
+                else { result = "一致: " + TagText.display(sample.additions) }
                 if !selected.rule.enabled { result = (result ?? "") + "（無効なルール）" }
             } catch { result = error.localizedDescription }
         }

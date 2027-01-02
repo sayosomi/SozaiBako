@@ -290,6 +290,14 @@ struct NativeDetailsNavigationCheck {
         imported.sample = "音声_Sweet_01.wav"
         await imported.validate(imported.validationInput, model: model)
         precondition(imported.sampleResult == "一致: 音声 Sweet")
+        imported.drafts[0].rule.pattern = #"^(Sweet_)?sample\.wav$"#
+        imported.drafts[0].text = "$1"
+        imported.sample = "sample.wav"
+        await imported.validate(imported.validationInput, model: model)
+        precondition(imported.sampleResult == "条件に一致しましたが、追加できるタグがありません。")
+        imported.sample = "other.wav"
+        await imported.validate(imported.validationInput, model: model)
+        precondition(imported.sampleResult == "一致しません")
         imported.drafts[0].text = "未保存 $1"
         let before = imported.drafts
         let bad = #"{"pattern":"(x)","tags":["$2"]}"#
