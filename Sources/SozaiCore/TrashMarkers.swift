@@ -95,9 +95,26 @@ extension Catalog {
                 String(cString: sqlite3_column_text($0, 0))
             }.first
             guard let old, old == path else { throw CatalogError.invalidFile }
-            if !old.utf8.elementsEqual(path.utf8) {
-                _ = try db.query("UPDATE assets SET path=? WHERE id=? AND path=?",
-                                 [path, String(mark.asset), old]) { _ in () }
+            guard !old.utf8.elementsEqual(path.utf8) else { continue }
+            // 旧台帳に合成形・分解形が共存する場合、復元した ID がディスクの表記を使う。
+            // 既存の行を置換せず、同じ場所の表記だけを一つのトランザクションで入れ替える。
+            try db.execute("SAVEPOINT restored_spelling")
+            do {
+                let temporary = UUID().uuidString
+                let displaced = try db.query("UPDATE assets SET path=? WHERE path=? AND area=? RETURNING id",
+                                             [temporary, path, mark.library.rawValue]) { sqlite3_column_int64($0, 0) }
+                let updated = try db.query("UPDATE assets SET path=? WHERE id=? AND path=? RETURNING id",
+                                           [path, String(mark.asset), old]) { sqlite3_column_int64($0, 0) }
+                guard updated == [mark.asset] else { throw CatalogError.invalidFile }
+                if let other = displaced.first {
+                    let saved = try db.query("UPDATE assets SET path=? WHERE id=? AND path=? RETURNING id",
+                                             [old, String(other), temporary]) { sqlite3_column_int64($0, 0) }
+                    guard saved == [other] else { throw CatalogError.invalidFile }
+                }
+                try db.execute("RELEASE restored_spelling")
+            } catch {
+                try db.execute("ROLLBACK TO restored_spelling; RELEASE restored_spelling")
+                throw error
             }
         }
     }

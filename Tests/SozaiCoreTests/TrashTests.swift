@@ -81,8 +81,8 @@ func trashWholeAudio() async throws {
     #expect(try await db.versionList().first?.history.used.first?.asset == voice.id)
 }
 
-@Test("濁点を含む同名の音声と連番のうち、選んだ本体とその TXT・LAB だけを移動する")
-func trashComposedAudio() async throws {
+@Test("濁点を含む同名の音声と連番のうち、選んだ本体とその TXT・LAB だけを移動する", arguments: [false, true])
+func trashComposedAudio(duplicate: Bool) async throws {
     let tmp = TestStorage()
     defer { try? tmp.remove() }
     let fm = FileManager.default
@@ -124,6 +124,14 @@ func trashComposedAudio() async throws {
     #expect(try await db.executeTrash(plan, confirmed: true, move: verifyNoMove).outcome == .blocked)
     try fm.moveItem(at: held, to: text)
     _ = try await db.scan(.materials)
+    if duplicate {
+        let control = try Database(file: tmp.locations.support.appending(path: "Library.sqlite"))
+        let alias = selected.file.path.decomposedStringWithCanonicalMapping
+        try #require(!alias.utf8.elementsEqual(selected.file.catalogFilePath.utf8))
+        _ = try control.query("INSERT INTO assets(area,path) VALUES('materials',?)", [alias]) { _ in () }
+        _ = try control.query("INSERT INTO companions SELECT last_insert_rowid(),relations FROM companions WHERE asset=?",
+                              [String(selected.id)]) { _ in () }
+    }
     let refreshed = try await db.prepareTrash(request)
     let result = try await db.executeTrash(refreshed, confirmed: true) { substituteTrash($0, to: destination) }
     #expect(result.outcome == .completed && result.moved.count == 3)
@@ -140,7 +148,9 @@ func trashComposedAudio() async throws {
     let linked = try #require(relation.file)
     #expect(linked.path == lab.path && relation.choice == .selected(linked) && !relation.needsReview)
     #expect(Set(restored.map(\.id)) == Set(items.map(\.id)))
-    #expect(try await db.assets(in: .materials).count == 2)
+    #expect(try await db.assets(in: .materials).count == (duplicate ? 3 : 2))
+    #expect(restored.first { $0.id == selected.id }?.file.catalogFilePath.utf8.elementsEqual(
+        selected.file.path.decomposedStringWithCanonicalMapping.utf8) == true)
     #expect(try await db.trashMarkers().isEmpty)
     #expect(try await db.prepareTrash(request).canExecute)
     let group = try await db.prepareGroupFolder(restored, representative: selected.id, name: "グループ")

@@ -38,6 +38,24 @@ private func claimedFiles(_ relation: CompanionRelation) -> [URL] {
     }
 }
 
+/// 復元によるファイル名の合成・分解だけを許容する。手動指定と自動判定は区別する。
+private func sameCompanions(_ lhs: [CompanionRelation], _ rhs: [CompanionRelation]) -> Bool {
+    func sameURL(_ a: URL?, _ b: URL?) -> Bool {
+        if a == b { return true }
+        guard let a, let b, a.isFileURL, b.isFileURL, a.path == b.path,
+              let original = a.absoluteString.removingPercentEncoding else { return false }
+        return original == b.absoluteString.removingPercentEncoding
+    }
+    return lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { a, b in
+        guard a.role == b.role, !a.needsReview, !b.needsReview,
+              a.awaitingRestore == nil, b.awaitingRestore == nil, sameURL(a.file, b.file),
+              a.candidates.count == b.candidates.count,
+              zip(a.candidates, b.candidates).allSatisfy({ sameURL($0, $1) }) else { return false }
+        if case .selected(let x) = a.choice, case .selected(let y) = b.choice { return sameURL(x, y) }
+        return a.choice == b.choice
+    }
+}
+
 /// 関連付けの参照先だけを照合する。原本としてゴミ箱へ渡す URL は変換せず、別途厳密に検証する。
 private func referencePath(_ file: URL) -> String {
     guard file.isFileURL else { return file.absoluteString }
@@ -324,7 +342,7 @@ extension Catalog {
             for record in records where record.id != id {
                 guard record.library == owner.library, !protected.contains(record.id),
                       book.effective(.asset(record.id)) == nil, record.audioProjects.isEmpty,
-                      record.companions == owner.companions, record.posting == owner.posting,
+                      sameCompanions(record.companions, owner.companions), record.posting == owner.posting,
                       record.favorite == owner.favorite, record.title == owner.title, record.note == owner.note,
                       record.source == owner.source, record.author == owner.author, record.acquired == owner.acquired,
                       record.tags == owner.tags else { continue }
