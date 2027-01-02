@@ -53,7 +53,7 @@ extension Catalog {
                 else { throw CatalogError.invalidRow }
                 let json = String(decoding: try JSONEncoder().encode(original), as: UTF8.self)
                 _ = try db.query("INSERT INTO trash_intents(asset,role,path,original,operation) VALUES(?,?,?,?,?)",
-                                 [String(id), entry.role.rawValue, entry.file.path, json, operation]) { _ in () }
+                                 [String(id), entry.role.rawValue, original.file.path, json, operation]) { _ in () }
             }
         }
         return seen.count
@@ -70,16 +70,36 @@ extension Catalog {
                     ON CONFLICT(asset,role,path) DO UPDATE SET receipt=excluded.receipt
                     """, [String(id), entry.role.rawValue, receipt.original.file.path, json]) { _ in () }
                 _ = try db.query("DELETE FROM trash_intents WHERE asset=? AND role=? AND path=? AND operation=?",
-                                 [String(id), entry.role.rawValue, entry.file.path, operation]) { _ in () }
+                                 [String(id), entry.role.rawValue, receipt.original.file.path, operation]) { _ in () }
             }
         }
     }
 
     func trashIdentityAllows(_ file: URL) throws -> Bool {
-        let marks = try trashMarkers(at: file.path)
+        let marks = try trashMarkers(at: URL(fileURLWithPath: file.path).path)
         guard !marks.isEmpty else { return true }
         guard let actual = try? TrashFileIdentity.read(file) else { return false }
         return marks.allSatisfy { $0.original.matchesRestoredOriginal(actual) }
+    }
+
+    /// Finder で同じ原本を戻した際、濁点の表記だけが変わることがある。
+    /// 親と原本を確認済みの本体だけ、登録前に SQLite のキーを現在の表記にそろえる。
+    func reconcileRestoredPath(_ path: String) throws {
+        let file = URL(fileURLWithPath: path)
+        let marks = try trashMarkers(at: file.path)
+        guard !marks.isEmpty else { return }
+        guard let actual = try? TrashFileIdentity.read(file),
+              marks.allSatisfy({ $0.original.matchesRestoredOriginal(actual) }) else { throw CatalogError.invalidFile }
+        for mark in marks where mark.role == .body {
+            let old = try db.query("SELECT path FROM assets WHERE id=?", [String(mark.asset)]) {
+                String(cString: sqlite3_column_text($0, 0))
+            }.first
+            guard let old, old == path else { throw CatalogError.invalidFile }
+            if !old.utf8.elementsEqual(path.utf8) {
+                _ = try db.query("UPDATE assets SET path=? WHERE id=? AND path=?",
+                                 [path, String(mark.asset), old]) { _ in () }
+            }
+        }
     }
 
     /// 正常走査中、同じ場所へ同一の原本が戻ったものだけ復元済みにする。

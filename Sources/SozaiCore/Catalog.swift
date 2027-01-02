@@ -308,7 +308,7 @@ public actor Catalog {
         let values = try normalized.resourceValues(forKeys: [.canonicalPathKey, .isRegularFileKey])
         guard values.isRegularFile == true else { throw CatalogError.invalidFile }
         let path = values.canonicalPath ?? normalized.path
-        guard try trashIdentityAllows(URL(fileURLWithPath: path)) else { throw CatalogError.invalidFile }
+        try reconcileRestoredPath(path)
         var tags = ""
         // 新規IDのみ。既存原本の再走査・改名元・復元・使用履歴は手入力タグを保持する。
         if library != .works {
@@ -591,9 +591,20 @@ extension Catalog {
     }
 }
 
+extension URL {
+    /// SQLite は濁点の合成・分解を区別する。登録時と同じディスク上の表記を照合に使う。
+    /// Swift の文字列として等しい場合に限り、別名やリンク先への置換はしない。
+    var catalogFilePath: String {
+        let fresh = URL(fileURLWithPath: path, isDirectory: false)
+        guard let actual = try? fresh.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath,
+              actual == path else { return path }
+        return actual
+    }
+}
+
 extension Catalog {
     func recordedArea(_ file: URL) throws -> Library? {
-        try db.query("SELECT area FROM assets WHERE path=?", [file.path]) { row in
+        try db.query("SELECT area FROM assets WHERE path=?", [file.catalogFilePath]) { row in
             guard let text = sqlite3_column_text(row, 0), let area = Library(rawValue: String(cString: text))
             else { throw CatalogError.invalidRow }
             return area

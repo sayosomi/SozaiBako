@@ -81,6 +81,64 @@ func trashWholeAudio() async throws {
     #expect(try await db.versionList().first?.history.used.first?.asset == voice.id)
 }
 
+@Test("濁点を含む同名の音声と連番のうち、選んだ本体とその TXT・LAB だけを移動する")
+func trashComposedAudio() async throws {
+    let tmp = TestStorage()
+    defer { try? tmp.remove() }
+    let fm = FileManager.default
+    let base = ProcessInfo.processInfo.environment["SOZAI_GROUP_TEST_ROOT"].map { URL(fileURLWithPath: $0) } ?? tmp.root
+    let parent = base.appending(path: UUID().uuidString)
+    let folder = parent.appending(path: "audio")
+    let trash = parent.appending(path: "substitute")
+    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: parent) }
+    try fm.createDirectory(at: trash, withIntermediateDirectories: true)
+    let destination = try canonical(trash)
+    // URL の生成時に分解されないよう POSIX で合成形の名前を作る。
+    for stem in ["げんこう", "げんこう-2"] {
+        for ext in ["wav", "txt", "lab"] {
+            let path = (folder.path + "/" + stem + "." + ext).precomposedStringWithCanonicalMapping
+            let fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
+            try #require(fd >= 0)
+            defer { close(fd) }
+            try #require(write(fd, ext, 3) == 3)
+        }
+    }
+    let db = try Catalog(locations: tmp.locations)
+    var folders = LibraryFolders()
+    try folders.addMaterials([folder])
+    try await db.save(folders)
+    let items = try await db.scan(.materials).items
+    let selected = try #require(items.first { $0.filename == "げんこう-2.wav" })
+    let other = try #require(items.first { $0.filename == "げんこう.wav" })
+    let request: [TrashTarget] = [.asset(.materials, selected.id)]
+    let plan = try await db.prepareTrash(request)
+    try #require(plan.canExecute && plan.fileCount == 3)
+    #expect(plan.files.allSatisfy { $0.deletingPathExtension().lastPathComponent == "げんこう-2" })
+    let text = try #require(plan.files.first { $0.pathExtension == "txt" })
+    let held = destination.appendingPathComponent("other.txt")
+    try fm.moveItem(at: text, to: held)
+    #expect(try await !db.prepareTrash(request).canExecute)
+    #expect(try await db.executeTrash(plan, confirmed: true, move: verifyNoMove).outcome == .blocked)
+    try fm.moveItem(at: held, to: text)
+    _ = try await db.scan(.materials)
+    let refreshed = try await db.prepareTrash(request)
+    let result = try await db.executeTrash(refreshed, confirmed: true) { substituteTrash($0, to: destination) }
+    #expect(result.outcome == .completed && result.moved.count == 3)
+    #expect(try await db.trashMarkers().count == 3)
+    let remaining = try await db.scan(.materials).items
+    #expect(remaining.map(\.id) == [other.id])
+    #expect(remaining.first?.companions.compactMap(\.file).count == 2)
+    for receipt in result.moved {
+        try fm.moveItem(at: receipt.destination.file, to: receipt.original.file)
+    }
+    let restored = try await db.scan(.materials).items
+    #expect(Set(restored.map(\.id)) == Set(items.map(\.id)))
+    #expect(try await db.assets(in: .materials).count == 2)
+    #expect(try await db.trashMarkers().isEmpty)
+    #expect(try await db.prepareTrash(request).canExecute)
+}
+
 private enum TrashChange: CaseIterable, Sendable { case newCompanion, replace, missing, link, parent, parentLink, disconnect, scope, choice }
 
 @Test("確認後の追加・差し替え・欠落・リンク・親の交換・切断・範囲/関連変更で全件を保留", arguments: TrashChange.allCases)

@@ -123,8 +123,8 @@ extension Catalog {
                 guard let values = try Inventory.checkedDirectory(folder, extraKeys: [.isHiddenKey, .isPackageKey]),
                       values.isHidden != true, values.isPackage != true else { throw GroupFolderError.scope }
                 let destinationID = try InboxCopy.DiskIdentity(folder)
-                let sources = Set(plan.sources)
-                for original in plan.originals.identities where sources.contains(original.file) {
+                let sources = Set(plan.sources.map(\.path))
+                for original in plan.originals.identities where sources.contains(original.file.path) {
                     try Task.checkCancellation()
                     let destination = plan.destination(original.file)
                     guard original.matchesCurrent(requireWritableParent: true),
@@ -176,8 +176,8 @@ extension Catalog {
     private func storeGroupFolder(_ plan: MaterialGroupFolderPlan) throws {
         guard let first = plan.originals.files.first else { throw GroupFolderError.changed }
         let inventory = Inventory.readSiblings(of: plan.destination(first), in: .materials, folders: plan.originals.folders)
-        let targets = Set(plan.originals.files.map(plan.destination))
-        guard inventory.state == .ready, targets.isSubset(of: Set(inventory.files + inventory.companionFiles))
+        let targets = Set(plan.originals.files.map { plan.destination($0).path })
+        guard inventory.state == .ready, targets.isSubset(of: Set((inventory.files + inventory.companionFiles).map(\.path)))
         else { throw GroupFolderError.changed }
 
         var bodies = [Int64: URL]()
@@ -187,13 +187,17 @@ extension Catalog {
                   let body = entry.entries.first?.file else { throw GroupFolderError.changed }
             let destination = plan.destination(body)
             let updated = try db.query("UPDATE assets SET path=? WHERE id=? AND area='materials' AND path=? RETURNING id",
-                                       [destination.path, String(id), body.path]) { sqlite3_column_int64($0, 0) }
+                                       [destination.catalogFilePath, String(id), body.catalogFilePath]) { sqlite3_column_int64($0, 0) }
             guard updated == [id] else { throw GroupFolderError.changed }
             if !CompanionPolicy.audio.acceptsBody(body) { continue }
             bodies[id] = destination
             for relation in entry.relations {
                 var choice = relation.choice
-                if case .selected(let file) = choice { choice = .selected(plan.destination(file)) }
+                if case .selected(let file) = choice {
+                    let path = plan.destination(file).path
+                    guard let match = inventory.companionFiles.first(where: { $0.path == path }) else { throw GroupFolderError.changed }
+                    choice = .selected(match)
+                }
                 choices[id, default: [:]][relation.role] = choice
             }
         }
@@ -203,7 +207,7 @@ extension Catalog {
                 guard case .asset(.materials, let id) = entry.target, let relations = resolved[id],
                       entry.relations.count == relations.count,
                       zip(entry.relations, relations).allSatisfy({ before, after in
-                          before.role == after.role && !after.needsReview && before.file.map(plan.destination) == after.file
+                          before.role == after.role && !after.needsReview && before.file.map { plan.destination($0).path } == after.file?.path
                       }) else { throw GroupFolderError.conflict }
                 try saveCompanionRecord(relations, id: id)
             }

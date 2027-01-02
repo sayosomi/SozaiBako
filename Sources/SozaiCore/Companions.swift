@@ -243,7 +243,7 @@ extension Catalog {
             SELECT assets.id, assets.area, companions.relations
             FROM assets LEFT JOIN companions ON companions.asset=assets.id
             WHERE assets.path=?
-            """, [file.path]) { row -> (Int64, String, [CompanionRelation]) in
+            """, [file.catalogFilePath]) { row -> (Int64, String, [CompanionRelation]) in
             guard let area = sqlite3_column_text(row, 1) else { throw CatalogError.invalidRow }
             let records = try sqlite3_column_text(row, 2).map {
                 try JSONDecoder().decode([CompanionRelation].self, from: Data(String(cString: $0).utf8))

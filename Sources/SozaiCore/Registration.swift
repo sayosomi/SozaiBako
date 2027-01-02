@@ -112,7 +112,7 @@ extension Catalog {
                 SELECT asset FROM inbox JOIN inbox_roots ON folder=inbox_roots.id JOIN assets ON asset=assets.id
                 WHERE folder=? AND asset=? AND batch=? AND inbox_roots.path=? AND area='materials' AND assets.path=?
                 AND (?='undo' OR (source=? AND author=? AND note=? AND tags=? AND acquired=?))
-                """, [String(entry.folder), String(item.id), entry.batch, root, item.file.path, undo ? "undo" : "save",
+                """, [String(entry.folder), String(item.id), entry.batch, root, item.file.catalogFilePath, undo ? "undo" : "save",
                       item.source, item.author, item.note, item.tags, item.acquired]) { sqlite3_column_int64($0, 0) }
             guard rows.first == item.id else { throw RegistrationError.outdated }
         }
