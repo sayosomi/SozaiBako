@@ -113,6 +113,9 @@ extension Catalog {
                fm.contentsEqual(atPath: path, andPath: final.path) { return .existing }
             return .collision
         }
+        if source.directory, InboxCopy.needsDirectoryReservation(destination.folder) {
+            return try InboxCopy.copyDirectoryExclusive(source.file, to: final)
+        }
         return try InboxCopy.publish(final) { try fm.copyItem(at: source.file, to: $0) }
     }
 }

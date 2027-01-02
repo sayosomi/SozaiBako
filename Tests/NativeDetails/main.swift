@@ -149,8 +149,11 @@ struct NativeDetailsNavigationCheck {
         let locations = StorageLocations(supportRoot: root.appending(path: "support"), cacheRoot: root.appending(path: "cache"))
         let db = try Catalog(locations: locations)
         var folders = LibraryFolders()
+        let intakeRoot = ProcessInfo.processInfo.environment["SOZAI_INTAKE_TEST_ROOT"]
+            .map { URL(fileURLWithPath: $0, isDirectory: true).appending(path: UUID().uuidString) }
+        defer { if let intakeRoot { try? FileManager.default.removeItem(at: intakeRoot) } }
         for library in Library.allCases {
-            let dir = root.appending(path: library.rawValue)
+            let dir = (library == .materials ? intakeRoot ?? root : root).appending(path: library.rawValue)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try folders.choose(dir, for: library)
         }
@@ -164,13 +167,21 @@ struct NativeDetailsNavigationCheck {
             await model.switchTo(library)
             let source = root.appending(path: "icon-\(index).svg")
             try Data("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'/>".utf8).write(to: source)
-            model.receive([source])
+            let folder = root.appending(path: "set-\(index)", directoryHint: .isDirectory)
+            let nested = folder.appending(path: "nested/icon-in-set-\(index).svg")
+            try FileManager.default.createDirectory(at: nested.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: source, to: nested)
+            model.receive([source, folder])
             for _ in 0..<500 where model.busy { try await Task.sleep(for: .milliseconds(10)) }
             precondition(!model.busy && model.library == library && model.errorMessage == nil)
             let added = model.results[.materials]?.items.first { $0.file.lastPathComponent == source.lastPathComponent }
             precondition(added?.tagList == ["アイコン"] && added?.library == .materials)
+            let inSet = model.results[.materials]?.items.first { $0.file.lastPathComponent == nested.lastPathComponent }
+            precondition(inSet?.tagList == ["アイコン"] && inSet?.library == .materials)
             precondition(FileManager.default.fileExists(atPath: source.path))
+            precondition(FileManager.default.fileExists(atPath: nested.path))
         }
+        print("PASS single and folder intake with automatic tags across all three libraries")
     }
 
     static func main() async throws {

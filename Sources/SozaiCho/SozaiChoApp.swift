@@ -1265,7 +1265,7 @@ final class LibraryModel: ObservableObject {
                     case IntakeError.rollbackIncomplete: message = "途中でコピー先が変わり、追加した項目の一部を取り消せませんでした。取り込みは中止します。"
                     case IntakeError.invalidDestination: message = "コピー先の素材フォルダを設定し直してください。"
                     case let failure as POSIXError where failure.code == .ENOTSUP || failure.code == .EOPNOTSUPP:
-                        message = "この保存先では安全に確定できません。フォルダの場合は中のファイルを選択してください。"
+                        message = "この保存先ではコピーに必要な操作がサポートされていません。"
                     default: message = "コピーできません。\(error.localizedDescription)"
                     }
                     if error is CancellationError || (error as? IntakeError) == .rollbackIncomplete {
