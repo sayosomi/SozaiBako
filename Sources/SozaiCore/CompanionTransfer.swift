@@ -12,9 +12,15 @@ public struct CompanionTransferContext: Sendable {
         let companions: [CompanionRelation]
     }
 
-    init(folders: LibraryFolders, known: [Asset]) {
+    init(folders: LibraryFolders, known: [Asset], current: Set<Int64>) {
         self.folders = folders
-        records = Dictionary(uniqueKeysWithValues: known.map { ($0.file.path, Record(id: $0.id, library: $0.library, companions: $0.companions)) })
+        // SQLite では異なる濁点表記が Swift では同じキーになる。重複時は今回の
+        // 走査で原本と照合できた ID のみ使い、一意に決まらないときは付属を渡さない。
+        records = Dictionary(grouping: known, by: { $0.file.path }).compactMapValues { matches in
+            let candidates = matches.count == 1 ? matches : matches.filter { current.contains($0.id) }
+            guard candidates.count == 1, let asset = candidates.first else { return nil }
+            return Record(id: asset.id, library: asset.library, companions: asset.companions)
+        }
     }
 
     func current(_ asset: Asset) -> [CompanionRelation]? {

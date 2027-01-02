@@ -152,6 +152,7 @@ extension Catalog {
     struct AutomaticTagOperation {
         var context: AutomaticTagContext?
         var budget = FilenameTagMatcher.operationBudget
+        var storedPaths: [String: [String]]?
     }
 
     func automaticTagContext(_ scope: LibraryFolders? = nil, settings: FilenameTagRules? = nil) throws -> AutomaticTagContext {

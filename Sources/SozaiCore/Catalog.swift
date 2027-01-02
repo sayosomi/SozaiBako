@@ -309,6 +309,7 @@ public actor Catalog {
         guard values.isRegularFile == true else { throw CatalogError.invalidFile }
         let path = values.canonicalPath ?? normalized.path
         try reconcileRestoredPath(path)
+        try alignStoredPath(path, operation: &tagOperation)
         var tags = ""
         // 新規IDのみ。既存原本の再走査・改名元・復元・使用履歴は手入力タグを保持する。
         if library != .works {
@@ -329,6 +330,28 @@ public actor Catalog {
             """, [library.rawValue, path, tags]) { sqlite3_column_int64($0, 0) }
         guard let id = ids.first else { throw CatalogError.invalidRow }
         return id
+    }
+
+    /// ファイル名の合成・分解だけが変わったときに別 ID を発行しない。
+    /// 比較用の索引は走査内だけで共有し、既存の重複は上書き・統合しない。
+    private func alignStoredPath(_ path: String, operation: inout AutomaticTagOperation) throws {
+        guard !path.utf8.allSatisfy({ $0 < 128 }) else { return }
+        if operation.storedPaths == nil {
+            let known = try db.query("SELECT path FROM assets") { String(cString: sqlite3_column_text($0, 0)) }
+            operation.storedPaths = Dictionary(grouping: known, by: { $0 })
+        }
+        guard let matches = operation.storedPaths?[path] else {
+            operation.storedPaths?[path] = [path]
+            return
+        }
+        if matches.contains(where: { $0.utf8.elementsEqual(path.utf8) }) { return }
+        guard matches.count == 1, let old = matches.first else { throw CatalogError.invalidFile }
+        var before = stat(), current = stat()
+        guard lstat(path, &current) == 0, current.st_mode & S_IFMT == S_IFREG,
+              lstat(old, &before) == 0, TrashObjectIdentity(before) == TrashObjectIdentity(current)
+        else { throw CatalogError.invalidFile }
+        _ = try db.query("UPDATE assets SET path=? WHERE path=?", [path, old]) { _ in () }
+        operation.storedPaths?[path] = [path]
     }
 
     public func update(id: Int64, source: String, note: String) throws {
@@ -530,7 +553,7 @@ extension Catalog {
             visible += try cached(.unavailable, missingOnly: true).items
         }
         return ScanResult(state: .ready, items: visible,
-                          transferContext: policy == nil ? nil : CompanionTransferContext(folders: scope, known: known),
+                          transferContext: policy == nil ? nil : CompanionTransferContext(folders: scope, known: known, current: current),
                           workExportFiles: availableWorkFiles, trashConflicts: conflicts, rootStates: [source: .ready], materialStates: states)
     }
 }

@@ -228,6 +228,9 @@ struct Inventory {
             // 列挙中の切断・祖先リンク置換も、部分的な一覧を確定させずに前の記録を保つ。
             if try checkedDirectory(directory) == nil { failed = true }
         } catch { failed = true }
-        return failed ? Self(state: .unreadable, files: []) : Self(state: .ready, files: found, companionFiles: companions)
+        // 同一視される名前の実ファイルが複数ある場合は、台帳の表記違いと区別して保留する。
+        guard !failed, Set(found.map(\.path)).count == found.count,
+              Set(companions.map(\.path)).count == companions.count else { return Self(state: .unreadable, files: []) }
+        return Self(state: .ready, files: found, companionFiles: companions)
     }
 }

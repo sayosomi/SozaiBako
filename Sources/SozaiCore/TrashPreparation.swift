@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 
 private struct TrashOwner: Hashable {
     let target: TrashTarget?
@@ -57,11 +58,16 @@ extension Catalog {
         let scope = try folders()
         let assets = try Library.allCases.flatMap { try self.recordedAssets(in: $0) }
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.id, $0) })
-        let byPath = Dictionary(uniqueKeysWithValues: assets.map { ($0.file.path, $0) })
+        let paths = Dictionary(grouping: assets, by: { $0.file.path })
         let versions = try versionsWithUsage()
         let byVersion = Dictionary(uniqueKeysWithValues: versions.map { ($0.id, $0) })
         let registered = try works()
         let waitingTrash = Dictionary(grouping: try trashMarkers().filter { ignoringIntent == nil || $0.operation != ignoringIntent }, by: \.asset)
+        let aliases = try redundantAudioRecords(paths, versions: versions, waiting: Set(waitingTrash.keys))
+        let byPath = paths.compactMapValues { records -> Asset? in
+            let owners = records.filter { !aliases.contains($0.id) }
+            return owners.count == 1 ? owners.first : nil
+        }
         let workContext = try workTransferContext(versions: versions, folders: scope, ignoringIntent: ignoringIntent)
         var seen = Set<TrashTarget>()
         let targets = requests.filter { seen.insert($0).inserted }
@@ -208,7 +214,7 @@ extension Catalog {
             if let version = byVersion[asset.id], let work = registered[version.work] { return work.name + " ／ " + version.name }
             return asset.rowTitle + " (" + asset.file.deletingLastPathComponent().lastPathComponent + ")"
         }
-        for asset in assets {
+        for asset in assets where !aliases.contains(asset.id) {
             let key = owner(asset), label = ownerLabel(asset)
             claim(asset.file, key, label)
             for relation in asset.companions {
@@ -297,6 +303,41 @@ extension Catalog {
         }
         return TrashPlan(authority: trashAuthority, folders: scope, targets: targets, groups: groups, files: files,
                          issues: issues, usage: usage, sharing: sharing, identities: identities, neighborhoods: neighborhoods, materialGroupClaims: materialGroupClaims)
+    }
+
+    /// 旧版で同じ WAV に濁点の異なる台帳行ができた場合の帰属確認。台帳行は残す。
+    /// 原本、付属、情報が同じで、独立した参照のない重複だけを同じ所有者として扱う。
+    private func redundantAudioRecords(_ paths: [String: [Asset]], versions: [WorkVersion],
+                                       waiting: Set<Int64>) throws -> Set<Int64> {
+        let duplicates = paths.values.filter { $0.count > 1 }
+        guard !duplicates.isEmpty else { return [] }
+        let book = try licenses()
+        let protected = try unregisteredMaterialIDs().union(waiting)
+            .union(materialGroups().flatMap(\.members))
+            .union(versions.flatMap { ($0.history.used + $0.history.pending).compactMap(\.asset) })
+        var redundant = Set<Int64>()
+        for records in duplicates {
+            guard let file = records.first?.file, CompanionPolicy.audio.acceptsBody(file),
+                  let id = try companionRecord(at: file)?.0, let owner = records.first(where: { $0.id == id }),
+                  owner.library == .materials, !waiting.contains(id),
+                  let identity = try? TrashFileIdentity.read(file) else { continue }
+            for record in records where record.id != id {
+                guard record.library == owner.library, !protected.contains(record.id),
+                      book.effective(.asset(record.id)) == nil, record.audioProjects.isEmpty,
+                      record.companions == owner.companions, record.posting == owner.posting,
+                      record.favorite == owner.favorite, record.title == owner.title, record.note == owner.note,
+                      record.source == owner.source, record.author == owner.author, record.acquired == owner.acquired,
+                      record.tags == owner.tags else { continue }
+                let raw = try db.query("SELECT path FROM assets WHERE id=?", [String(record.id)]) {
+                    String(cString: sqlite3_column_text($0, 0))
+                }.first
+                var value = stat()
+                guard let raw, raw == file.path, lstat(raw, &value) == 0,
+                      identity.matchesDescriptorStat(value) else { continue }
+                redundant.insert(record.id)
+            }
+        }
+        return redundant
     }
 }
 
